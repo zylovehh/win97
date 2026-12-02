@@ -261,19 +261,19 @@ final class CatalogMusicPlayer: ObservableObject {
     }
 
     /// 读一个音频文件的歌名/歌手/时长（读不到的返回 nil/0，调用方用文件名顶上）。
+    /// 注意：这里不用 asset.load(KeyPath) 那套异步取法——它在真机编译器上会报
+    /// “failed to produce diagnostic” 编不过；本地文件直接读属性就能拿到，
+    /// 读不到就回 nil/0，不崩。
     private static func readMetadata(for url: URL) async -> (title: String?, artist: String?, duration: TimeInterval) {
         let asset = AVURLAsset(url: url)
         var title: String?
         var artist: String?
-        if let metadata = try? await asset.load(\AVAsset.commonMetadata) {
-            title = metadata.first { $0.commonKey == AVMetadataKey.commonKeyTitle }?.stringValue
-            artist = metadata.first { $0.commonKey == AVMetadataKey.commonKeyArtist }?.stringValue
-        }
+        let metadata = asset.commonMetadata
+        title = metadata.first { $0.commonKey == AVMetadataKey.commonKeyTitle }?.stringValue
+        artist = metadata.first { $0.commonKey == AVMetadataKey.commonKeyArtist }?.stringValue
         var duration: TimeInterval = 0
-        if let loaded = try? await asset.load(\AVAsset.duration) {
-            let seconds = CMTimeGetSeconds(loaded)
-            if seconds.isFinite, seconds > 0 { duration = seconds }
-        }
+        let seconds = CMTimeGetSeconds(asset.duration)
+        if seconds.isFinite, seconds > 0 { duration = seconds }
         return (title, artist, duration)
     }
 
