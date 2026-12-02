@@ -265,12 +265,12 @@ final class CatalogMusicPlayer: ObservableObject {
         let asset = AVURLAsset(url: url)
         var title: String?
         var artist: String?
-        if let metadata = try? await asset.load(.commonMetadata) {
+        if let metadata = try? await asset.load(\.commonMetadata) {
             title = metadata.first { $0.commonKey == .commonKeyTitle }?.stringValue
             artist = metadata.first { $0.commonKey == .commonKeyArtist }?.stringValue
         }
         var duration: TimeInterval = 0
-        if let loaded = try? await asset.load(.duration) {
+        if let loaded = try? await asset.load(\.duration) {
             let seconds = CMTimeGetSeconds(loaded)
             if seconds.isFinite, seconds > 0 { duration = seconds }
         }
