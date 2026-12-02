@@ -947,9 +947,10 @@ private struct ImportDetailView: View {
     /// iPad 预览图：当前包的锁屏全貌小图（手机竖屏比例），后台生成；iPhone 不用。
     @State private var previewImage: UIImage?
 
-    /// 安装方式（分段控件）：直刷=逃逸直写；隧道=配对隧道写盘（27.2 上要先开好回环 VPN）。
+    /// 安装方式（分段控件）：直刷=逃逸直写；隧道=配对隧道写盘（27.2 上要先开好回环 VPN）；
+    /// 内核=DarkSword 内核链直写（iOS 17.0–17.7.x、18.0–18.7.1，留给其他设备或降级用）。
     private enum Method {
-        case direct, tunnel
+        case direct, tunnel, kernel
     }
     @State private var method: Method = .direct
 
@@ -973,6 +974,11 @@ private struct ImportDetailView: View {
                 ? ""
                 : "还没读到配对文件：先在状态页导入配对文件，再走隧道。"
             return "手动指定隧道：走配对隧道写盘。27.2 上隧道必须回环 VPN——先开好 VPN 再点安装。" + ready
+        case .kernel:
+            if !KernelExploit.isDeviceSupported() {
+                return "内核直刷：本机不在支持范围（支持 iOS 17.0–17.7.x、18.0–18.7.1）。"
+            }
+            return "内核直刷：支持 iOS 17.0–17.7.x、18.0–18.7.1。"
         }
     }
 
@@ -1061,6 +1067,7 @@ private struct ImportDetailView: View {
                         Picker("安装方式", selection: $method) {
                             Text("直刷").tag(Method.direct)
                             Text("隧道").tag(Method.tunnel)
+                            Text("内核").tag(Method.kernel)
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
@@ -1391,6 +1398,24 @@ private struct ImportDetailView: View {
         switch method {
         case .direct: channel = .direct
         case .tunnel: channel = .tunnel
+        case .kernel:
+            // 内核直刷：独立通道，不走下面的隧道/直刷分流。
+            do {
+                let summary = try await KernelDirectInstaller.install(
+                    packageData: state.packageData ?? Data(),
+                    displayName: state.packageInfo?.descriptorUUID,
+                    onProgress: { step, fraction in
+                        Task { @MainActor in
+                            installStep = step
+                            installProgress = fraction
+                        }
+                    })
+                installResult = summary
+            } catch {
+                installResult = "内核直刷没成：\((error as? RestoreTest.StepError)?.detail ?? error.localizedDescription)"
+            }
+            installLogText = InstallLog.shared.tail(60)
+            return
         }
         if let report = try? await state.installWithReport(
             host: "10.7.0.1", forceRefresh: true, channel: channel, onProgress: { step, fraction in

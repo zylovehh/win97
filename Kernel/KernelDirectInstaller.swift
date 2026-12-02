@@ -1,0 +1,239 @@
+// KernelDirectInstaller.swift
+// 内核直刷安装通道：DarkSword 链跑通后整机文件可读写，直接把描述符
+// 写进 PosterBoard 商店目录——不用配对、不用 VPN、不用 App Group。
+//
+// 流程（对齐 Drift 的 KernelDirectWriter + 本仓 restoreNoPairing 的规矩）：
+//   1. 版本白名单：只认 iOS 17.0–17.7.x、18.0–18.7.1，不猜兼容；
+//   2. 自动备份：写盘前把壁纸库（数据库 + WAL）和现有描述符树整份
+//      拷进 App 沙盒 kernel-backups/，留最近 3 份，失败可回滚；
+//   3. 跑链：kexploit_opa334 → 沙箱逃逸（最多两试，失败可能闪退）；
+//   4. 找壁纸库：逃逸后直接扫应用容器目录（LaunchServices 指路优先）；
+//   5. 备料 + 直写：复用 RestoreTest 的备料与「暂存校验 + 原子改名」，
+//      写失败老版本原地不动；
+//   6. 写后核验 + 回执（method 记 kernel-direct）。
+// 本文件不含广告 SDK、不含解锁逻辑、不含任何密钥值。
+
+import Foundation
+
+enum KernelDirectInstaller {
+
+    /// 自动备份保留份数（Drift 同款：留最近几份）。
+    private static let backupKeepCount = 3
+    private static let backupDirName = "kernel-backups"
+
+    // MARK: - 入口
+
+    /// 内核直刷安装。调用方先确认 isDeviceSupported()，UI 上要有风险提示。
+    static func install(
+        packageData: Data,
+        displayName: String? = nil,
+        onProgress: ((String, Double) -> Void)? = nil
+    ) async throws -> String {
+        let fm = FileManager.default
+        var report: [String: Any] = [:]
+        func log(_ s: String) { InstallLog.shared.append(s) }
+        func progress(_ s: String, _ p: Double) { onProgress?(s, p) }
+
+        // 1. 白名单
+        guard KernelExploit.isDeviceSupported() else {
+            throw StepError(step: "支持检查", detail: KernelExploit.supportNote)
+        }
+
+        // 2. 自动备份（跑链前做：链失败可能闪退，备份先落袋）
+        progress("正在备份壁纸库…", 0.05)
+        let backupURL: URL
+        do {
+            backupURL = try backupBeforeExploit(log: log)
+            report["backup"] = backupURL.path
+        } catch {
+            // 找不到壁纸库时备份没有对象——不拦安装（首次安装本来就没东西可备）。
+            if let be = error as? StepError, be.step == "没有可备份的壁纸库" {
+                log("没有现成壁纸库，跳过备份（首次安装）。")
+                backupURL = fm.temporaryDirectory
+            } else {
+                throw error
+            }
+        }
+
+        // 3. 跑链（后台线程，最多两试）
+        progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
+        let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+            if KernelExploit.run(log: log) { return true }
+            log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
+            return KernelExploit.run(log: log)
+        }.value
+        guard ok else {
+            throw StepError(step: "内核链",
+                            detail: "内核读写没建立。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+                                + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+        }
+        report["exploit"] = "ok"
+
+        // 4. 找壁纸库（逃逸后直接扫）
+        progress("正在找壁纸库…", 0.35)
+        guard let container = findContainer(log: log) else {
+            throw StepError(step: "找壁纸库",
+                            detail: "逃逸成功了，但应用容器目录里没翻到壁纸库。把日志发回来排查。")
+        }
+        report["container"] = container
+        saveContainerPath(container)
+        log("壁纸库：\(container)")
+
+        // 5. 备料（复用 RestoreTest 的备料：解包→拷副本→改号→补配置）
+        progress("正在准备壁纸…", 0.55)
+        let prepared = try RestoreTest.prepareDescriptorCopy(packageData: packageData)
+        defer { try? fm.removeItem(at: prepared.dir) }
+
+        // 6. 直写（暂存校验 + 原子改名，写失败老版本原地不动）
+        progress("正在写描述符…", 0.70)
+        let writeGeneration = RestoreTest.chooseWriteGeneration(container: container)
+        let storeBase = container + PosterBoard.storePath(writeGeneration)
+        let targetDir = storeBase
+            + "/Extensions/\(PosterBoard.collectionsExtension)/descriptors/\(prepared.uuid)"
+        do {
+            try RestoreTest.directWriteDir(sourceDir: prepared.dir.path, targetDir: targetDir,
+                                           log: { log($0) })
+        } catch {
+            rollbackDescriptor(targetDir: targetDir, backupURL: backupURL, log: log)
+            throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+        }
+        report["descriptors"] = [["target": targetDir, "ok": true]]
+
+        // 7. 写后核验 + 回执
+        let sourceStats = RestoreTest.directoryStats(at: prepared.dir)
+        let landedStats = RestoreTest.directoryStats(at: URL(fileURLWithPath: targetDir))
+        let verified = landedStats == sourceStats && landedStats.fileCount > 0
+        report["verified"] = verified
+        if verified {
+            log("写后核验通过：商店目录里 \(landedStats.fileCount) 个文件 \(landedStats.totalBytes) 字节，和源一致。")
+        } else {
+            log("已写入、未确认显示：文件数对不上（落地 \(landedStats.fileCount) 个，源 \(sourceStats.fileCount) 个）。")
+        }
+        InstallReceiptStore.record(InstallReceipt(
+            descriptorUUID: prepared.uuid, targetPath: targetDir,
+            fileCount: landedStats.fileCount, totalBytes: Int64(landedStats.totalBytes),
+            storeVersion: writeGeneration, method: "kernel-direct",
+            verified: verified, date: Date(),
+            packageName: displayName, buildNumber: RestoreTest.systemBuildNumber()))
+
+        progress("写完了", 1.0)
+        let summary = verified
+            ? "内核直刷完成：已核验，\(landedStats.fileCount) 个文件都在图库目录里。"
+                + "表和偏好一个字没碰。上滑关掉弹出的海报应用（或刷新桌面）后，锁屏长按进图库看。"
+            : "内核直刷已写入、未确认显示：描述符送进了图库目录，但没确认收录。先去锁屏图库看一眼。"
+        log(summary)
+        return summary
+    }
+
+    // MARK: - 自动备份
+
+    /// 写盘前备份：壁纸库（数据库 + WAL）+ 现有描述符树整份拷进沙盒。
+    /// 找不到壁纸库时抛 StepError(step: "没有可备份的壁纸库")。
+    static func backupBeforeExploit(log: (String) -> Void) throws -> URL {
+        let fm = FileManager.default
+        guard let container = findContainerQuiet() else {
+            throw StepError(step: "没有可备份的壁纸库", detail: "没找到壁纸库，没有备份对象。")
+        }
+        let root = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(backupDirName, isDirectory: true)
+        let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .medium)
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let dest = root.appendingPathComponent("\(stamp)-\(UUID().uuidString.prefix(6))", isDirectory: true)
+        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+
+        // 数据库 + WAL 整份拷走
+        let dbDest = dest.appendingPathComponent("database", isDirectory: true)
+        try fm.createDirectory(at: dbDest, withIntermediateDirectories: true)
+        for gen in RestoreTest.storeGenerations(container: container) {
+            let genPath = container + PosterBoard.storePath(gen)
+            let dbPath = genPath + "/" + PosterBoard.databaseFileName
+            guard fm.fileExists(atPath: dbPath) else { continue }
+            let genDest = dbDest.appendingPathComponent("\(gen)", isDirectory: true)
+            try fm.createDirectory(at: genDest, withIntermediateDirectories: true)
+            for suffix in ["", "-wal", "-shm"] {
+                let p = dbPath + suffix
+                if fm.fileExists(atPath: p) {
+                    try? fm.copyItem(at: URL(fileURLWithPath: p),
+                                     to: genDest.appendingPathComponent(PosterBoard.databaseFileName + suffix))
+                }
+            }
+        }
+
+        // 描述符树整份拷走（Extensions 下所有代际的 descriptors）
+        let descDest = dest.appendingPathComponent("descriptors", isDirectory: true)
+        try fm.createDirectory(at: descDest, withIntermediateDirectories: true)
+        for gen in RestoreTest.storeGenerations(container: container) {
+            let descPath = container + PosterBoard.storePath(gen)
+                + "/Extensions/\(PosterBoard.collectionsExtension)/descriptors"
+            guard fm.fileExists(atPath: descPath) else { continue }
+            let genDest = descDest.appendingPathComponent("\(gen)", isDirectory: true)
+            try? fm.copyItem(at: URL(fileURLWithPath: descPath), to: genDest)
+        }
+
+        log("自动备份完成：\(dest.path)")
+        pruneBackups(root: root, keep: backupKeepCount)
+        return dest
+    }
+
+    /// 直写失败后的兜底：把这次写的目录收走（老版本写前已被原子改名顶掉，
+    /// 这里只清残目录；描述符原树在备份里，需要时可手动取回）。
+    private static func rollbackDescriptor(targetDir: String, backupURL: URL, log: (String) -> Void) {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: targetDir) {
+            try? fm.removeItem(atPath: targetDir)
+            log("已收走半成品描述符目录。原描述符树备份在 \(backupURL.path)。")
+        }
+    }
+
+    private static func pruneBackups(root: URL, keep: Int) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        let sorted = items.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for old in sorted.dropFirst(keep) {
+            try? fm.removeItem(at: old)
+        }
+    }
+
+    // MARK: - 找壁纸库
+
+    /// 逃逸后直接找库：LaunchServices 指路优先，指不到就扫应用容器目录。
+    static func findContainer(log: (String) -> Void) -> String? {
+        let fm = FileManager.default
+        // 已知路径先核对（Drift 同款：缓存路径 + 商店目录身份核对）
+        if let cached = RestoreTest.cachedContainerPath() {
+            let storeRootPath = cached + PosterBoard.storeRoot
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: storeRootPath, isDirectory: &isDir), isDir.boolValue {
+                log("已知容器路径核对通过，不用再扫。")
+                return cached
+            }
+            RestoreTest.clearContainerCache()
+        }
+        if let found = findContainerQuiet() {
+            log("扫到壁纸库：\(found)")
+            return found
+        }
+        return nil
+    }
+
+    /// 静默找库：LaunchServices 指路 → 扫容器目录。找不到返回 nil。
+    static func findContainerQuiet() -> String? {
+        let fm = FileManager.default
+        if let lsPath = RestoreTest.posterBoardContainerViaLaunchServices(),
+           fm.fileExists(atPath: lsPath + PosterBoard.storeRoot) {
+            return lsPath
+        }
+        let roots = ["/var/mobile/Containers/Data/Application",
+                     "/private/var/mobile/Containers/Data/Application"]
+        for root in roots {
+            guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for entry in entries {
+                let candidate = (root as NSString).appendingPathComponent(entry)
+                let dbPath = candidate + PosterBoard.storePath(RestoreTest.storeVersion)
+                    + "/" + PosterBoard.databaseFileName
+                if fm.fileExists(atPath: dbPath) { return candidate }
+            }
+        }
+        return nil
+    }
+}

@@ -194,7 +194,8 @@ enum RestoreTest {
     }
 
     /// 哪一步停了、为什么。跑完如实报，不编原因。
-    private struct StepError: Error {
+    /// 内核直刷通道（KernelDirectInstaller）也用同一套分步错误。
+    struct StepError: Error {
         let step: String
         let detail: String
     }
@@ -1290,7 +1291,7 @@ enum RestoreTest {
     /// 本机也存一份，读的时候共享抽屉优先（重装 App 后本机的就没了，
     /// 共享抽屉还在）。路径形状不对就当没有。
     /// V1.22：换签名后候选组顺序会变，所以几套组都翻一遍，别只认第一个。
-    private static func cachedContainerPath() -> String? {
+    static func cachedContainerPath() -> String? {
         var stored: [String] = []
         for group in WorseQueryEscape.candidateGroups {
             if let p = UserDefaults(suiteName: group)?.string(forKey: cachedContainerKey) {
@@ -1308,7 +1309,7 @@ enum RestoreTest {
 
     /// 记下这次用的容器路径，下次拿表走直读。几套组都存一份，
     /// 换签名后无论哪个组排第一都查得到。
-    private static func saveContainerPath(_ path: String) {
+    static func saveContainerPath(_ path: String) {
         for group in WorseQueryEscape.candidateGroups {
             UserDefaults(suiteName: group)?.set(path, forKey: cachedContainerKey)
         }
@@ -1316,7 +1317,7 @@ enum RestoreTest {
     }
 
     /// 清掉缓存的容器路径（Drift 同款：已知路径核对不过就清，下次重扫）。
-    private static func clearContainerCache() {
+    static func clearContainerCache() {
         for group in WorseQueryEscape.candidateGroups {
             UserDefaults(suiteName: group)?.removeObject(forKey: cachedContainerKey)
         }
@@ -1347,7 +1348,7 @@ enum RestoreTest {
     /// 第 0 步：问系统要 PosterBoard 的容器路径（直读的第一条路）。
     /// 走 LaunchServices 私有接口直接拿精确路径，拿到就不用几百个挨个扫。
     /// 拿不到（私有框架没载入、类或方法不在）返回 nil，走后面的扫描。
-    private static func posterBoardContainerViaLaunchServices() -> String? {
+    static func posterBoardContainerViaLaunchServices() -> String? {
         // 框架没载入时先载入；两个候选名字都试。
         let f1 = dlopen("/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_LAZY)
         let f2 = dlopen("/System/Library/PrivateFrameworks/LaunchServices.framework/LaunchServices", RTLD_LAZY)
@@ -2147,7 +2148,7 @@ enum RestoreTest {
     /// 数、数字节数，和源对上了才原子改名落盘；对不上直接放弃，商店里要么
     /// 是完整的旧目录、要么是完整的新目录。上次崩溃可能留下的暂存残目录
     /// （<名字>.staging- 开头）顺手清掉。
-    private static func directWriteDir(sourceDir: String, targetDir: String,
+    static func directWriteDir(sourceDir: String, targetDir: String,
                                        log: @escaping (String) -> Void) throws {
         let fm = FileManager.default
         let src = URL(fileURLWithPath: sourceDir)

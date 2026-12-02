@@ -18,10 +18,15 @@ App 在手机上开一个回环 VPN（流量不出手机），按 App 里的指�
 
 - 直写：iOS 26.2–27.2 beta 2
 - 备份还原：iOS 27
+- 内核直刷（V2.9.5 新增）：iOS 17.0–17.7.x、18.0–18.7.1。跑 DarkSword 内核链拿整机读写后直接写壁纸库，不配对、不要 VPN、不要 App Group；写盘前自动备份壁纸库（沙盒 kernel-backups/，留最近 3 份）。
+
+## 致谢
+
+内核直刷通道的漏洞实现取自 [3105](https://github.com/YangJiii/3105)（GPL-3.0，YangJiii）的 kexploit 目录，上游是 DarkSword 内核漏洞（原始泄露 htimesnine/DarkSword-RCE，Objective-C 重实现 gumdr0pz/darksword-kexploit），偏移解析思路来自 opa334 的 XPF。本仓按 GPL-3.0 相应条款开源。
 
 ## 下载安装
 
-最新版：壁纸匣 V2.4（2026-11-19）
+最新版：壁纸匣 V2.9.5（2026-12-02）
 
 下载页：https://zylovehh.github.io/win97/
 
