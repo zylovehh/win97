@@ -585,47 +585,7 @@ struct CatalogView: View {
             // 搜索框、分类、管理员行只留在网格模式：列表（堆叠）模式下不要，
             // 堆叠顶部紧贴页头，不留大段空隙。
             if !state.listMode {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索标题或标签", text: $query)
-                        .textInputAutocapitalization(.never)
-                }
-                .padding(8)
-                .background(.quaternary)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal)
-                // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
-                .frame(maxWidth: 560)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(categories, id: \.self) { category in
-                            Button(category) { selectedCategory = category }
-                                .buttonStyle(.bordered)
-                                .tint(selectedCategory == category ? .accentColor : .secondary)
-                        }
-                    }
-                    .padding(.horizontal)
-                }
-
-                // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
-                if accountStore.currentUser != nil {
-                    HStack(spacing: 12) {
-                        Button("增加壁纸") { showingAdd = true }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(adminBusy)
-                        if adminBusy { ProgressView() }
-                        Spacer()
-                    }
-                    .padding(.horizontal)
-                    if !adminMessage.isEmpty {
-                        Text(adminMessage)
-                            .font(.caption)
-                            .foregroundStyle(adminMessageIsError ? .red : .secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal)
-                    }
-                }
+                discoverFilterHeader
             }
 
             if store.loading && store.items.isEmpty {
@@ -651,29 +611,10 @@ struct CatalogView: View {
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
-                    onTogglePin: { Task { await adminTogglePin($0) } }
+                    onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
             } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(filteredItems) { item in
-                            NavigationLink(value: item.id) {
-                                CatalogCard(
-                                    item: item,
-                                    downloaded: store.isDownloaded(item),
-                                    downloading: store.downloadingIDs.contains(item.id),
-                                    favorites: favorites,
-                                    isAdmin: accountStore.currentUser != nil,
-                                    adminBusy: adminBusy,
-                                    onDownload: { await downloadAndInstall(item) },
-                                    onTogglePin: { Task { await adminTogglePin(item) } }
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                catalogGrid(for: filteredItems)
             }
 
             if !store.errorMessage.isEmpty {
@@ -682,6 +623,79 @@ struct CatalogView: View {
                     .textSelection(.enabled)
                     .padding(.horizontal)
             }
+        }
+    }
+
+    /// 搜索框、分类、管理员行：只留在网格模式（列表/堆叠模式下不要）。
+    /// 从 discoverView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
+    private var discoverFilterHeader: some View {
+        Group {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索标题或标签", text: $query)
+                    .textInputAutocapitalization(.never)
+            }
+            .padding(8)
+            .background(.quaternary)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal)
+            // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
+            .frame(maxWidth: 560)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { category in
+                        Button(category) { selectedCategory = category }
+                            .buttonStyle(.bordered)
+                            .tint(selectedCategory == category ? .accentColor : .secondary)
+                    }
+                }
+                .padding(.horizontal)
+            }
+
+            // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
+            if accountStore.currentUser != nil {
+                HStack(spacing: 12) {
+                    Button("增加壁纸") { showingAdd = true }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(adminBusy)
+                    if adminBusy { ProgressView() }
+                    Spacer()
+                }
+                .padding(.horizontal)
+                if !adminMessage.isEmpty {
+                    Text(adminMessage)
+                        .font(.caption)
+                        .foregroundStyle(adminMessageIsError ? .red : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal)
+                }
+            }
+        }
+    }
+
+    /// 卡片网格（iPhone 页和 iPad 页共用）。
+    /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
+    private func catalogGrid(for items: [CatalogItem]) -> some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(items) { item in
+                    NavigationLink(value: item.id) {
+                        CatalogCard(
+                            item: item,
+                            downloaded: store.isDownloaded(item),
+                            downloading: store.downloadingIDs.contains(item.id),
+                            favorites: favorites,
+                            isAdmin: accountStore.currentUser != nil,
+                            adminBusy: adminBusy,
+                            onDownload: { await downloadAndInstall(item) },
+                            onTogglePin: { Task { await adminTogglePin(item) } }
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal)
         }
     }
 
@@ -787,29 +801,10 @@ struct CatalogView: View {
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
-                    onTogglePin: { Task { await adminTogglePin($0) } }
+                    onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
             } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(ipadItems) { item in
-                            NavigationLink(value: item.id) {
-                                CatalogCard(
-                                    item: item,
-                                    downloaded: store.isDownloaded(item),
-                                    downloading: store.downloadingIDs.contains(item.id),
-                                    favorites: favorites,
-                                    isAdmin: accountStore.currentUser != nil,
-                                    adminBusy: adminBusy,
-                                    onDownload: { await downloadAndInstall(item) },
-                                    onTogglePin: { Task { await adminTogglePin(item) } }
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                catalogGrid(for: ipadItems)
             }
         }
         .padding(.horizontal)

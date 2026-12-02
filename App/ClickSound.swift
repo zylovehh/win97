@@ -48,7 +48,8 @@ final class ClickSound {
         let frameCount = AVAudioFrameCount(44100 * 0.06)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else { return }
         buffer.frameLength = frameCount
-        guard let data = buffer.floatChannelData, let channel = data[0] else { return }
+        guard let data = buffer.floatChannelData else { return }
+        let channel = data[0]
         for i in 0..<Int(frameCount) {
             let t = Double(i) / 44100
             let decay = exp(-t * 90)
