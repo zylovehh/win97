@@ -411,7 +411,7 @@ struct UpdateSheet: View {
         self.onClose = onClose
     }
 
-    /// 最新版本那行：“壁纸匣 V2.9.6”，有构建号再加“（构建 2）”。
+    /// 最新版本那行：“壁纸匣 V2.9.5”，有构建号再加“（构建 2）”。
     private var latestVersionText: String {
         var text = "壁纸匣 \(remote.tag)"
         if let build = remote.installer?.build {
@@ -452,16 +452,19 @@ struct UpdateSheet: View {
                 .padding()
                 .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
-                // 保存或分享安装包。
-                Button {
-                    Task { await downloadAndShare() }
-                } label: {
-                    Label(downloading ? "正在下载…" : "保存或分享安装包",
-                          systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
+                // 保存或分享安装包：按钮只包着字，不拉满宽，居中放。
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await downloadAndShare() }
+                    } label: {
+                        Label(downloading ? "正在下载…" : "保存或分享安装包",
+                              systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    .disabled(downloading || ipaURL == nil)
+                    Spacer()
                 }
-                .buttonStyle(GlassButtonStyle())
-                .disabled(downloading || ipaURL == nil)
                 if ipaURL == nil {
                     Text("安装包链接还没发布，等这一版编好再来。")
                         .font(.caption).foregroundStyle(.secondary)

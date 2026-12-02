@@ -1,13 +1,13 @@
 {
-  "tag": "V2.9.6",
-  "number": 2.906,
+  "tag": "V2.9.5",
+  "number": 2.905,
   "viewer": {
     "tag": "V1.4",
     "number": 1.4
   },
   "installer": {
-    "tag": "V2.9.6",
-    "number": 2.906
+    "tag": "V2.9.5",
+    "number": 2.905
   },
   "editor": {
     "tag": "V1.8.9",
