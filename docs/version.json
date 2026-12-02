@@ -7,7 +7,8 @@
   },
   "installer": {
     "tag": "V2.9.5",
-    "number": 2.905
+    "number": 2.905,
+    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.5-unsigned.ipa"
   },
   "editor": {
     "tag": "V1.8.9",
