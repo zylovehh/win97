@@ -390,9 +390,9 @@ private struct StatusVPNPage: View {
     }
 
     /// 生成配对文件：先复用检查按钮的 VPN 连通逻辑，没连 VPN 就不配对；
-    /// 连通才启动本机配对主机（后台等握手），同时自动跳到
-    /// “设置 › 隐私与安全 › 开发者模式”，用户点“与壁纸匣配对”，
-    /// PIN 出现后回本 App 看一眼，再去设置里输 PIN。成功刷新状态，失败报真实原因。
+    /// 连通才启动本机配对主机（后台等握手），不自动跳设置。
+    /// PIN 出现后显示在本页，用户自己去“设置 › 隐私与安全 › 开发者模式”，
+    /// 点“与壁纸匣配对”输 PIN。成功刷新状态，失败报真实原因。
     private func generate() async {
         guard !generating else { return }
         generating = true
@@ -404,7 +404,7 @@ private struct StatusVPNPage: View {
             generateResult = "没连上回环 VPN：请先在上面开启内置 VPN，或连上 LocalDevVPN，再点生成。"
             return
         }
-        generateResult = "正在启动本机配对…马上跳到设置里继续。"
+        generateResult = "正在启动本机配对…PIN 出现后按提示去设置里输。"
         Task {
             do {
                 _ = try await pairingHost.startAndWait()
@@ -414,79 +414,6 @@ private struct StatusVPNPage: View {
                 generateResult = "生成失败：\(error.localizedDescription)"
             }
             generating = false
-        }
-        // 配对主机已在后台启动，直接跳设置 → 隐私与安全 → 开发者模式。
-        openDeveloperSettings()
-    }
-
-    /// 自动跳到“设置 → 隐私与安全 → 开发者模式”。
-    /// 侧载 App 能用系统设置内部链接（不上 App Store，不用过审）。
-    /// 两个教训：open 必须在主线程调（后台线程调了没反应）；只试一个链接不够，
-    /// 按顺序挨个试，哪个通了就停，全不通才告诉用户手动去。
-    /// 27.2 实测教训：iOS 27 改了设置内部链接，旧 prefs 写法在 27.2 上落到
-    /// 设置 → App 列表，到不了开发者模式；新写法 settings-navigation:// 打头，
-    /// 旧写法留着当后备。25 号真机验：Privacy 根名是错的，只跳到设置主页；
-    /// 26.2 链接表里隐私与安全的根是 PrivacyAndSecurity，且表里根本没有
-    /// “开发者模式”这一项，所以只跳隐私与安全页、不带子路径，落到那页滑
-    /// 到底点开发者模式。DEVELOPER 是开完之后才出现的顶层“开发者”栏目，
-    /// 在隐私页下没有这一项。
-    /// 26 号真机验：光跳隐私与安全页也落到设置主页（27.0.1 上这条也不通）；
-    /// Safari 里粘 settings-navigation 链接会报“网址无效”，Safari 认不出这
-    /// 种系统链接，不能用 Safari 试，只能从 App 里调 open 来验。
-    /// 27 号改法：按锁定模式那栏的写法类推（26.2 表里锁定模式是
-    /// PrivacyAndSecurity#LOCKDOWN_MODE#LOCKDOWN_MODE，开发者模式就在它下
-    /// 面同一栏），先试锚点式 #DEVELOPER_MODE#DEVELOPER_MODE，再试子路径式
-    /// /DEVELOPER_MODE，最后才是光跳隐私与安全页。两条都不行就说明 27 上没
-    /// 这条深链，不再为跳转单独编版。
-    /// open 回 true 只代表设置打开了，不代表落到了那栏，所以打开成功后的指引
-    /// 写成落地无关的版本：不管停在哪一页，都从设置主页找隐私与安全。
-    private func openDeveloperSettings() {
-        let candidates = [
-            "settings-navigation://com.apple.Settings.PrivacyAndSecurity#DEVELOPER_MODE#DEVELOPER_MODE",
-            "settings-navigation://com.apple.Settings.PrivacyAndSecurity/DEVELOPER_MODE",
-            "settings-navigation://com.apple.Settings.PrivacyAndSecurity",
-            "App-Prefs:root=Privacy&path=DEVELOPER_MODE",
-            "prefs:root=Privacy&path=DEVELOPER_MODE",
-            "App-Prefs:root=Privacy&path=DEVELOPER",
-            "prefs:root=Privacy&path=DEVELOPER",
-            "App-Prefs:root=Privacy",
-            "prefs:root=Privacy",
-        ]
-        Task { @MainActor in
-            tryOpenSettings(candidates: candidates, index: 0)
-        }
-    }
-
-    /// 按顺序试设置链接：打不开就试下一个，全打不开就告诉用户手动去哪。
-    @MainActor
-    private func tryOpenSettings(candidates: [String], index: Int) {
-        guard index < candidates.count, let url = URL(string: candidates[index]) else {
-            // 候选全不通，最后兜底：打开本 App 在设置里的页面，至少把设置打开。
-            if let fallback = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(fallback, options: [:]) { ok in
-                    Task { @MainActor in
-                        self.generateResult = ok
-                            ? "已打开设置：去隐私与安全，滑到最底点开发者模式，再点与壁纸匣配对输 PIN。停在哪一页都没关系，从设置主页找隐私与安全就行。"
-                            : "没跳过去：请手动去“设置 → 隐私与安全 → 开发者模式”，点“与壁纸匣配对”输 PIN。"
-                    }
-                }
-            } else {
-                generateResult = "没跳过去：请手动去“设置 → 隐私与安全 → 开发者模式”，点“与壁纸匣配对”输 PIN。"
-            }
-            return
-        }
-        UIApplication.shared.open(url, options: [:]) { ok in
-            if ok {
-                // 设置打开了，但系统不一定落到开发者模式那栏（27.2 上旧写法会落到 App 列表）。
-                // 留一句指引，用户按着点就不会走错。
-                Task { @MainActor in
-                    self.generateResult = "已打开设置：去隐私与安全，滑到最底点开发者模式，再点与壁纸匣配对输 PIN。停在哪一页都没关系，从设置主页找隐私与安全就行。"
-                }
-            } else {
-                Task { @MainActor in
-                    self.tryOpenSettings(candidates: candidates, index: index + 1)
-                }
-            }
         }
     }
 
