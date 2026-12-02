@@ -43,6 +43,10 @@ struct ShareUploadRequest: Identifiable, Equatable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var selectedTab = 0
+    /// 目录页网格/列表切换（V2.9.6）：false 网格，true 列表（多列堆叠轮播）。
+    /// 存在这里（不只放 CatalogView 的 @State），底下目录按钮的图标也要跟着它换：
+    /// 网格模式显示网格图标，列表模式显示列表图标，点一下切换、图标跟着换。
+    @Published var listMode = false
     /// 深景页“设为当前包并去安装”用：置 true 后导入页自动打开详情页（跳安装），导入页消费后自己置回 false。
     @Published var showImportDetail = false
     @Published var packageData: Data?

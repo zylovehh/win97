@@ -304,8 +304,9 @@ struct CatalogView: View {
     @State private var segment = 0 // 0 iPhone，1 iPad
     /// 目录页音乐播放器（内置歌单 + 本地歌，顶行右边的音乐按钮和歌单共用这一个）。
     @StateObject private var musicPlayer = CatalogMusicPlayer()
-    /// 网格/列表切换：false 网格（原来的卡片网格），true 列表（单列紧凑行）。
-    @State private var listMode = false
+    /// 网格/列表切换：false 网格（原来的卡片网格），true 列表（多列堆叠轮播）。
+    /// 存在 AppState 里（state.listMode），底下目录按钮的图标也要跟着它换，
+    /// 所以不能只放本页的 @State。
     /// 歌单 sheet（点顶行右边的音乐按钮弹出）。
     @State private var showingPlaylist = false
     @Namespace private var segmentNS
@@ -410,14 +411,15 @@ struct CatalogView: View {
                     // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
                     Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                            listMode.toggle()
+                            state.listMode.toggle()
                         }
+                        ClickSound.shared.play()
                     } label: {
-                        Image(systemName: listMode ? "square.grid.2x2" : "list.bullet")
+                        Image(systemName: state.listMode ? "square.grid.2x2" : "list.bullet")
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle())
-                    .accessibilityLabel(listMode ? "切换到网格显示" : "切换到列表显示")
+                    .accessibilityLabel(state.listMode ? "切换到网格显示" : "切换到列表显示")
                     // 中：iPhone / iPad 分段条（收窄：iPad 最多 560 宽，
                     // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
                     HStack(spacing: 4) {
@@ -580,45 +582,49 @@ struct CatalogView: View {
 
     private var discoverView: some View {
         VStack(spacing: 8) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索标题或标签", text: $query)
-                    .textInputAutocapitalization(.never)
-            }
-            .padding(8)
-            .background(.quaternary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .padding(.horizontal)
-            // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
-            .frame(maxWidth: 560)
+            // 搜索框、分类、管理员行只留在网格模式：列表（堆叠）模式下不要，
+            // 堆叠顶部紧贴页头，不留大段空隙。
+            if !state.listMode {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索标题或标签", text: $query)
+                        .textInputAutocapitalization(.never)
+                }
+                .padding(8)
+                .background(.quaternary)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal)
+                // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
+                .frame(maxWidth: 560)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(categories, id: \.self) { category in
-                        Button(category) { selectedCategory = category }
-                            .buttonStyle(.bordered)
-                            .tint(selectedCategory == category ? .accentColor : .secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(categories, id: \.self) { category in
+                            Button(category) { selectedCategory = category }
+                                .buttonStyle(.bordered)
+                                .tint(selectedCategory == category ? .accentColor : .secondary)
+                        }
                     }
+                    .padding(.horizontal)
                 }
-                .padding(.horizontal)
-            }
 
-            // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
-            if accountStore.currentUser != nil {
-                HStack(spacing: 12) {
-                    Button("增加壁纸") { showingAdd = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(adminBusy)
-                    if adminBusy { ProgressView() }
-                    Spacer()
-                }
-                .padding(.horizontal)
-                if !adminMessage.isEmpty {
-                    Text(adminMessage)
-                        .font(.caption)
-                        .foregroundStyle(adminMessageIsError ? .red : .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal)
+                // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
+                if accountStore.currentUser != nil {
+                    HStack(spacing: 12) {
+                        Button("增加壁纸") { showingAdd = true }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(adminBusy)
+                        if adminBusy { ProgressView() }
+                        Spacer()
+                    }
+                    .padding(.horizontal)
+                    if !adminMessage.isEmpty {
+                        Text(adminMessage)
+                            .font(.caption)
+                            .foregroundStyle(adminMessageIsError ? .red : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal)
+                    }
                 }
             }
 
@@ -635,10 +641,18 @@ struct CatalogView: View {
                 Text("没有符合的壁纸，换个关键词或分类试试。")
                     .foregroundStyle(.secondary)
                 Spacer()
-            } else if listMode {
-                // 列表模式：单列紧凑行（小图+标题+标签+下载），先让切换按钮能用；
-                // 双排反向滑那个复杂版以后再做。
-                catalogListView(items: filteredItems)
+            } else if state.listMode {
+                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 三列）。
+                CatalogStackView(
+                    items: filteredItems,
+                    favorites: favorites,
+                    isAdmin: accountStore.currentUser != nil,
+                    adminBusy: adminBusy,
+                    isDownloaded: { store.isDownloaded($0) },
+                    isDownloading: { store.downloadingIDs.contains($0.id) },
+                    onDownload: { await downloadAndInstall($0) },
+                    onTogglePin: { Task { await adminTogglePin($0) } }
+                )
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 16) {
@@ -668,31 +682,6 @@ struct CatalogView: View {
                     .textSelection(.enabled)
                     .padding(.horizontal)
             }
-        }
-    }
-
-    /// 列表模式的单列紧凑行（小图+标题+标签+下载）：网格/列表切换按钮切到列表时用，
-    /// iPhone 页和 iPad 页共用这一套；双排反向滑那个复杂版以后再做。
-    private func catalogListView(items: [CatalogItem]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                ForEach(items) { item in
-                    NavigationLink(value: item.id) {
-                        CatalogListRow(
-                            item: item,
-                            downloaded: store.isDownloaded(item),
-                            downloading: store.downloadingIDs.contains(item.id),
-                            favorites: favorites,
-                            isAdmin: accountStore.currentUser != nil,
-                            adminBusy: adminBusy,
-                            onDownload: { await downloadAndInstall(item) },
-                            onTogglePin: { Task { await adminTogglePin(item) } }
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal)
         }
     }
 
@@ -788,8 +777,18 @@ struct CatalogView: View {
                 Text("这里还没有 iPad 壁纸，去“增加壁纸”里选 iPad 传一张吧。")
                     .foregroundStyle(.secondary)
                 Spacer()
-            } else if listMode {
-                catalogListView(items: ipadItems)
+            } else if state.listMode {
+                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 三列）。
+                CatalogStackView(
+                    items: ipadItems,
+                    favorites: favorites,
+                    isAdmin: accountStore.currentUser != nil,
+                    adminBusy: adminBusy,
+                    isDownloaded: { store.isDownloaded($0) },
+                    isDownloading: { store.downloadingIDs.contains($0.id) },
+                    onDownload: { await downloadAndInstall($0) },
+                    onTogglePin: { Task { await adminTogglePin($0) } }
+                )
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 16) {
@@ -1000,101 +999,9 @@ private struct CatalogCard: View {
     }
 }
 
-/// 列表模式的一行：小图 + 标题 + 标签 + 下载胶囊，右上红心（管理员还有图钉）。
-/// 点整行进详情页，下载和红心是行里的独立按钮（跟网格卡片一样的嵌套按钮写法）。
-private struct CatalogListRow: View {
-    let item: CatalogItem
-    let downloaded: Bool
-    let downloading: Bool
-    @ObservedObject var favorites: FavoritesStore
-    let isAdmin: Bool
-    let adminBusy: Bool
-    let onDownload: () async -> Void
-    let onTogglePin: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            // 小图：9:19.5 封面缩成 52×112；是视频就播视频当封面，没图就占位。
-            Group {
-                if CatalogCard.isVideoPath(item.thumbnailURL), let url = URL(string: item.thumbnailURL) {
-                    InlineVideoCover(url: url)
-                } else if !item.thumbnailURL.isEmpty {
-                    CachedCoverImage(urlString: item.thumbnailURL)
-                } else {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(.quaternary)
-                        .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
-                }
-            }
-            .frame(width: 52, height: 112)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.title)
-                        .font(.subheadline).bold()
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if item.pinned {
-                        Text("置顶")
-                            .font(.caption2).bold()
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                }
-                Text(item.tags.map { "#\($0)" }.joined(separator: " ")
-                    + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
-                    .font(.caption).foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(2)
-                Spacer()
-                Button {
-                    Task { await onDownload() }
-                } label: {
-                    HStack {
-                        if downloading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                                .foregroundStyle(.white)
-                                .font(.subheadline.weight(.semibold))
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .modifier(LiquidGlassBar())
-                }
-                .buttonStyle(PressBounceButtonStyle())
-                .disabled(downloading)
-            }
-            Spacer()
-            VStack {
-                Button {
-                    favorites.toggle(item.id)
-                } label: {
-                    Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
-                }
-                .buttonStyle(RoundGlassButtonStyle())
-                if isAdmin {
-                    Button(action: onTogglePin) {
-                        Image(systemName: item.pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(RoundGlassButtonStyle())
-                    .disabled(adminBusy)
-                }
-                Spacer()
-            }
-        }
-        .padding(10)
-        .background(.white.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-}
-
 /// 卡片内嵌视频封面：静音、无控件、无缝循环播放。
-private struct InlineVideoCover: UIViewRepresentable {
+/// （internal：堆叠卡片也要用。）
+struct InlineVideoCover: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> UIView {
@@ -1200,7 +1107,8 @@ private struct LiquidGlassSegmented: ViewModifier {
 
 /// 液态透明条：iOS 26+ 用透明系统液态玻璃，低版本回退半透明白条。
 /// 形状是两头全圆的胶囊，玻璃透明，让底下的壁纸透出来。
-private struct LiquidGlassBar: ViewModifier {
+/// （internal：堆叠卡片的下载按钮也要用。）
+struct LiquidGlassBar: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.clear, in: Capsule())
@@ -1224,7 +1132,8 @@ private struct PressBounceButtonStyle: ButtonStyle {
 
 /// 圆钮：玻璃 + 点动合一，直接当 buttonStyle 用。
 /// 玻璃不套在 label 里层（之前那样点按没反应），44pt 实心命中区。
-private struct RoundGlassButtonStyle: ButtonStyle {
+/// （internal：堆叠卡片的红心/图钉/播放键也要用。）
+struct RoundGlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(width: 44, height: 44)

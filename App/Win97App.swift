@@ -164,6 +164,25 @@ struct ContentView: View {
         }
     }
 
+    /// 底栏页签选择：点已经选中的“目录”就切换网格/列表（图标跟着换成当前模式那个），
+    /// 不在目录页时点目录就切回目录页。TabView 点已选中的页签也会写一次 binding，
+    /// 所以这里能收到“再点一次”。
+    private var tabSelection: Binding<Int> {
+        Binding(
+            get: { state.selectedTab },
+            set: { newValue in
+                if newValue == 0 && state.selectedTab == 0 {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+                        state.listMode.toggle()
+                    }
+                    ClickSound.shared.play()
+                } else {
+                    state.selectedTab = newValue
+                }
+            }
+        )
+    }
+
     private var mainTabs: some View {
         Group {
             if UIDevice.current.userInterfaceIdiom == .pad {
@@ -202,9 +221,11 @@ struct ContentView: View {
                     FloatingTabPill()
                 }
             } else {
-                TabView(selection: $state.selectedTab) {
+                TabView(selection: tabSelection) {
                     CatalogView()
-                        .tabItem { Label("目录", systemImage: "square.grid.2x2") }
+                        // 底下目录按钮只留一个图标：网格模式显示网格图标，
+                        // 列表模式显示列表图标，点一下切换、图标跟着换成当前模式那个。
+                        .tabItem { Label("目录", systemImage: state.listMode ? "list.bullet" : "square.grid.2x2") }
                         .tag(0)
                     ImportView()
                         .tabItem { Label("导入", systemImage: "square.and.arrow.down") }
@@ -233,8 +254,23 @@ private struct FloatingTabPill: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<labels.count, id: \.self) { index in
-                Button(labels[index]) {
-                    state.selectedTab = index
+                Button {
+                    if index == 0 && state.selectedTab == 0 {
+                        // 已在目录页：点目录按钮就切换网格/列表，图标跟着换成当前模式那个。
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+                            state.listMode.toggle()
+                        }
+                        ClickSound.shared.play()
+                    } else {
+                        state.selectedTab = index
+                    }
+                } label: {
+                    // 目录按钮只留一个图标：网格模式显示网格图标，列表模式显示列表图标。
+                    if index == 0 {
+                        Label("目录", systemImage: state.listMode ? "list.bullet" : "square.grid.2x2")
+                    } else {
+                        Text(labels[index])
+                    }
                 }
                 .font(.subheadline.weight(state.selectedTab == index ? .semibold : .regular))
                 .foregroundStyle(state.selectedTab == index ? .white : .white.opacity(0.7))
