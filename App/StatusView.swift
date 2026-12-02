@@ -237,9 +237,9 @@ struct StatusView: View {
                     // 进状态页不再自动连内置 VPN：需要时去“回环 VPN”页手动点“开启内置 VPN”。
                 }
             }
-            .sheet(isPresented: $showUpdateSheet) {
-                if let remote = updateSheetRemote {
-                    UpdateSheet(remote: remote)
+            .overlay {
+                if showUpdateSheet, let remote = updateSheetRemote {
+                    CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
                 }
             }
         }

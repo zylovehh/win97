@@ -142,9 +142,9 @@ struct ContentView: View {
                 lastUpdateCheckFailed = true
             }
         }
-        .sheet(isPresented: $showUpdateSheet) {
-            if let remote = updateSheetRemote {
-                UpdateSheet(remote: remote)
+        .overlay {
+            if showUpdateSheet, let remote = updateSheetRemote {
+                CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
             }
         }
         .onChange(of: scenePhase) { newPhase in
@@ -267,15 +267,13 @@ struct RemoteVersion: Decodable {
     let tag: String
     let number: Double
     let url: String
-    /// 安装器那节（可选）：更新说明 + 安装包直链 + 构建号。
+    /// 安装器那节（可选）：安装包直链 + 构建号。
     /// 老 version.json 没有这节也能解（全是可选字段）。
     let installer: AppRelease?
 
     struct AppRelease: Decodable {
         let tag: String?
         let number: Double?
-        /// 更新说明（整段文字）；没有就显示默认文案。
-        let notes: String?
         /// 未签名 IPA 直链；没有就不出下载按钮（等这一版编好再填）。
         let ipa: String?
         /// 构建号（有才显示“（构建 N）”）。
@@ -376,20 +374,41 @@ enum UpdateChecker {
     }
 }
 
-/// 检查更新弹窗（自家样式）：当前/最新两行卡片、“更新说明”卡片、
-/// “保存或分享安装包”大按钮。
+/// 检查更新弹窗（自家样式）：当前/最新两行卡片 + “保存或分享安装包”大按钮，
+/// 像系统弹窗那样居中显示（不是从底部滑上来的 sheet）。
 /// 旧的 alert 退役：有新版不再弹“去下载”跳下载页，改成在这张弹窗里
 /// 直接把未签名 IPA 下到手机里、再弹分享去签名工具装（2026-11-17 定过的待加功能）。
+struct CenteredUpdatePopup: View {
+    let remote: RemoteVersion
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+                .onTapGesture { isPresented = false }
+            UpdateSheet(remote: remote, onClose: { isPresented = false })
+                .frame(maxWidth: 420, maxHeight: 560)
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .shadow(radius: 24)
+                .padding(.horizontal, 32)
+        }
+        .ignoresSafeArea()
+    }
+}
+
 struct UpdateSheet: View {
     @State private var remote: RemoteVersion
+    /// 点“关闭”时调（居中弹窗里 dismiss 不管用，得靠这个关）。
+    let onClose: () -> Void
     /// 下好的 IPA 文件（下完才有值，有了就弹分享）。
     @State private var downloadedIPA: URL?
     @State private var downloading = false
     @State private var downloadError: String?
-    @Environment(\.dismiss) private var dismiss
 
-    init(remote: RemoteVersion) {
+    init(remote: RemoteVersion, onClose: @escaping () -> Void) {
         _remote = State(initialValue: remote)
+        self.onClose = onClose
     }
 
     /// 最新版本那行：“壁纸匣 V2.9.6”，有构建号再加“（构建 2）”。
@@ -399,16 +418,6 @@ struct UpdateSheet: View {
             text += "（构建 \(build)）"
         }
         return text
-    }
-
-    /// 更新说明：version.json 里 installer.notes 的整段文字；
-    /// 没有、空着，就显示默认文案。
-    private var notesText: String {
-        if let notes = remote.installer?.notes?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !notes.isEmpty {
-            return notes
-        }
-        return "这一版暂无更新说明。"
     }
 
     /// 安装包直链（version.json 里 installer.ipa）；没有就下不了。
@@ -423,7 +432,7 @@ struct UpdateSheet: View {
                 HStack {
                     Text("检查更新").font(.headline)
                     Spacer()
-                    Button("关闭") { dismiss() }
+                    Button("关闭") { onClose() }
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 // 版本卡：当前 / 最新两行。
@@ -443,14 +452,6 @@ struct UpdateSheet: View {
                 .padding()
                 .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
-                // 更新说明。
-                Text("更新说明").font(.headline)
-                Text(notesText)
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
                 // 保存或分享安装包。
                 Button {
                     Task { await downloadAndShare() }
