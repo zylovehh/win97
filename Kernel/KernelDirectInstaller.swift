@@ -36,7 +36,7 @@ enum KernelDirectInstaller {
 
         // 1. 白名单
         guard KernelExploit.isDeviceSupported() else {
-            throw StepError(step: "支持检查", detail: KernelExploit.supportNote)
+            throw RestoreTest.StepError(step: "支持检查", detail: KernelExploit.supportNote)
         }
 
         // 2. 自动备份（跑链前做：链失败可能闪退，备份先落袋）
@@ -47,7 +47,7 @@ enum KernelDirectInstaller {
             report["backup"] = backupURL.path
         } catch {
             // 找不到壁纸库时备份没有对象——不拦安装（首次安装本来就没东西可备）。
-            if let be = error as? StepError, be.step == "没有可备份的壁纸库" {
+            if let be = error as? RestoreTest.StepError, be.step == "没有可备份的壁纸库" {
                 log("没有现成壁纸库，跳过备份（首次安装）。")
                 backupURL = fm.temporaryDirectory
             } else {
@@ -63,7 +63,7 @@ enum KernelDirectInstaller {
             return KernelExploit.run(log: log)
         }.value
         guard ok else {
-            throw StepError(step: "内核链",
+            throw RestoreTest.StepError(step: "内核链",
                             detail: "内核读写没建立。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
                                 + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
         }
@@ -72,11 +72,11 @@ enum KernelDirectInstaller {
         // 4. 找壁纸库（逃逸后直接扫）
         progress("正在找壁纸库…", 0.35)
         guard let container = findContainer(log: log) else {
-            throw StepError(step: "找壁纸库",
+            throw RestoreTest.StepError(step: "找壁纸库",
                             detail: "逃逸成功了，但应用容器目录里没翻到壁纸库。把日志发回来排查。")
         }
         report["container"] = container
-        saveContainerPath(container)
+        RestoreTest.saveContainerPath(container)
         log("壁纸库：\(container)")
 
         // 5. 备料（复用 RestoreTest 的备料：解包→拷副本→改号→补配置）
@@ -95,7 +95,7 @@ enum KernelDirectInstaller {
                                            log: { log($0) })
         } catch {
             rollbackDescriptor(targetDir: targetDir, backupURL: backupURL, log: log)
-            throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+            throw RestoreTest.StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
         }
         report["descriptors"] = [["target": targetDir, "ok": true]]
 
@@ -128,11 +128,11 @@ enum KernelDirectInstaller {
     // MARK: - 自动备份
 
     /// 写盘前备份：壁纸库（数据库 + WAL）+ 现有描述符树整份拷进沙盒。
-    /// 找不到壁纸库时抛 StepError(step: "没有可备份的壁纸库")。
+    /// 找不到壁纸库时抛 RestoreTest.StepError(step: "没有可备份的壁纸库")。
     static func backupBeforeExploit(log: (String) -> Void) throws -> URL {
         let fm = FileManager.default
         guard let container = findContainerQuiet() else {
-            throw StepError(step: "没有可备份的壁纸库", detail: "没找到壁纸库，没有备份对象。")
+            throw RestoreTest.StepError(step: "没有可备份的壁纸库", detail: "没找到壁纸库，没有备份对象。")
         }
         let root = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(backupDirName, isDirectory: true)
