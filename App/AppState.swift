@@ -71,9 +71,10 @@ final class AppState: ObservableObject {
     @Published var installHistory: [String] = []
     @Published var installReports: [InstallReport] = []
     @Published var statusMessage = ""
-    /// 旧格式壁纸包自动转换：打开时，旧格式（WWDC22 布局）包在 iOS 27 上装之前会转成新格式；
-    /// 每个包第一次装时会问转还是按原样，答案会记住。关掉后一律按原样装、不转换。
-    /// iOS 26 能直接读旧包，不用转、也不会弹询问；iOS 27 起全系列都需要转。
+    /// 旧格式壁纸包自动转换：打开时，旧格式（WWDC22 布局）包在 iOS 27 上装之前会转成新格式、
+    /// 并按这台手机的屏幕放大；每个包第一次装时会问转还是按原样，答案会记住。
+    /// 关掉后一律按原样装、不转换。iOS 26 能直接读旧包，不用转、也不会弹询问；
+    /// iOS 27 起全系列都需要转。
     @Published var autoConvertOldFormat = true {
         didSet { UserDefaults.standard.set(autoConvertOldFormat, forKey: "win97-auto-convert-old-format") }
     }
@@ -83,7 +84,7 @@ final class AppState: ObservableObject {
     /// 界面显示"设备版本读不到"，安装按 fail closed 走备份路。
     @Published var deviceInfo: BackupFFI.DeviceInfo?
 
-    // MARK: - 备料缓存（V1.46，Drift 差距一：备料时机）
+    // MARK: - 备料缓存（V1.46，待补一：备料时机）
 
     /// 备料记录：对应哪份数据 + 备好的描述符目录。
     private struct PreparedRecord {
@@ -199,10 +200,15 @@ final class AppState: ObservableObject {
             if autoConvert,
                let info = try? TendiesPackage.inspect(stored, zip: ZipFoundationAdapter()),
                rememberedConvertChoice(descriptorUUID: info.descriptorUUID) == true,
-               TendiesPackage.isOldFormat(plain, zip: ZipFoundationAdapter()),
-               let converted = try? TendiesPackage.convertingOldFormatToNew(plain, zip: ZipFoundationAdapter()) {
-                InstallLog.shared.append("备料：老格式包导入时就转好（按记住的选择），不等点安装。")
-                working = (try? Wallive1Crypto.encrypt(converted)) ?? converted
+               TendiesPackage.isOldFormat(plain, zip: ZipFoundationAdapter()) {
+                do {
+                    let (converted, report) = try WallpaperScaler.convertingOldFormatForDeviceScreen(
+                        plain, zip: ZipFoundationAdapter())
+                    InstallLog.shared.append("备料：老格式包导入时就转好并按屏幕放大（按记住的选择），不等点安装。\(report.summary)")
+                    working = (try? Wallive1Crypto.encrypt(converted)) ?? converted
+                } catch {
+                    InstallLog.shared.append("备料：老包转换没成（\(error.localizedDescription)），按原包备。")
+                }
             }
         } catch {
             InstallLog.shared.append("备料：解密核对没过（\(error.localizedDescription)），按原包备。")
@@ -554,7 +560,7 @@ final class AppState: ObservableObject {
             // 为 true 不代表走了改表路。报告里只放真实注入结果，不凑
             // configurations 那行。
             let injectResults = outcome.injectResults
-            // V1.36（Drift 同款）：把写后核验结论带给界面——核验在册才报
+            // V1.36（参照做法）：把写后核验结论带给界面——核验在册才报
             // 「已核验」，核验不上如实说「已写入、未确认显示」，不把话说满。
             let verifyNote: String
             switch outcome.verified {

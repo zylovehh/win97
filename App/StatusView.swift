@@ -84,8 +84,9 @@ struct StatusView: View {
     @StateObject private var vpn = VPNManager()
     @State private var host = "10.7.0.1"
     @State private var portText = "62078"
-    /// 手动查更新：有新版时这里有值，弹更新提示框。
-    @State private var remoteVersion: RemoteVersion?
+    /// 手动查更新：有新版时这里有值，弹检查更新弹窗。
+    @State private var updateSheetRemote: RemoteVersion?
+    @State private var showUpdateSheet = false
     /// 查完没新版时显示“已经是最新版了。”。
     @State private var updateCheckMessage: String?
     // QQ 卡渐变文字：细体，从左往右流动循环。
@@ -200,13 +201,15 @@ struct StatusView: View {
                     Text("版本：\(AppBuild.tag)")
                         .font(.caption).foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                    // 手动查更新：点一下拉 version.json，有新版弹提示框、点“去下载”跳下载页。
+                    // 手动查更新：点一下拉 version.json，有新版弹更新弹窗、
+                    // 没新版就地显示“已经是最新版了。”、没连上显示“没连上，稍后再试。”。
                     Button {
                         Task {
                             switch await UpdateChecker.checkForUpdate() {
                             case .available(let remote):
                                 updateCheckMessage = nil
-                                remoteVersion = remote
+                                updateSheetRemote = remote
+                                showUpdateSheet = true
                             case .upToDate:
                                 updateCheckMessage = "已经是最新版了。"
                             case .failed:
@@ -234,7 +237,11 @@ struct StatusView: View {
                     // 进状态页不再自动连内置 VPN：需要时去“回环 VPN”页手动点“开启内置 VPN”。
                 }
             }
-            .updateAlert(remote: $remoteVersion)
+            .sheet(isPresented: $showUpdateSheet) {
+                if let remote = updateSheetRemote {
+                    UpdateSheet(remote: remote)
+                }
+            }
         }
     }
 }
@@ -287,7 +294,7 @@ private struct StatusVPNPage: View {
                     Text("旧格式壁纸包自动转换").font(.headline)
                     Toggle("旧格式壁纸包自动转换", isOn: $state.autoConvertOldFormat)
                         .font(.subheadline)
-                    Text("打开时，旧格式（WWDC22 布局）包在 iOS 27 上装之前会转成新格式；每个包第一次装时会问你转还是按原样，答案会记住。关掉后，一律按原样装、不转换。iOS 26 能直接读旧包，不用转、也不会弹询问。")
+                    Text("打开时，旧格式（WWDC22 布局）包在 iOS 27 上装之前会转成新格式、并按这台手机的屏幕放大；每个包第一次装时会问你转还是按原样，答案会记住。关掉后，一律按原样装、不转换。iOS 26 能直接读旧包，不用转、也不会弹询问。")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

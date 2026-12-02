@@ -2,7 +2,7 @@
 // 内核直刷安装通道：DarkSword 链跑通后整机文件可读写，直接把描述符
 // 写进 PosterBoard 商店目录——不用配对、不用 VPN、不用 App Group。
 //
-// 流程（对齐 Drift 的 KernelDirectWriter + 本仓 restoreNoPairing 的规矩）：
+// 流程（对齐内核直写器 + 本仓 restoreNoPairing 的规矩）：
 //   1. 版本白名单：只认 iOS 17.0–17.7.x、18.0–18.7.1，不猜兼容；
 //   2. 自动备份：写盘前把壁纸库（数据库 + WAL）和现有描述符树整份
 //      拷进 App 沙盒 kernel-backups/，留最近 3 份，失败可回滚；
@@ -17,7 +17,7 @@ import Foundation
 
 enum KernelDirectInstaller {
 
-    /// 自动备份保留份数（Drift 同款：留最近几份）。
+    /// 自动备份保留份数（参照做法：留最近几份）。
     private static let backupKeepCount = 3
     private static let backupDirName = "kernel-backups"
 
@@ -199,7 +199,7 @@ enum KernelDirectInstaller {
     /// 逃逸后直接找库：LaunchServices 指路优先，指不到就扫应用容器目录。
     static func findContainer(log: (String) -> Void) -> String? {
         let fm = FileManager.default
-        // 已知路径先核对（Drift 同款：缓存路径 + 商店目录身份核对）
+        // 已知路径先核对（参照做法：缓存路径 + 商店目录身份核对）
         if let cached = RestoreTest.cachedContainerPath() {
             let storeRootPath = cached + PosterBoard.storeRoot
             var isDir: ObjCBool = false

@@ -15,7 +15,7 @@ struct DepthView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                // 刷入记录（Drift 同款入口）：管理页里看装过哪些、按回执删。
+                // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
                 VStack(alignment: .leading, spacing: 8) {
                     Text("刷入记录").font(.headline)
                     NavigationLink {
@@ -124,7 +124,7 @@ struct DepthView: View {
     }
 }
 
-// MARK: - 商店实时枚举（V1.44，Drift 同款）
+// MARK: - 商店实时枚举（V1.44，参照做法）
 
 /// 手写左滑删除（ScrollView 里系统 swipeActions 不生效）：
 /// 往左拖露出红色删除键，滑过一半就停住，点删除弹确认；松手不到一半弹回去。
@@ -166,7 +166,7 @@ private struct SwipeToDelete<Content: View>: View {
     }
 }
 
-/// 实时扫出来的一个在册描述符（Drift 同款口径）：不管是谁刷的、
+/// 实时扫出来的一个在册描述符（参照做法口径）：不管是谁刷的、
 /// 有没有回执，商店里在册就列出来。回执对上的把包名带上。
 private struct LiveDescriptor: Identifiable {
     let uuid: String
@@ -201,9 +201,9 @@ private struct LiveDescriptor: Identifiable {
     }
 }
 
-/// 实时扫商店 + 按实时路径删（Drift 同款，V1.44 抄）。
+/// 实时扫商店 + 按实时路径删（参照做法，V1.44 抄）。
 /// 老办法按回执里记的路径删：商店换代、描述符一搬家，老路径就作废了，
-/// 结果是「说删了其实还在」。Drift 的做法是每次管理页都现场扫商店，
+/// 结果是「说删了其实还在」。参照的做法是每次管理页都现场扫商店，
 /// 删除也按扫到的当前路径来——路径永远是最新的，不存在删空。
 private enum ManagedWallpaperStore {
     /// 扫商店全部版本/扩展下的 descriptors 目录。只读逃逸。
@@ -295,7 +295,7 @@ private enum ManagedWallpaperStore {
     }
 }
 
-/// 管理刷入的壁纸（Drift 同款页，V1.44 起）：列表不再来自回执账本，
+/// 管理刷入的壁纸（参照做法页，V1.44 起）：列表不再来自回执账本，
 /// 而是每次进来实时扫本机商店（逃逸只读翻 PRBPosterExtensionDataStore
 /// 全部版本/扩展的 descriptors），在册就列，不管是谁刷的、有没有回执；
 /// 删除也按扫到的当前路径来，回执对上的删完顺手清账。实时扫没成
@@ -405,7 +405,7 @@ private struct ReceiptManageView: View {
                     Button("清空记录", role: .destructive) { showClearConfirm = true }
                         .buttonStyle(.bordered)
                 }
-                // V1.46：免杀进程刷新（Drift 同款按钮）——发系统通知让图库
+                // V1.46：免杀进程刷新（参照做法按钮）——发系统通知让图库
                 // 自己重读商店，装没装上的、删没删掉的，卡片立刻对账。
                 // V1.48：通知之外再把海报应用唤出来——它一露头系统就重读，
                 // 黑卡、新卡靠这一下对上账；私有接口叫不动退 posterboard://
@@ -639,7 +639,7 @@ private struct ReceiptManageView: View {
                 let del = ManagedWallpaperStore.deleteLive(entry)
                 guard del.removed else { return (false, del.message) }
                 var note = del.message
-                // 删完先发系统通知让图库自己重读（Drift 同款，免杀进程）；
+                // 删完先发系统通知让图库自己重读（参照做法，免杀进程）；
                 // 通知发出去就不杀进程了。通知没发出去才走老兜底：
                 // 有配对文件自动重启桌面/杀海报进程，没有提醒手动上滑。
                 if RestoreTest.notifyPosterBoardReread() {

@@ -961,6 +961,50 @@ private struct ImportDetailView: View {
         return p[0] > 27 || (p[0] == 27 && p[1] >= 3)
     }
 
+    /// 本机系统版本号（27.2.1 → [27, 2, 1]）；读不到按空算。
+    private var systemVersionParts: [Int] {
+        UIDevice.current.systemVersion.split(separator: ".").compactMap { Int($0) }
+    }
+
+    /// 直刷支持 iOS 26.2–27.2（27.3 起参照应用标「无可用通道」）。
+    /// 27.2 beta 2 这个分界用版本号分不出来（beta 和正式版都是 27.2），
+    /// 代码里按 27.3 起才算堵——27.2 上到底堵没堵，见上报里的不确定清单。
+    private var directSupported: Bool {
+        let p = systemVersionParts
+        guard p.count >= 2 else { return false }
+        if p[0] < 26 || (p[0] == 26 && p[1] < 2) { return false }
+        return !directMayBeBlocked
+    }
+
+    /// 各安装方式在本机系统版本上能不能用；不能用的带原因。
+    /// 隧道没有版本门控（代码里只看有没有配对文件，装时再拦），
+    /// 所以按版本永远亮着。
+    private func availability(of method: Method) -> (ok: Bool, reason: String?) {
+        let version = UIDevice.current.systemVersion
+        switch method {
+        case .direct:
+            if directSupported { return (true, nil) }
+            if directMayBeBlocked {
+                return (false, "直刷：本机 iOS \(version) 不支持直刷（iOS 27.3 起参照应用标「无可用通道」）。")
+            }
+            return (false, "直刷：本机 iOS \(version) 不支持直刷（直刷支持 iOS 26.2–27.2）。")
+        case .tunnel:
+            return (true, nil)
+        case .kernel:
+            if KernelExploit.isDeviceSupported() { return (true, nil) }
+            return (false, "内核：" + KernelExploit.supportNote)
+        }
+    }
+
+    /// 不支持的方式及其原因（空着表示三个都能用）。
+    private var unavailableReasons: [String] {
+        [Method.direct, .tunnel, .kernel].compactMap { m in
+            let result = availability(of: m)
+            guard !result.ok, let reason = result.reason else { return nil }
+            return reason
+        }
+    }
+
     /// 分段下面的判定说明（照效果图话术）。
     private var methodNote: String {
         let blocked = directMayBeBlocked
@@ -1066,13 +1110,30 @@ private struct ImportDetailView: View {
                         Text("安装方式").font(.headline)
                         Picker("安装方式", selection: $method) {
                             Text("直刷").tag(Method.direct)
+                                .disabled(!availability(of: .direct).ok)
                             Text("隧道").tag(Method.tunnel)
+                                .disabled(!availability(of: .tunnel).ok)
                             Text("内核").tag(Method.kernel)
+                                .disabled(!availability(of: .kernel).ok)
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        .onAppear {
+                            // 默认选的是直刷；本机版本不支持直刷时，
+                            // 一进来就换成第一个能用的，别停在灰掉的选项上。
+                            if !availability(of: method).ok,
+                               let first = [Method.direct, .tunnel, .kernel]
+                                .first(where: { availability(of: $0).ok }) {
+                                method = first
+                            }
+                        }
                         Text(methodNote).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        // 置灰的原因：每个不支持的方式一行，只写不支持的。
+                        ForEach(unavailableReasons, id: \.self) { reason in
+                            Text(reason).font(.caption).foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     HStack {
                         Spacer()
@@ -1277,7 +1338,7 @@ private struct ImportDetailView: View {
             Button("转成新格式") { Task { await proceedInstallAfterConvertChoice(convert: true) } }
             Button("按原样安装", role: .cancel) { Task { await proceedInstallAfterConvertChoice(convert: false) } }
         } message: {
-            Text("老包用的是 WWDC22 时代的布局，iOS 27 读不了：不转直接装，不会报错，但永远不显示。转成新格式再装就能显示。以后这个包都按这次的选择来。")
+            Text("老包用的是 WWDC22 时代的布局，iOS 27 读不了：不转直接装，不会报错，但永远不显示。转成新格式、并按这台手机的屏幕放大再装就能显示。以后这个包都按这次的选择来。")
         }
     }
 
@@ -1368,16 +1429,28 @@ private struct ImportDetailView: View {
     }
 
     private func runInstall() async {
-        // 旧格式转换：iOS 27 起、开关开着、包是旧格式（WWDC22 布局）时，先看记没记住选择；
-        // 没记住就弹询问，等用户选了再继续；记住转的就先转成新格式再装。
+        // 置灰的方式点不了；这里再拦一道（比如页面开着时系统版本变了），
+        // 免得灰掉的方式走到安装里去。
+        if !availability(of: method).ok, let reason = availability(of: method).reason {
+            installResult = reason
+            return
+        }
+        // 旧格式转换：iOS 27 起、开关开着、包是旧格式（WWDC22 单 ca 布局）时，先看记没记住选择；
+        // 没记住就弹询问，等用户选了再继续；记住转的就先转成新格式、按这台手机屏幕放大再装。
+        // 转换没成也不拦安装：记一条日志，按原样装。
         if state.autoConvertOldFormat, state.needsOldFormatConversion,
            let data = state.packageData,
            let info = state.packageInfo,
            TendiesPackage.isOldFormat(data, zip: ZipFoundationAdapter()) {
             if let remembered = state.rememberedConvertChoice(descriptorUUID: info.descriptorUUID) {
                 if remembered {
-                    if let converted = try? TendiesPackage.convertingOldFormatToNew(data, zip: ZipFoundationAdapter()) {
+                    do {
+                        let (converted, report) = try WallpaperScaler.convertingOldFormatForDeviceScreen(
+                            data, zip: ZipFoundationAdapter())
+                        InstallLog.shared.append("老包转换：\(report.summary)")
                         state.setPackage(converted, displayName: state.packageDisplayName)
+                    } catch {
+                        InstallLog.shared.append("老包转换没成（\(error.localizedDescription)），按原样装。")
                     }
                 }
             } else {
@@ -1539,12 +1612,19 @@ private struct ImportDetailView: View {
         }
     }
 
-    /// 旧格式询问后继续安装：记住选择；选转就先转成新格式再装，选原样就直接装。
+    /// 旧格式询问后继续安装：记住选择；选转就先转成新格式、按这台手机屏幕放大再装，
+    /// 选原样就直接装。转换没成也不拦安装：记一条日志，按原样装。
     private func proceedInstallAfterConvertChoice(convert: Bool) async {
         state.rememberConvertChoice(descriptorUUID: convertPromptDescriptor, convert: convert)
-        if convert, let data = state.packageData,
-           let converted = try? TendiesPackage.convertingOldFormatToNew(data, zip: ZipFoundationAdapter()) {
-            state.setPackage(converted, displayName: state.packageDisplayName)
+        if convert, let data = state.packageData {
+            do {
+                let (converted, report) = try WallpaperScaler.convertingOldFormatForDeviceScreen(
+                    data, zip: ZipFoundationAdapter())
+                InstallLog.shared.append("老包转换：\(report.summary)")
+                state.setPackage(converted, displayName: state.packageDisplayName)
+            } catch {
+                InstallLog.shared.append("老包转换没成（\(error.localizedDescription)），按原样装。")
+            }
         }
         await runInstall()
     }

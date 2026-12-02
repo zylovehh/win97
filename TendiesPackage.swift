@@ -55,8 +55,19 @@ public enum TendiesPackage {
         return try inspectPlaintextZip(plaintext, zip: zip)
     }
 
-    /// 旧格式判断：包是不是 WWDC22 时代的布局（描述符 7400 / 文件名含 WWDC_2022 / 共用描述符 09E9B685-…）。
-    /// iOS 27 读不了这种布局：不转换直接装，不报错但永远不显示。iOS 26 能直接读，不用转。
+    /// 旧格式判断：包是不是 WWDC22 时代的单 wallpaper.ca 布局。
+    /// 只看结构，不只看名字——壁纸坊导出的新包名字里也带 WWDC_2022
+    /// （<编号>.WWDC_2022-…wallpaper、7400.WWDC_2022_…ca），但结构是
+    /// 新的分层 LayeredAnimation，不能算老包。
+    /// 老包 = 某个壁纸目录同时满足：
+    ///   1. 有单个 wallpaper.ca（里头有 main.caml）；
+    ///   2. 没有分层的 Background/Floating/Foreground .ca 目录；
+    ///   3. Wallpaper.plist 的 type 不是 LayeredAnimation；
+    ///   4. 名字或身份带 WWDC22 痕迹（目录名含 WWDC_2022/WWDC22、
+    ///      描述符 UUID 是共用的 09E9B685-…、目录名以 7400. 开头、
+    ///      清单 identifier 是 7400）。
+    /// iOS 27 读不了这种布局：不转换直接装，不报错但永远不显示。
+    /// iOS 26 能直接读，不用转。
     public static func isOldFormat(_ data: Data, zip: ZipEditing) -> Bool {
         let plaintext: Data
         if Wallive1Crypto.isWallive1(data) {
@@ -66,28 +77,67 @@ public enum TendiesPackage {
             plaintext = data
         }
         guard let entries = try? zip.listEntries(in: plaintext) else { return false }
-        // 任一 WWDC22 痕迹都算旧格式。
-        for e in entries {
-            if e.contains("WWDC_2022") || e.contains("WWDC22") { return true }
-            if e.contains("09E9B685-7456-4856-9C10-47DF26B76C33") { return true }
-        }
-        // Wallpaper.plist 里的 identifier 是 7400 也算旧格式。
-        if let info = try? inspectPlaintextZip(plaintext, zip: zip) {
-            // 描述符 UUID 是共用的 WWDC22 那一个，或壁纸目录名以 7400. 开头。
-            if info.descriptorUUID == "09E9B685-7456-4856-9C10-47DF26B76C33" { return true }
-            if info.wallpaperDirectory.hasPrefix("7400.") { return true }
+        for plistPath in entries where plistPath.hasSuffix(".wallpaper/Wallpaper.plist") {
+            let wallDir = String(plistPath.dropLast("Wallpaper.plist".count))
+            let wallName = wallDir.split(separator: "/").last.map(String.init) ?? ""
+            // 1. 单个 wallpaper.ca？没有就不是单 ca 老布局。
+            guard entries.contains(wallDir + "wallpaper.ca/main.caml") else { continue }
+            // 2. 有分层 .ca 目录就不是老包（新结构，名字带 WWDC_2022 也不算）。
+            let hasLayeredPlane = entries.contains { path in
+                guard path.hasPrefix(wallDir) else { return false }
+                let rest = String(path.dropFirst(wallDir.count))
+                let first = rest.split(separator: "/").first.map(String.init) ?? ""
+                return first.hasSuffix(".ca") && isLayerPlaneDir(first)
+            }
+            if hasLayeredPlane { continue }
+            // 3. 清单 type 是 LayeredAnimation 也不是老包。
+            var plistType: String?
+            var plistIdentifier: Int?
+            if let plistData = try? zip.readEntry(plistPath, in: plaintext) {
+                var format = PropertyListSerialization.PropertyListFormat.xml
+                if let plist = try? PropertyListSerialization.propertyList(
+                    from: plistData, format: &format) as? [String: Any] {
+                    if let def = ((plist["assets"] as? [String: Any])?["lockAndHome"]
+                        as? [String: Any])?["default"] as? [String: Any] {
+                        plistType = def["type"] as? String
+                    }
+                    plistIdentifier = plist["identifier"] as? Int
+                }
+            }
+            if plistType == "LayeredAnimation" { continue }
+            // 描述符 UUID：descriptors/<UUID>/… 里 descriptors 后面那一段。
+            var descriptorUUID = ""
+            let parts = plistPath.split(separator: "/").map(String.init)
+            if let d = parts.firstIndex(of: "descriptors"), d + 1 < parts.count {
+                descriptorUUID = parts[d + 1]
+            }
+            // 4. WWDC 痕迹。
+            if wallName.contains("WWDC_2022") || wallName.contains("WWDC22")
+                || descriptorUUID == "09E9B685-7456-4856-9C10-47DF26B76C33"
+                || wallName.hasPrefix("7400.")
+                || plistIdentifier == 7400 {
+                return true
+            }
         }
         return false
     }
 
-    /// Drift 同款「真布局重造」：旧格式（WWDC22 布局，单个 wallpaper.ca）转换成
+    /// 层目录名是不是 Background / Floating / Foreground 其中一层
+    ///（名字里带这三个词其一就算；wallpaper.ca 本身不带，不算）。
+    private static func isLayerPlaneDir(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.contains("background") || lower.contains("floating")
+            || lower.contains("foreground")
+    }
+
+    /// 参照做法「真布局重造」：旧格式（WWDC22 布局，单个 wallpaper.ca）转换成
     /// iOS 27 能读的新布局（LayeredAnimation，每层一个 .ca 目录，Clownfish 命名）。
     /// 旧做法只换身份不动布局，iOS 27 写进去了也不显示；这里真的拆层重造：
     ///   1. 从旧 wallpaper.ca 的 main.caml 里按 BACKGROUND / FLOATING / FOREGROUND 切层
     ///      （括号深度扫描找配对闭合标签）；
     ///   2. 每层重写独立 main.caml：根层改名 _BACKGROUND 等，图片引用从
     ///      <contents><CGImage src=…/></contents> 简写成 <contents type="CGImage" src=…/>，
-    ///      并把该层引用的 assets 挪进自己的目录，带上 index.xml（按 Drift 模板重新生成）
+    ///      并把该层引用的 assets 挪进自己的目录，带上 index.xml（按参照模板重新生成）
     ///      与原 assetManifest.caml；
     ///   3. 重写现代 Wallpaper.plist（LayeredAnimation，二进制）与 contents 层 userInfo；
     ///   4. descriptor.identifier 写编号，其余条目原样保留（旧壁纸目录、旧 userInfo 除外）。
@@ -112,7 +162,7 @@ public enum TendiesPackage {
         }
         let contentsPrefix = parts[0..<parts.count - 2].joined(separator: "/")  // …/contents
         let wallOld = parts[0..<parts.count - 1].joined(separator: "/")
-        let wallOldName = parts[parts.count - 1]  // <num>.WWDC_2022-<res>.wallpaper
+        let wallOldName = parts[parts.count - 2]  // <num>.WWDC_2022-<res>.wallpaper
 
         // 编号与分辨率：7400.WWDC_2022-390w-844h@3x~iphone.wallpaper → 7400 / 390w-844h@3x~iphone。
         guard let resMatch = firstRegexMatch(#"^\d+\.WWDC_2022-(.+)\.wallpaper$"#, in: wallOldName),
@@ -129,7 +179,7 @@ public enum TendiesPackage {
               entries.contains(caOld + "/assetManifest.caml") else {
             throw Error.notATendiesPackage
         }
-        // 文档尺寸取旧目录名的分辨率（Drift 同款：390w-844h…），解析不到兜底 390×844。
+        // 文档尺寸取旧目录名的分辨率（参照做法：390w-844h…），解析不到兜底 390×844。
         func docDim(_ unit: String) -> Int? {
             guard let m = firstRegexMatch("(\\d+)\(unit)", in: res) else { return nil }
             return substring(res, m.range(at: 1)).flatMap(Int.init)
@@ -433,7 +483,7 @@ public enum TendiesPackage {
 
     // MARK: - 旧格式转换的正则与 XML 小工具
 
-    /// Drift 同款 index.xml 模板（modernIndexXML）：键名按字母序、值逐项照抄二进制里还原的模板。
+    /// 参照做法 index.xml 模板（modernIndexXML）：键名按字母序、值逐项照抄二进制里还原的模板。
     /// 文档尺寸取旧目录名分辨率（旧文件里是 2412×5244，跟层坐标 390×844 对不上，所以不再复制旧 index.xml）；
     /// publishedObjectNames 填该层改名后的根层名（_BACKGROUND / _FLOATING / _FOREGROUND）。
     private static func modernIndexXML(docWidth: Int, docHeight: Int, published: String) -> String {

@@ -91,7 +91,7 @@ struct RestoreOutcome {
     /// 描述符注入逐目标结果（主扩展 + 现代扩展）。
     let injectResults: [InjectResult]
     let json: String
-    /// V1.36（Drift 同款）：写后核验结果。true=已核验在册；false=已写入、
+    /// V1.36（参照做法）：写后核验结果。true=已核验在册；false=已写入、
     /// 未确认显示；nil=这条没做写后核验（失败/停止的返回）。
     let verified: Bool?
 }
@@ -99,7 +99,7 @@ struct RestoreOutcome {
 enum RestoreTest {
     static let storeVersion = 61
 
-    // MARK: - 构建号门槛（Drift 同款，V1.36 抄）
+    // MARK: - 构建号门槛（参照做法，V1.36 抄）
 
     /// 可用范围按构建号判断，不按大版本猜：每回开装先记下这台设备的
     /// 构建号；上次验证过的构建号和这次不一样就补一句提醒。装完写后
@@ -290,7 +290,7 @@ enum RestoreTest {
                            preparedStage: PreparedStage? = nil) -> RestoreOutcome {
         var report: [String: Any] = ["channel": "restore_test", "success": false]
         do {
-            // 开装先记系统构建号（Drift 的规矩：可用范围按构建号判断）。
+            // 开装先记系统构建号（既定规矩：可用范围按构建号判断）。
             logSystemBuild(log: { InstallLog.shared.append("restore: \($0)") })
             let outcome = try restore(packageData: packageData, pairingPath: pairingPath, report: &report,
                                       onProgress: onProgress, isCancelled: isCancelled,
@@ -554,7 +554,7 @@ enum RestoreTest {
         let numericId: Int
     }
 
-    /// 备料（Drift 差距一，V1.46）：把安装第 2 步（解包→拷副本→改号→
+    /// 备料（待补一，V1.46）：把安装第 2 步（解包→拷副本→改号→
     /// 补深景配置）从「点安装时」挪到「导入时后台做」。包大的时候
     /// 解压要十几秒，提前做完，点安装就只剩写文件那几秒。
     /// 目录去留由调用方管：备料路留着当缓存，安装兜底路用完即删。
@@ -919,7 +919,7 @@ enum RestoreTest {
         var sideDoorRestore: (() -> Void)? = nil
         defer { sideDoorRestore?(); WorseQueryEscape.release(escapeHandle) }
         var container: String? = nil
-        // 已知路径先行（Drift 同款）：上次记下的容器路径先核对身份——
+        // 已知路径先行（参照做法）：上次记下的容器路径先核对身份——
         // 商店目录还在、还是目录才算数；核不过就清掉缓存重新找。
         if let cached = cachedContainerPath() {
             let esc = WorseQueryEscape.consume(target: cached, requireWrite: false, quiet: true)
@@ -941,7 +941,7 @@ enum RestoreTest {
                 clearContainerCache()
             }
         }
-        // Drift 同款：缓存核对通过了就到此为止，不再扫描——重扫一遍
+        // 参照做法：缓存核对通过了就到此为止，不再扫描——重扫一遍
         // 几十秒，全耗在逐个探头上，白白抹掉缓存省下的工夫。
         if container == nil,
            let found = discoverAndReadDirect(workDir: workDir, groupPath: health.containerPath) {
@@ -955,7 +955,7 @@ enum RestoreTest {
             throw StepError(step: "找壁纸库",
                             detail: "直读没找到壁纸库。这条路不用 VPN：看上面日志——有「总目录列到 N 个容器」就是列目录成了、但逐个探都没拿到通行证（系统封了这条路，换签名/换描述文件再试）；连「总目录列到」这句都没有，就是系统连列目录都不给，把这份日志发回来接着查；容器正常还报错就先重启手机再装一次。")
         }
-        // Drift 同款：这回定下的容器路径记进缓存，下回安装先查缓存、
+        // 参照做法：这回定下的容器路径记进缓存，下回安装先查缓存、
         // 核对通过直接跳到写盘。侧门的路标路径只在侧门开着这一阵有效，
         // 不记（sideDoorRestore 非 nil 就是侧门路）。
         if sideDoorRestore == nil { saveContainerPath(container) }
@@ -963,7 +963,7 @@ enum RestoreTest {
 
         // 2. 暂存包、拷描述符副本、对齐三个身份字段（和配对路同一个改法）。
         //    V1.46 起这段整体叫「备料」：导入时后台已做好一份的，直接拿来
-        //    写盘（Drift 差距一：备料时机）。没备好的照旧现场做，行为不变。
+        //    写盘（待补一：备料时机）。没备好的照旧现场做，行为不变。
         try checkCancelled(isCancelled)
         onProgress?("正在准备壁纸…", 0.25)
         let copyDir: URL
@@ -1011,7 +1011,7 @@ enum RestoreTest {
         let targetDir = storeBase
             + "/Extensions/\(PosterBoard.collectionsExtension)/descriptors/\(installUUID)"
         InstallLog.shared.append("安装文件夹 UUID：\(installUUID)（包里原 UUID \(descriptorUUID) 只当映射键，不直接落盘）。")
-        // 旧目录不清在前面：直写已改成「暂存校验+原子改名」（Drift 同款），
+        // 旧目录不清在前面：直写已改成「暂存校验+原子改名」（参照做法），
         // 校验过了才整体换新——写失败时老版本原地不动，不会装没装成还把旧的毁了。
         do {
             try directWriteDir(sourceDir: copyDir.path, targetDir: targetDir,
@@ -1021,7 +1021,7 @@ enum RestoreTest {
         }
         report["descriptors"] = [["target": targetDir, "ok": true]]
 
-        // 写后核验（Drift 的规矩）：重新枚举落地的目录，数对上了才报「已核验」；
+        // 写后核验（既定规矩）：重新枚举落地的目录，数对上了才报「已核验」；
         // 对不上只说「已写入、未确认显示」，不把话说满。
         let sourceStats = Self.directoryStats(at: copyDir)
         let landedStats = Self.directoryStats(at: URL(fileURLWithPath: targetDir))
@@ -1039,7 +1039,7 @@ enum RestoreTest {
         }
         report["verified"] = verified
 
-        // 回执（Drift 同款）：落一张回执，之后可按回执把这张壁纸从商店里删掉。
+        // 回执（参照做法）：落一张回执，之后可按回执把这张壁纸从商店里删掉。
         // 包名和构建号一起记，管理页「刷入记录」列表要用。
         // 回执记安装文件夹 UUID（不是包里原 UUID），删的时候按路径对号。
         InstallReceiptStore.record(InstallReceipt(
@@ -1316,7 +1316,7 @@ enum RestoreTest {
         UserDefaults.standard.set(path, forKey: cachedContainerKey)
     }
 
-    /// 清掉缓存的容器路径（Drift 同款：已知路径核对不过就清，下次重扫）。
+    /// 清掉缓存的容器路径（参照做法：已知路径核对不过就清，下次重扫）。
     static func clearContainerCache() {
         for group in WorseQueryEscape.candidateGroups {
             UserDefaults(suiteName: group)?.removeObject(forKey: cachedContainerKey)
@@ -1324,7 +1324,7 @@ enum RestoreTest {
         UserDefaults.standard.removeObject(forKey: cachedContainerKey)
     }
 
-    // MARK: - 代际选择（Drift 同款：枚举代际，挑 Extensions 目录在的那代写）
+    // MARK: - 代际选择（参照做法：枚举代际，挑 Extensions 目录在的那代写）
 
     /// 商店里的代际目录（61、62……），从新到旧排。列不出来就算没有。
     static func storeGenerations(container: String) -> [Int] {
@@ -1513,7 +1513,7 @@ enum RestoreTest {
         return nil
     }
 
-    /// 总目录直翻（V1.49 重排，Drift 同款顺序）：先向总目录吃「根目录扩
+    /// 总目录直翻（V1.49 重排，参照做法顺序）：先向总目录吃「根目录扩
     /// 展」，给了就一次列完整个名单、直接翻到库（不用逐个敲门）；被拒再
     /// 用内核的报编号换门牌接口把容器名单爆出来（不需要任何通行证，「总
     /// 目录列不了」的手机照样能爆），拿到名单后逐个容器单独吃扩展、探头
@@ -1547,7 +1547,7 @@ enum RestoreTest {
         // /var 和 /private/var 是同一个地方两种写法，列到哪个用哪个。
         let roots = ["/var/mobile/Containers/Data/Application",
                      "/private/var/mobile/Containers/Data/Application"]
-        // 第 2.5 步：根目录扩展直翻（Drift 同款「根目录扩展可用，N 个应用
+        // 第 2.5 步：根目录扩展直翻（参照做法「根目录扩展可用，N 个应用
         // 容器路径」）。一次扩展吃在总目录上，整个总目录连同里面的内容全
         // 放开——列一次名单、直接探头找库，不用给几百个容器逐个敲门。
         // 扩展被拒就往下走爆编号路。
@@ -2143,7 +2143,7 @@ enum RestoreTest {
     /// 逃逸直写：把暂存目录整个拷到容器内目标目录（目录已存在则整体换新）。
     /// 只在拿着沙箱扩展句柄时用，普通 FileManager 就够了。
     ///
-    /// Drift 同款规矩（V1.36 抄）：不往目标里一个文件一个文件地拷——那样
+    /// 参照做法规矩（V1.36 抄）：不往目标里一个文件一个文件地拷——那样
     /// 中途断手就给商店留半个目录。先把东西拷进目标旁边的暂存目录，数文件
     /// 数、数字节数，和源对上了才原子改名落盘；对不上直接放弃，商店里要么
     /// 是完整的旧目录、要么是完整的新目录。上次崩溃可能留下的暂存残目录
@@ -2174,7 +2174,7 @@ enum RestoreTest {
                 throw StepError(step: "直写",
                                 detail: "暂存校验不通过：文件数/字节数与源不一致（源 \(sourceStats.fileCount) 个文件 \(sourceStats.totalBytes) 字节，暂存 \(stagedStats.fileCount) 个 \(stagedStats.totalBytes) 字节），已放弃写入。")
             }
-            // 校验过了才动目标：全树同步落盘（Drift 同款：改名前把每个文件
+            // 校验过了才动目标：全树同步落盘（参照做法：改名前把每个文件
             // 都写透），先清同名旧目录，再原子改名，不存在写一半。
             fsyncTree(at: staging)
             if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
@@ -2187,7 +2187,7 @@ enum RestoreTest {
         }
     }
 
-    /// 全树同步落盘（Drift 同款）：原子改名前把暂存里的每个常规文件
+    /// 全树同步落盘（参照做法）：原子改名前把暂存里的每个常规文件
     /// 都 synchronize 写透，断电也不出半新半旧。
     private static func fsyncTree(at dir: URL) {
         let fm = FileManager.default
@@ -2220,11 +2220,11 @@ enum RestoreTest {
         return (fileCount, totalBytes)
     }
 
-    // MARK: - 按回执删除（Drift 同款，V1.36 抄）
+    // MARK: - 按回执删除（参照做法，V1.36 抄）
 
     /// 按回执删掉一张已刷入的壁纸（只支持本机直写路；配对隧道路没有经验
-    /// 证的删除通道，Drift 同样不做，不让用户误以为删了）。
-    /// 三道保险，Drift 的原话照抄成规矩：
+    /// 证的删除通道，同样不做，不让用户误以为删了）。
+    /// 三道保险，原话照抄成规矩：
     ///   1. 回执路径必须还在商店目录里（…/PRBPosterExtensionDataStore/…），
     ///      且和回执里的描述符 UUID 对上号——「回执路径不在商店目录里，拒绝删除」；
     ///   2. 沙箱逃逸拿到写通行证才动手；
@@ -2271,7 +2271,7 @@ enum RestoreTest {
             + "删的正是当前在用的壁纸时，生效后系统会换回默认壁纸。", true)
     }
 
-    // MARK: - 实时扫商店（V1.44，Drift 同款：管理页照 Drift 实时扫）
+    // MARK: - 实时扫商店（V1.44，参照做法：管理页实时扫）
 
     /// 给管理页用的容器定位：先查缓存，没有再走 LaunchServices 指路。
     /// 定位到了顺手记进缓存。拿不到返回 nil，管理页如实降级显示账本。
@@ -2860,7 +2860,7 @@ enum RestoreTest {
                 "error": sb["error"] as? String ?? "SpringBoard 重启没确认"]
     }
 
-    /// 给删除用的「免杀进程刷新」（V1.46）：拆 Drift 原包挖到的——系统海报
+    /// 给删除用的「免杀进程刷新」（V1.46）：从参照原包里挖到的——系统海报
     /// 进程自己听这两个通知，一听就重读商店，不用杀进程、不用重启桌面。
     /// 发通知零成本，先发它；没生效再走杀进程/重启那套兜底。
     /// notify_post 返回 0 才算发出（系统通知不回执「重读完成」，话术里说明白）。

@@ -242,8 +242,8 @@ struct InstallView: View {
         }
     }
 }
-/// Drift 同款唤出海报应用：不拼 URL 暗号，直接用私有接口把 PosterBoard
-/// 整个打开（Drift 二进制里 openApplicationWithBundleID: 对着
+/// 参照做法唤出海报应用：不拼 URL 暗号，直接用私有接口把 PosterBoard
+/// 整个打开（参照的二进制里 openApplicationWithBundleID: 对着
 /// com.apple.PosterBoard 调，posterboard:// 一次都没出现过）。
 /// 私有接口打头，暗号作退路（用户拍板保留）；同 target 免改工程文件。
 enum PosterBoardLauncher {
