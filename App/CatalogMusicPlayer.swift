@@ -1,0 +1,462 @@
+// CatalogMusicPlayer.swift
+// 目录页内置歌单：播包里自带的两首歌 + 用户自己加的本地歌曲。
+// 音量默认 10%（用户 2026-12-03 定）：播放器音量初始值就是 0.1，一打开就是 10%，
+// 不是满格；歌单里有音量滑块，随时调大调小，只影响这一次进 App；
+// 音量不存起来，每次进 App 都回到 10%。
+// 播放用 AVAudioPlayer；音量表（isMeteringEnabled）驱动音乐按钮的跳动。
+
+import AVFoundation
+import CryptoKit
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 歌单里的一首歌：内置歌（包里自带）或本地歌（用户从文件里加进来的）。
+struct PlaylistTrack: Identifiable, Equatable {
+    let id: String
+    var title: String
+    var artist: String
+    /// 秒；0 表示还不知道（本地歌读不到时长时）。
+    var duration: TimeInterval
+    /// 内置歌：包里的文件名（如 "赤と青-ROTH BART BARON.mp3"）。
+    /// 本地歌：Documents/LocalMusic/ 里的文件名。
+    let fileName: String
+    let isBuiltIn: Bool
+    /// 本地歌去重用（文件内容的 SHA256）；内置歌为空。
+    let sha256: String
+
+    /// 时长文案（3:13 这种）；不知道就显示“–:––”。
+    var durationText: String {
+        guard duration > 0 else { return "–:––" }
+        let total = Int(duration.rounded())
+        return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+}
+
+/// 本地歌索引：Documents/LocalMusic/index.json 里存的记录。
+private struct LocalTrackRecord: Codable {
+    var id: String
+    var fileName: String
+    var title: String
+    var artist: String
+    var duration: TimeInterval
+    var sha256: String
+}
+
+/// 目录页的音乐播放器：内置两首歌 + 本地歌，播完自动下一首，循环播。
+/// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
+@MainActor
+final class CatalogMusicPlayer: ObservableObject {
+    /// 默认音量 10%（用户 2026-12-03 定）。
+    static let defaultVolume: Double = 0.1
+
+    /// 内置歌单（包里自带的两首，真名真歌手）。
+    /// 时长先写实测值（赤と青 228 秒、NIGHT DANCER 211 秒），启动后从文件里再读一遍校对。
+    @Published private(set) var builtInTracks: [PlaylistTrack] = [
+        PlaylistTrack(id: "builtin-aka-to-ao", title: "赤と青", artist: "ROTH BART BARON", duration: 228, fileName: "赤と青-ROTH BART BARON.mp3", isBuiltIn: true, sha256: ""),
+        PlaylistTrack(id: "builtin-night-dancer", title: "NIGHT DANCER", artist: "imase", duration: 211, fileName: "NIGHT DANCER-imase.mp3", isBuiltIn: true, sha256: ""),
+    ]
+    /// 用户加的本地歌（Documents/LocalMusic/ 里）。
+    @Published private(set) var localTracks: [PlaylistTrack] = []
+    /// 正在播的那首（没播时为 nil）。
+    @Published private(set) var currentTrack: PlaylistTrack?
+    /// 正在播为 true，暂停/停了为 false。
+    @Published private(set) var isPlaying = false
+    /// 当前音量（0...1），音乐按钮的跳动幅度就从这里来；改它就同步改播放器的音量。
+    @Published var volume: Double = defaultVolume {
+        didSet { player?.volume = Float(volume) }
+    }
+    /// 音量表读数（0...1）：放歌时 0.08 秒刷一次，音乐按钮跟着它上下跳动；
+    /// 停了就回 0，按钮停在原位。
+    @Published private(set) var level: Double = 0
+
+    private var player: AVAudioPlayer?
+    private var meterTimer: Timer?
+    private var localRecords: [LocalTrackRecord] = []
+
+    /// 全部歌：内置在前，本地在后，播完自动下一首就是按这个顺序循环。
+    var allTracks: [PlaylistTrack] { builtInTracks + localTracks }
+
+    /// 本地歌文件夹：Documents/LocalMusic/，不存在就建一个。
+    private var localMusicDir: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LocalMusic", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// 本地歌索引文件：Documents/LocalMusic/index.json。
+    private var localIndexURL: URL { localMusicDir.appendingPathComponent("index.json") }
+
+    init() {
+        // 播歌要走播放声道：静音键拨了也能播。
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        loadLocalTracks()
+        // 内置歌的时长以文件里实际读到的为准（写死的 228/211 只是先顶着，
+        // 读不到就继续用它俩，不让歌单里出现“–:––”）。
+        Task { [weak self] in await self?.refreshBuiltInDurations() }
+    }
+
+    deinit {
+        meterTimer?.invalidate()
+        player?.stop()
+    }
+
+    // MARK: - 播放控制
+
+    /// 点歌单里的一首就播它；点正在播的那首是暂停/续播（不从头重播）。
+    func play(_ track: PlaylistTrack) {
+        if currentTrack?.id == track.id {
+            togglePlayPause()
+            return
+        }
+        guard let index = allTracks.firstIndex(where: { $0.id == track.id }) else { return }
+        playTrack(at: index)
+    }
+
+    /// 暂停/续播：没播过任何歌时从第一首开始播；停掉后按的那首就从那首续播。
+    func togglePlayPause() {
+        if let player, player.isPlaying {
+            player.pause()
+            isPlaying = false
+            level = 0
+            stopMetering()
+        } else if let player {
+            player.play()
+            isPlaying = true
+            startMetering()
+        } else if let current = currentTrack,
+                  let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
+            playTrack(at: idx)
+        } else if let first = allTracks.first {
+            play(first)
+        }
+    }
+
+    /// 下一首（播完自动下一首也走这里，播到最后就回到第一首循环）。
+    func playNext() {
+        guard !allTracks.isEmpty else { return }
+        let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) } ?? -1
+        playTrack(at: (current + 1) % allTracks.count)
+    }
+
+    /// 上一首（播到第一首就回到最后一首）。
+    func playPrevious() {
+        guard !allTracks.isEmpty else { return }
+        let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) } ?? 0
+        playTrack(at: (current - 1 + allTracks.count) % allTracks.count)
+    }
+
+    /// 彻底停掉（不保留当前歌，下次播从第一首开始）。
+    func stop() {
+        stopMetering()
+        player?.stop()
+        player = nil
+        isPlaying = false
+        currentTrack = nil
+        level = 0
+    }
+
+    // MARK: - 内部播放
+
+    /// 按下标播一首：文件没了（本地歌被删了）就跳过、播下一首；
+    /// 全都播不了就停掉，不让界面卡在“正在播”上。
+    private func playTrack(at index: Int) {
+        guard !allTracks.isEmpty else { return }
+        var idx = index % allTracks.count
+        var tried = 0
+        while tried < allTracks.count {
+            let track = allTracks[idx]
+            if let url = url(for: track), FileManager.default.fileExists(atPath: url.path) {
+                startPlayer(with: url, track: track)
+                return
+            }
+            idx = (idx + 1) % allTracks.count
+            tried += 1
+        }
+        stop()
+    }
+
+    /// 真正起播放器：建 AVAudioPlayer、开音量表、设音量（默认 10%）、开始播。
+    private func startPlayer(with url: URL, track: PlaylistTrack) {
+        stopMetering()
+        player?.stop()
+        guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
+            stop()
+            return
+        }
+        newPlayer.isMeteringEnabled = true
+        newPlayer.volume = Float(volume)
+        newPlayer.prepareToPlay()
+        newPlayer.play()
+        player = newPlayer
+        currentTrack = track
+        isPlaying = true
+        startMetering()
+    }
+
+    /// 一首歌的音频文件地址：内置歌走包里，本地歌走 Documents/LocalMusic/。
+    private func url(for track: PlaylistTrack) -> URL? {
+        if track.isBuiltIn {
+            return Bundle.main.url(
+                forResource: (track.fileName as NSString).deletingPathExtension,
+                withExtension: (track.fileName as NSString).pathExtension)
+        }
+        return localMusicDir.appendingPathComponent(track.fileName)
+    }
+
+    // MARK: - 音量表（音乐按钮跳动 + 播完自动下一首）
+
+    /// 0.08 秒刷一次音量表，读数归一化到 0...1，稍微平滑一下不让按钮抖得太碎。
+    private func startMetering() {
+        stopMetering()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateMeter() }
+        }
+    }
+
+    private func stopMetering() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+    }
+
+    /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就看是不是播到结尾了——
+    /// 播到结尾（播完）就自动下一首，中途断了（电话打断、切后台被停）就停住，不自动跳。
+    private func updateMeter() {
+        guard let player else {
+            level = 0
+            return
+        }
+        if !player.isPlaying {
+            level = 0
+            // 时长大于 1 秒才认“播完”：时长为 0 的异常文件 currentTime 也是 0，
+            // 不加这个守卫会被误判成播完、一直跳下一首。
+            if player.duration > 1, player.currentTime >= player.duration - 0.5 {
+                playNext()
+            } else {
+                isPlaying = false
+                stopMetering()
+            }
+            return
+        }
+        player.updateMeters()
+        // averagePower 是分贝（-160...0），-50dB 以下当没声，0dB 当满格。
+        let power = player.averagePower(forChannel: 0)
+        let raw = min(1, max(0, (power + 50) / 50))
+        level = level * 0.5 + Double(raw) * 0.5
+    }
+
+    // MARK: - 内置歌时长
+
+    /// 从包里实际读两首内置歌的时长，读到就替换写死的那个数，读不到就留着写死的。
+    private func refreshBuiltInDurations() async {
+        for i in builtInTracks.indices {
+            let track = builtInTracks[i]
+            guard let url = url(for: track) else { continue }
+            let (_, _, duration) = await Self.readMetadata(for: url)
+            if duration > 0, abs(duration - track.duration) > 1 {
+                builtInTracks[i].duration = duration
+            }
+        }
+    }
+
+    /// 读一个音频文件的歌名/歌手/时长（读不到的返回 nil/0，调用方用文件名顶上）。
+    private static func readMetadata(for url: URL) async -> (title: String?, artist: String?, duration: TimeInterval) {
+        let asset = AVURLAsset(url: url)
+        var title: String?
+        var artist: String?
+        if let metadata = try? await asset.load(.commonMetadata) {
+            title = metadata.first { $0.commonKey == .commonKeyTitle }?.stringValue
+            artist = metadata.first { $0.commonKey == .commonKeyArtist }?.stringValue
+        }
+        var duration: TimeInterval = 0
+        if let loaded = try? await asset.load(.duration) {
+            let seconds = CMTimeGetSeconds(loaded)
+            if seconds.isFinite, seconds > 0 { duration = seconds }
+        }
+        return (title, artist, duration)
+    }
+
+    // MARK: - 本地歌（Documents/LocalMusic/）
+
+    /// 启动时读本地歌索引：文件没了的条目直接清掉（播到时也不用再跳过），
+    /// 索引文件坏了就当没有本地歌，不崩。
+    private func loadLocalTracks() {
+        guard let data = try? Data(contentsOf: localIndexURL),
+              let records = try? JSONDecoder().decode([LocalTrackRecord].self, from: data) else {
+            localRecords = []
+            localTracks = []
+            return
+        }
+        let fm = FileManager.default
+        let kept = records.filter { fm.fileExists(atPath: localMusicDir.appendingPathComponent($0.fileName).path) }
+        if kept.count != records.count {
+            localRecords = kept
+            saveLocalIndex()
+        } else {
+            localRecords = records
+        }
+        localTracks = localRecords.map {
+            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
+                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
+        }
+    }
+
+    private func saveLocalIndex() {
+        guard let data = try? JSONEncoder().encode(localRecords) else { return }
+        try? data.write(to: localIndexURL, options: .atomic)
+    }
+
+    /// 从文件选择器加一首本地歌：拷进 Documents/LocalMusic/，读歌名歌手时长加进歌单。
+    /// 返回一句人话结果（歌单里显示）：加好了、已在歌单里了、读不出来。
+    func addLocalSong(from pickedURL: URL) async -> String {
+        guard let data = try? Data(contentsOf: pickedURL), !data.isEmpty else {
+            return "这首歌没读到，重新选一次。"
+        }
+        // 先认是不是能播的音频：AVAudioPlayer 建不出来就不是音频，别往歌单里加。
+        guard (try? AVAudioPlayer(data: data)) != nil else {
+            return "这不是能播的音频文件，换一首试试。"
+        }
+        // 按文件内容去重：同一首再加就提示已在歌单里，不重复拷。
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        if localRecords.contains(where: { $0.sha256 == hash }) {
+            return "这首已经在歌单里了。"
+        }
+        // 文件名：用原来的名字，重名就加个数字，不覆盖已有的。
+        let base = pickedURL.deletingPathExtension().lastPathComponent
+        let ext = pickedURL.pathExtension.isEmpty ? "mp3" : pickedURL.pathExtension
+        var fileName = "\(base).\(ext)"
+        var n = 2
+        while FileManager.default.fileExists(atPath: localMusicDir.appendingPathComponent(fileName).path) {
+            fileName = "\(base) \(n).\(ext)"
+            n += 1
+        }
+        let dest = localMusicDir.appendingPathComponent(fileName)
+        do {
+            try data.write(to: dest, options: .atomic)
+        } catch {
+            return "没存下来：\(error.localizedDescription)"
+        }
+        // 读歌名歌手时长：标签里没有就用文件名当歌名、歌手写“本地歌曲”。
+        let (metaTitle, metaArtist, duration) = await Self.readMetadata(for: dest)
+        let title: String
+        if let metaTitle, !metaTitle.isEmpty {
+            title = metaTitle
+        } else {
+            title = base
+        }
+        let artist: String
+        if let metaArtist, !metaArtist.isEmpty {
+            artist = metaArtist
+        } else {
+            artist = "本地歌曲"
+        }
+        let record = LocalTrackRecord(id: UUID().uuidString, fileName: fileName,
+                                      title: title, artist: artist, duration: duration, sha256: hash)
+        localRecords.append(record)
+        saveLocalIndex()
+        localTracks = localRecords.map {
+            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
+                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
+        }
+        return "已加进歌单。"
+    }
+}
+
+// MARK: - 歌单（点音乐按钮弹出来的 sheet）
+
+/// 歌单：内置两首歌（真名+歌手+时长）点一下就播，正在播的那首标出来；
+/// 下面“添加本地歌曲”行，点开选音频文件加进来；本地歌也能点播。
+/// 最下面是音量滑块（默认 10%，每次进 App 都回到 10%）。
+struct CatalogPlaylistView: View {
+    @ObservedObject var player: CatalogMusicPlayer
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingAudioPicker = false
+    @State private var addMessage = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("内置歌单") {
+                    ForEach(player.builtInTracks) { track in
+                        trackRow(track)
+                    }
+                }
+                if !player.localTracks.isEmpty {
+                    Section("本地歌曲") {
+                        ForEach(player.localTracks) { track in
+                            trackRow(track)
+                        }
+                    }
+                }
+                Section {
+                    Button {
+                        showingAudioPicker = true
+                    } label: {
+                        Label("添加本地歌曲", systemImage: "plus.circle")
+                    }
+                    if !addMessage.isEmpty {
+                        Text(addMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: "speaker.fill")
+                            .foregroundStyle(.secondary)
+                        Slider(value: $player.volume, in: 0...1)
+                        Image(systemName: "speaker.wave.3.fill")
+                            .foregroundStyle(.secondary)
+                        Text("\(Int(player.volume * 100))%")
+                            .font(.caption)
+                            .frame(width: 36, alignment: .trailing)
+                    }
+                } header: {
+                    Text("音量")
+                } footer: {
+                    Text("每次进 App 默认回到 10%。")
+                }
+            }
+            .navigationTitle("歌单")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showingAudioPicker) {
+                DocumentPicker(contentTypes: [.audio]) { url in
+                    Task { addMessage = await player.addLocalSong(from: url) }
+                }
+            }
+        }
+    }
+
+    /// 歌单里的一行：歌名+歌手+时长；正在播的标一个声波图标，
+    /// 点正在播的那首就暂停/续播，点别的就切过去播。
+    private func trackRow(_ track: PlaylistTrack) -> some View {
+        Button {
+            player.play(track)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.subheadline)
+                    Text(track.artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if player.currentTrack?.id == track.id, player.isPlaying {
+                    Image(systemName: "waveform")
+                        .foregroundStyle(.accentColor)
+                }
+                Text(track.durationText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
