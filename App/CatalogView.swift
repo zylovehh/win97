@@ -316,7 +316,7 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// 搜索头（搜索框 + 分类标签）高度的传递键：照量备用，网格不再用它扣空。
+/// 搜索头（搜索框 + 分类标签）高度的传递键：网格顶上要扣掉这块，只留药丸那排的空。
 private struct FilterHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -327,14 +327,14 @@ struct CatalogView: View {
     @EnvironmentObject private var accountStore: AccountStore
     @Environment(\.colorScheme) private var scheme
     /// 顶栏高度（药丸那排 + 搜索头）：堆叠页和 iPad 页顶上要垫出这么多空；
-    /// 网格不再垫空，置顶卡片默认就贴在顶栏后边。
+    /// 网格顶上留药丸那排的空——卡片顶到药丸那排下边就停，不穿到药丸后边去。
     @State private var topBarHeight: CGFloat = 0
-    /// 搜索头（搜索框 + 分类标签）的高度：照量备用，网格不再用它扣空。
+    /// 搜索头（搜索框 + 分类标签）的高度：网格顶上要扣掉这块，只留药丸那排。
     @State private var filterHeaderHeight: CGFloat = 0
-    /// 网格顶上留的空：0——置顶卡片默认就贴在顶栏后边、从液态玻璃后边透出来，
-    /// 不用等上滑才上去。顶栏高度照量（堆叠和 iPad 页垫顶用）；搜索头高度
-    /// 照量但网格不再用它扣空，留着备用。
-    private var gridTopInset: CGFloat { 0 }
+    /// 网格顶上留的空：顶栏高度扣掉搜索头，只留药丸那排。
+    /// 置顶卡片默认就贴在搜索头后边、从液态玻璃后边透出来，不用等上滑才上去；
+    /// 但顶到药丸那排下边就停，不穿到药丸后边（穿透到 iPhone/iPad 下边就停）。
+    private var gridTopInset: CGFloat { max(0, topBarHeight - filterHeaderHeight) }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -440,9 +440,9 @@ struct CatalogView: View {
     var body: some View {
         NavigationStack {
             // 顶栏（药丸那排在最上边、搜索头在它下边）钉死不动，内容垫在它下边：
-            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认就贴在顶栏后边、
-            // 从液态玻璃后边透出来，不用滑；往上滑卡片继续从顶栏后边穿过去、藏在它后边。
-            // 列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
+            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认就贴在搜索头后边、
+            // 从液态玻璃后边透出来，不用滑；往上滑卡片继续从顶栏后边穿过去，
+            // 但顶到药丸那排下边就停，不穿到药丸后边。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
             ZStack(alignment: .top) {
                 if segment == 0 {
                     discoverView
