@@ -11,12 +11,6 @@ import SwiftUI
 /// 不滑动的时候卡片自己不动，不自动轮播。滚动中每过一张卡的边界响一声
 /// 咯哒声，跟手走，不只停稳了才响。每张卡都显示自己的壁纸缩略图。
 
-/// 滚动偏移的传递键（内容顶部在 ScrollView 坐标系里的 minY，取负就是 contentOffset.y）。
-private struct StackScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct CatalogStackView: View {
     let items: [CatalogItem]
     @ObservedObject var favorites: FavoritesStore
@@ -68,64 +62,61 @@ struct CatalogStackView: View {
             let cycle = CGFloat(n) * pitch
             let contentHeight = cycle * 4
             ScrollViewReader { scrollProxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    ZStack(alignment: .top) {
-                        Color.clear.frame(height: contentHeight)
-                        // 每 pitch 一个锚点（点小卡滑到中间、起步定到中间用；平时看不见）。
-                        ForEach(0..<(n * 4), id: \.self) { i in
-                            Color.clear
-                                .frame(width: 1, height: 1)
-                                .id(i)
-                                .position(x: 1, y: CGFloat(i) * pitch)
-                        }
-                        // 卡片列：固定在屏幕上（offset 抵掉滚动），位置由滚动偏移算。
-                        HStack(alignment: .top, spacing: gap) {
-                            ForEach(0..<cols, id: \.self) { column in
-                                stackColumn(column, width: colW, height: geo.size.height)
+                ZStack(alignment: .top) {
+                    // 滚动层：只放透明占位 + 锚点（提供手指拖、猛甩惯性、回弹和滚动位置），
+                    // 卡片不在里面，不会被滚动带走，猛甩也不会出现空白。
+                    ScrollView(.vertical, showsIndicators: false) {
+                        ZStack(alignment: .top) {
+                            Color.clear.frame(height: contentHeight)
+                            // 每 pitch 一个锚点（点小卡滑到中间、起步定到中间用；平时看不见）。
+                            ForEach(0..<(n * 4), id: \.self) { i in
+                                Color.clear
+                                    .frame(width: 1, height: 1)
+                                    .id(i)
+                                    .position(x: 1, y: CGFloat(i) * pitch)
                             }
                         }
-                        .padding(.horizontal, pad)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .offset(y: scrollOffset)
                     }
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: StackScrollOffsetKey.self,
-                                value: proxy.frame(in: .named("stackScroll")).minY
-                            )
+                    .coordinateSpace(name: "stackScroll")
+                    .scrollPosition(id: $scrollID, anchor: .top)
+                    // 滚动偏移直接从 ScrollView 几何里取（iOS 17 原生接口，滚动中同步回调，
+                    // 不走 PreferenceKey 那条慢半拍的路，猛甩也不会跟不上）。
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newOffset in
+                        scrollOffset = newOffset
+                        // 每过一张卡的边界响一声。
+                        let idx = Int(round(Double(newOffset / pitch)))
+                        if lastTickIndex != idx {
+                            lastTickIndex = idx
+                            ClickSound.shared.play()
                         }
-                    )
-                }
-                .coordinateSpace(name: "stackScroll")
-                .scrollPosition(id: $scrollID, anchor: .top)
-                .onPreferenceChange(StackScrollOffsetKey.self) { minY in
-                    let offset = -minY
-                    scrollOffset = offset
-                    // 每过一张卡的边界响一声。
-                    let idx = Int(round(Double(offset / pitch)))
-                    if lastTickIndex != idx {
-                        lastTickIndex = idx
-                        ClickSound.shared.play()
                     }
-                }
-                .onAppear {
-                    ClickSound.shared.prepare()
-                    // 兜底：万一滚动位置没在起步时定到中间，这里无动画跳过去
-                    // （布局按圈循环，跳过去画面一模一样）。
-                    if let id = scrollID {
+                    .onAppear {
+                        ClickSound.shared.prepare()
+                        // 兜底：万一滚动位置没在起步时定到中间，这里无动画跳过去
+                        // （布局按圈循环，跳过去画面一模一样）。
+                        if let id = scrollID {
+                            var t = Transaction()
+                            t.disablesAnimations = true
+                            withTransaction(t) { scrollProxy.scrollTo(id, anchor: .top) }
+                        }
+                    }
+                    .onChange(of: items.count) { _, newCount in
+                        // 目录刚拉到（条数从 0 变成 N）：无动画跳到中间锚点，
+                        // 布局是按圈循环的，跳过去画面一模一样，只是上下都能滑了。
+                        guard newCount > 0 else { return }
                         var t = Transaction()
                         t.disablesAnimations = true
-                        withTransaction(t) { scrollProxy.scrollTo(id, anchor: .top) }
+                        withTransaction(t) { scrollID = newCount * 2 }
                     }
-                }
-                .onChange(of: items.count) { _, newCount in
-                    // 目录刚拉到（条数从 0 变成 N）：无动画跳到中间锚点，
-                    // 布局是按圈循环的，跳过去画面一模一样，只是上下都能滑了。
-                    guard newCount > 0 else { return }
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) { scrollID = newCount * 2 }
+                    // 卡片层：固定盖在滚动层上面，位置只由 scrollOffset 算，
+                    // 不跟 ScrollView 的内容一起动，猛甩也不会被带出屏幕。
+                    HStack(alignment: .top, spacing: gap) {
+                        ForEach(0..<cols, id: \.self) { column in
+                            stackColumn(column, width: colW, height: geo.size.height)
+                        }
+                    }
+                    .padding(.horizontal, pad)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
         }
@@ -431,17 +422,14 @@ private struct StackCard: View {
         }
     }
 
-    /// 封面：图就显示图，视频就播视频当封面，没图就透明（露底色）。
+    /// 封面：图就显示图，视频就播视频当封面（跟网格卡片一样，默认就播，
+    /// 不播就露底色、只剩首字，看着像坏掉的粉块），没图没视频才透明。
     @ViewBuilder
     private var coverView: some View {
         if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
             CachedCoverImage(urlString: item.thumbnailURL)
         } else if let url = coverVideoURL {
-            if playingVideo {
-                InlineVideoCover(url: url)
-            } else {
-                Color.clear
-            }
+            InlineVideoCover(url: url)
         } else {
             Color.clear
         }
