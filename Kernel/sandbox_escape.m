@@ -47,6 +47,24 @@ extern bool gIsPACSupported;
     ((_v >> 32) > 0xFFFF ? (_v | pac_mask) : _v); })
 #define K(x) ((x) > VM_MIN_KERNEL_ADDRESS)
 
+// 逐步日志：逃逸是写壁纸的前提（把本 App 自己的沙盒改成可读写），真机
+// 见过这步把进程直接带崩——每步打点，崩在哪一步一看便知。
+static void (*g_sbx_log)(const char *msg) = NULL;
+
+void sandbox_set_log_fn(void (*fn)(const char *msg)) {
+    g_sbx_log = fn;
+}
+
+static void sbx_log(NSString *fmt, ...) NS_FORMAT_FUNCTION(1,2);
+static void sbx_log(NSString *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    NSString *line = [[NSString alloc] initWithFormat:fmt arguments:args];
+    va_end(args);
+    NSLog(@"[SBX] %@", line);
+    if (g_sbx_log) g_sbx_log(line.UTF8String);
+}
+
 static void patch_ext(uint64_t ext) {
     uint64_t da = early_kread64(ext + OFF_EXT_DATA);
     uint64_t dl = early_kread64(ext + OFF_EXT_DATALEN);
@@ -141,12 +159,14 @@ int sandbox_access_is_active(void) {
 }
 
 int sandbox_escape(uint64_t self_proc) {
-    if (!self_proc) { NSLog(@"[SBX] self_proc is NULL"); return -1; }
+    if (!self_proc) { sbx_log(@"self_proc is NULL"); return -1; }
 
+    sbx_log(@"逃逸 1/8：找 proc_ro");
     uint64_t proc_ro_raw = early_kread64(self_proc + OFF_PROC_PROC_RO);
     uint64_t proc_ro = S(proc_ro_raw);
-    if (!K(proc_ro)) { NSLog(@"[SBX] proc_ro invalid"); return -1; }
+    if (!K(proc_ro)) { sbx_log(@"proc_ro invalid"); return -1; }
 
+    sbx_log(@"逃逸 2/8：扫 ucred");
     uint64_t ucred = 0;
     for (uint32_t off = 0x10; off <= 0x40; off += 0x8) {
         uint64_t raw = early_kread64(proc_ro + off);
@@ -174,29 +194,37 @@ int sandbox_escape(uint64_t self_proc) {
             }
         }
     }
-    if (!K(ucred)) { NSLog(@"[SBX] ucred not found"); return -1; }
+    if (!K(ucred)) { sbx_log(@"ucred not found"); return -1; }
 
+    sbx_log(@"逃逸 3/8：读 cr_label");
     uint64_t label = S(early_kread64(ucred + OFF_UCRED_CR_LABEL));
-    if (!K(label)) { NSLog(@"[SBX] cr_label invalid"); return -1; }
+    if (!K(label)) { sbx_log(@"cr_label invalid"); return -1; }
 
+    sbx_log(@"逃逸 4/8：读 sandbox");
     uint64_t sandbox = S(early_kread64(label + OFF_LABEL_SANDBOX));
-    if (!K(sandbox)) { NSLog(@"[SBX] sandbox invalid"); return -1; }
+    if (!K(sandbox)) { sbx_log(@"sandbox invalid"); return -1; }
 
+    sbx_log(@"逃逸 5/8：读 ext_set");
     uint64_t ext_set = S(early_kread64(sandbox + OFF_SANDBOX_EXT_SET));
-    if (!K(ext_set)) { NSLog(@"[SBX] ext_set invalid"); return -1; }
+    if (!K(ext_set)) { sbx_log(@"ext_set invalid"); return -1; }
 
+    sbx_log(@"逃逸 6/8：补丁扩展链");
     int patched = 0;
     for (int s = 0; s < 16; s++) {
         uint64_t hdr = S(early_kread64(ext_set + s * 8));
         if (K(hdr)) patched += patch_chain(hdr);
     }
+    sbx_log(@"补了 %d 条扩展链", patched);
 
+    sbx_log(@"逃逸 7/8：改成可读写类别");
     int classed = 0;
     for (int s = 0; s < 16; s++) {
         uint64_t hdr = S(early_kread64(ext_set + s * 8));
         if (K(hdr) && K(early_kread64(hdr + 0x10))) { set_rw_class(hdr); classed++; }
     }
+    sbx_log(@"改了 %d 处类别", classed);
 
+    sbx_log(@"逃逸 8/8：填满扩展表");
     uint64_t src = 0;
     for (int s = 0; s < 16 && !src; s++) {
         uint64_t h = S(early_kread64(ext_set + s * 8));
@@ -210,11 +238,13 @@ int sandbox_escape(uint64_t self_proc) {
         }
     }
 
+    sbx_log(@"探针验证读写权限");
     if (sandbox_access_is_active()) {
-        NSLog(@"[SBX] *** SANDBOX ESCAPED (R+W) ***");
+        sbx_log(@"*** SANDBOX ESCAPED (R+W) ***");
         return 0;
     }
 
+    sbx_log(@"探针没过，逃逸没成");
     return -1;
 }
 
