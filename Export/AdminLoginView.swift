@@ -57,31 +57,34 @@ struct AdminLoginView: View {
             Divider()
             // GitHub 钥匙：跟“我的账号”页是同一把（同一钥匙串），这边也能贴、也能存，
             // 导出要推目录时直接用，不用再回账号页填。标题和说明不写，只留输入框。
-            VStack(alignment: .leading, spacing: 8) {
-                SecureField("贴入钥匙", text: $token)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                HStack {
-                    Button("保存钥匙") {
-                        store.saveToken(token)
-                        token = ""
-                        tokenSaved = true
-                        tokenNote = "钥匙已保存。"
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(token.isEmpty)
-                    if tokenSaved {
-                        Button("清除钥匙", role: .destructive) {
-                            store.clearToken()
-                            tokenSaved = false
-                            tokenNote = "钥匙已清除。"
+            // 设了临时密码时不显示：这次登入可能是朋友的临时登入，别让他碰到仓库钥匙。
+            if !AccountStore.hasTempPassword {
+                VStack(alignment: .leading, spacing: 8) {
+                    SecureField("贴入钥匙", text: $token)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                    HStack {
+                        Button("保存钥匙") {
+                            store.saveToken(token)
+                            token = ""
+                            tokenSaved = true
+                            tokenNote = "钥匙已保存。"
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(token.isEmpty)
+                        if tokenSaved {
+                            Button("清除钥匙", role: .destructive) {
+                                store.clearToken()
+                                tokenSaved = false
+                                tokenNote = "钥匙已清除。"
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
+                    if !tokenNote.isEmpty { Text(tokenNote).font(.caption).foregroundStyle(.secondary) }
+                    Text(tokenSaved ? "钥匙状态：已保存" : "钥匙状态：未保存")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                if !tokenNote.isEmpty { Text(tokenNote).font(.caption).foregroundStyle(.secondary) }
-                Text(tokenSaved ? "钥匙状态：已保存" : "钥匙状态：未保存")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }

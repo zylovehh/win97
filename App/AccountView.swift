@@ -11,6 +11,8 @@ import CryptoKit
 import Security
 
 /// 管理员账号仓库：账号密码提前写好，只认这一个账号，没有注册。
+/// 临时密码：只存在内存里（不存手机、不用时不留痕），用一次就作废，
+/// 退出软件（进程没了）也就没了；只有主人的密码能一直用。
 @MainActor
 final class AccountStore: ObservableObject {
     /// 提前写好的管理员账号（只有这一个能登入）。
@@ -19,11 +21,19 @@ final class AccountStore: ObservableObject {
     static let ownerPasswordHash = "bda886f1482994b4872a7a4606fdf5ba604dabdc5aa19f2aa2a459b4abb1294a"
 
     @Published private(set) var currentUser: String?
+    /// 这次登入是不是临时密码登进来的（临时登入看不到仓库钥匙）。
+    @Published private(set) var isTempSession = false
+    /// 临时密码：只放内存，不进 UserDefaults、不进钥匙串，退出软件就没了。
+    /// 所有 AccountStore 共用同一份（静态），设在哪台手机上就只在哪台手机上能用。
+    static var tempPassword: String?
+    /// 临时密码有没有设好（给界面显示用）。
+    static var hasTempPassword: Bool { tempPassword != nil && !tempPassword!.isEmpty }
 
     private let currentKey = "wallive-current-user"
 
     init() {
         // 只认提前写好的那一个账号，旧版本留下的登入名不算数。
+        // 临时登入不存盘，重启 App 后一定是未登入。
         if let user = UserDefaults.standard.string(forKey: currentKey),
            user == Self.ownerUsername {
             currentUser = user
@@ -31,24 +41,47 @@ final class AccountStore: ObservableObject {
             currentUser = nil
             UserDefaults.standard.removeObject(forKey: currentKey)
         }
+        isTempSession = false
     }
 
     private static func hash(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// 登入：只认提前写好的那一个账号密码；不对都只报同一句。
+    /// 设临时密码（只有主人能设）：给朋友用一次，登进去那一刻就作废。
+    /// 空串等于清除。
+    static func setTempPassword(_ password: String) {
+        let trimmed = password.trimmingCharacters(in: .whitespaces)
+        tempPassword = trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func clearTempPassword() { tempPassword = nil }
+
+    /// 登入：先认主人的账号密码；再认临时密码（用一次就作废，不存盘）。
+    /// 不对都只报同一句。
     func login(username: String, password: String) -> String? {
         let name = username.trimmingCharacters(in: .whitespaces)
-        guard name == Self.ownerUsername, Self.hash(password) == Self.ownerPasswordHash
-        else { return "账号或密码不对。" }
-        currentUser = name
-        UserDefaults.standard.set(name, forKey: currentKey)
-        return nil
+        if name == Self.ownerUsername, Self.hash(password) == Self.ownerPasswordHash {
+            currentUser = name
+            isTempSession = false
+            UserDefaults.standard.set(name, forKey: currentKey)
+            return nil
+        }
+        // 临时密码：密码对上就放行，登进去这一刻密码就作废（只用一次）；
+        // 临时登入不存盘，退出软件重进就得重新登。
+        if let temp = Self.tempPassword, !temp.isEmpty, password == temp {
+            Self.tempPassword = nil
+            currentUser = "临时"
+            isTempSession = true
+            UserDefaults.standard.removeObject(forKey: currentKey)
+            return nil
+        }
+        return "账号或密码不对。"
     }
 
     func logout() {
         currentUser = nil
+        isTempSession = false
         UserDefaults.standard.removeObject(forKey: currentKey)
     }
 
@@ -165,53 +198,101 @@ private struct LoginPage: View {
 }
 
 /// 管理员页：登入后显示，含 GitHub token（改目录仓库时用，只存本机钥匙串）。
+/// 临时登入不显示 token：只能用导出壁纸，看不到、也改不了仓库钥匙。
 private struct AdminPage: View {
     @ObservedObject var store: AccountStore
     let user: String
     @State private var token = ""
     @State private var tokenSaved = false
     @State private var tokenNote = ""
+    @State private var tempPasswordInput = ""
+    @State private var tempNote = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("你好，\(user)").font(.title2).bold()
-            Text("管理员").font(.subheadline)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(.red).foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            Text("登入后目录卡片上会出现改置顶、删除的按钮，还有增加壁纸的入口，只有你能看到、只有你能改；别人不用登入、直接进目录。")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("GitHub 钥匙（改目录仓库时用）").font(.subheadline).bold()
-                Text("去 GitHub 拿：Settings → Developer settings → Personal access tokens → Fine-grained，只勾 win97-catalog、Contents 选 Read and write，生成后贴进来，填一次就行，只存这台手机的钥匙串里。")
+            if store.isTempSession {
+                Text("临时登入").font(.subheadline)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.orange).foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                Text("临时登入只能用导出壁纸，看不到仓库钥匙，也改不了目录；退出登入或退出软件就失效。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                SecureField("贴入钥匙", text: $token)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                HStack {
-                    Button("保存钥匙") {
-                        store.saveToken(token)
-                        token = ""
-                        tokenSaved = true
-                        tokenNote = "钥匙已保存。"
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(token.isEmpty)
-                    if tokenSaved {
-                        Button("清除钥匙", role: .destructive) {
-                            store.clearToken()
-                            tokenSaved = false
-                            tokenNote = "钥匙已清除。"
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                if !tokenNote.isEmpty { Text(tokenNote).font(.caption).foregroundStyle(.secondary) }
-                Text(tokenSaved ? "钥匙状态：已保存" : "钥匙状态：未保存")
+            } else {
+                Text("管理员").font(.subheadline)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.red).foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                Text("登入后目录卡片上会出现改置顶、删除的按钮，还有增加壁纸的入口，只有你能看到、只有你能改；别人不用登入、直接进目录。")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            if store.isTempSession {
+                // 临时登入：不显示仓库钥匙。
+            } else {
+                // 临时密码（只有主人能设）：给朋友用一次，登进去就作废；
+                // 只放内存不存手机，退出软件也没了；只有主人的密码能一直用。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("临时密码（给朋友用一次）").font(.subheadline).bold()
+                    Text("设一个密码告诉朋友，他登进去导出壁纸；登进去那一刻密码就作废，再登就得重新设。密码只放内存不存手机，退出软件也没了。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    SecureField("设一个临时密码", text: $tempPasswordInput)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                    HStack {
+                        Button("设置临时密码") {
+                            AccountStore.setTempPassword(tempPasswordInput)
+                            tempPasswordInput = ""
+                            tempNote = AccountStore.hasTempPassword ? "临时密码已设置（用一次就失效，退出软件也失效）。" : "临时密码已清除。"
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(tempPasswordInput.isEmpty)
+                        if AccountStore.hasTempPassword {
+                            Button("清除", role: .destructive) {
+                                AccountStore.clearTempPassword()
+                                tempNote = "临时密码已清除。"
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    if !tempNote.isEmpty { Text(tempNote).font(.caption).foregroundStyle(.secondary) }
+                    Text(AccountStore.hasTempPassword ? "临时密码状态：已设置" : "临时密码状态：未设置")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("GitHub 钥匙（改目录仓库时用）").font(.subheadline).bold()
+                    Text("去 GitHub 拿：Settings → Developer settings → Personal access tokens → Fine-grained，只勾 win97-catalog、Contents 选 Read and write，生成后贴进来，填一次就行，只存这台手机的钥匙串里。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    SecureField("贴入钥匙", text: $token)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                    HStack {
+                        Button("保存钥匙") {
+                            store.saveToken(token)
+                            token = ""
+                            tokenSaved = true
+                            tokenNote = "钥匙已保存。"
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(token.isEmpty)
+                        if tokenSaved {
+                            Button("清除钥匙", role: .destructive) {
+                                store.clearToken()
+                                tokenSaved = false
+                                tokenNote = "钥匙已清除。"
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    if !tokenNote.isEmpty { Text(tokenNote).font(.caption).foregroundStyle(.secondary) }
+                    Text(tokenSaved ? "钥匙状态：已保存" : "钥匙状态：未保存")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Button("退出登入", role: .destructive) { store.logout() }
                 .buttonStyle(.bordered)

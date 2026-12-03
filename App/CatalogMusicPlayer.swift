@@ -130,7 +130,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 本地歌索引文件：Documents/LocalMusic/index.json。
     private var localIndexURL: URL { localMusicDir.appendingPathComponent("index.json") }
 
-    init() {
+    override init() {
         super.init()
         // 播歌要走播放声道：静音键拨了也能播。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
