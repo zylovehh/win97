@@ -29,6 +29,8 @@ struct CatalogStackView: View {
     @State private var dragDy: CGFloat = 0
     /// 上次用户动手的时间：4 秒内不自动轮播，别跟手打架。
     @State private var lastInteract = Date.distantPast
+    /// 前台/后台：切到后台自动轮播要停，不然咯哒声在后台还一直响。
+    @Environment(\.scenePhase) private var scenePhase
     /// 拖动时上次响过咯哒声的卡位：手指滑过一张卡的边界就响一声，跟手走。
     @State private var lastTickIndex: Int? = nil
     /// 动画滑行时上次响过咯哒声的卡位（猛甩/点小卡/自动轮播走这条，拖动走 lastTickIndex）。
@@ -66,7 +68,8 @@ struct CatalogStackView: View {
             }
         }
         .onReceive(autoTimer) { _ in
-            guard !items.isEmpty, dragColumn < 0,
+            // 切后台就不轮播：后台还一直走，咯哒声在后台也响个不停。
+            guard !items.isEmpty, dragColumn < 0, scenePhase == .active,
                   Date().timeIntervalSince(lastInteract) > 4 else { return }
             withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
                 masterOffset += 1
