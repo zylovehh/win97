@@ -1,14 +1,14 @@
 {
-  "tag": "V2.9.7",
-  "number": 2.907,
+  "tag": "V2.9.8",
+  "number": 2.908,
   "viewer": {
     "tag": "V1.4",
     "number": 1.4
   },
   "installer": {
-    "tag": "V2.9.7",
-    "number": 2.907,
-    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.7-unsigned.ipa"
+    "tag": "V2.9.8",
+    "number": 2.908,
+    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.8-unsigned.ipa"
   },
   "editor": {
     "tag": "V1.8.9",
