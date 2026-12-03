@@ -2,7 +2,7 @@
 // 描述符安装的第一段（本地可做，不需要特权）：校验并暂存描述符包。
 // 第二段（真正写盘）走 AirliftInstaller，不再经过已删除的手写 lockdownd/AFC。
 //
-// 顺带修了一个老问题：WALLIVE1 加密包以前是拿原包（还是加密的）去解条目，
+// 顺带修了一个老问题：ZYLOVEv1 加密包以前是拿原包（还是加密的）去解条目，
 // 解出来是错的；现在先解密成标准 zip 再暂存。
 // 本文件不含广告 SDK、不含解锁逻辑、不含 exploit 代码。
 
@@ -25,10 +25,10 @@ public struct DescriptorInstaller {
     /// 暂存目录可直接交给 AirliftInstaller 写盘。
     public func stage(_ packageData: Data) throws -> (stageDirectory: URL, descriptorUUID: String) {
         let info = try TendiesPackage.inspect(packageData, zip: zip)
-        // WALLIVE1 包先解密，否则后面解出来的条目全是错的。
+        // ZYLOVEv1 包先解密，否则后面解出来的条目全是错的。
         let plainData: Data
-        if Wallive1Crypto.isWallive1(packageData) {
-            plainData = try Wallive1Crypto.decrypt(packageData)
+        if ZyLoveCrypto.isZyLove(packageData) {
+            plainData = try ZyLoveCrypto.decrypt(packageData)
         } else {
             plainData = packageData
         }

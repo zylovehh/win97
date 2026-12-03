@@ -1,5 +1,5 @@
 // TendiesPackage.swift
-// 干净重写：.tendies / .wallive 包的检查与描述符结构校验。
+// 干净重写：.tendies 包的检查与描述符结构校验。
 // 包结构（已验证）：标准 PosterBoard 描述符包，顶层为
 //   descriptors/<UUID>/versions/1/contents/<名>.wallpaper/
 // 内含 Background / Floating / Foreground 三个 .ca + Wallpaper.plist。
@@ -34,7 +34,7 @@ public struct TendiesPackageInfo {
     public let floatingHasClownfishPrefix: Bool
 }
 
-/// 包检查器：识别 WALLIVE1 / 标准 zip，并校验描述符结构。
+/// 包检查器：识别 ZYLOVEv1 / 标准 zip，并校验描述符结构。
 public enum TendiesPackage {
 
     public enum Error: Swift.Error {
@@ -43,12 +43,12 @@ public enum TendiesPackage {
         case missingWallpaperPlist
     }
 
-    /// 检查一个包（WALLIVE1 加密包或标准 zip），返回其描述符信息。
-    /// WALLIVE1 包会先解密；标准 zip 直接检查。
+    /// 检查一个包（ZYLOVEv1 加密包或标准 zip），返回其描述符信息。
+    /// ZYLOVEv1 包会先解密；标准 zip 直接检查。
     public static func inspect(_ data: Data, zip: ZipEditing) throws -> TendiesPackageInfo {
         let plaintext: Data
-        if Wallive1Crypto.isWallive1(data) {
-            plaintext = try Wallive1Crypto.decrypt(data)
+        if ZyLoveCrypto.isZyLove(data) {
+            plaintext = try ZyLoveCrypto.decrypt(data)
         } else {
             plaintext = data
         }
@@ -70,8 +70,8 @@ public enum TendiesPackage {
     /// iOS 26 能直接读，不用转。
     public static func isOldFormat(_ data: Data, zip: ZipEditing) -> Bool {
         let plaintext: Data
-        if Wallive1Crypto.isWallive1(data) {
-            guard let d = try? Wallive1Crypto.decrypt(data) else { return false }
+        if ZyLoveCrypto.isZyLove(data) {
+            guard let d = try? ZyLoveCrypto.decrypt(data) else { return false }
             plaintext = d
         } else {
             plaintext = data
@@ -145,8 +145,8 @@ public enum TendiesPackage {
     /// 等）会在安装时统一二次改号。返回新包数据（明文 zip；调用方再按需加密）。
     public static func convertingOldFormatToNew(_ data: Data, zip: ZipEditing) throws -> Data {
         let plaintext: Data
-        if Wallive1Crypto.isWallive1(data) {
-            plaintext = try Wallive1Crypto.decrypt(data)
+        if ZyLoveCrypto.isZyLove(data) {
+            plaintext = try ZyLoveCrypto.decrypt(data)
         } else {
             plaintext = data
         }
@@ -345,10 +345,10 @@ public enum TendiesPackage {
         }
     }
 
-    /// 明文包数据：WALLIVE1 加密包先解密（跟 isOldFormat / convertingOldFormatToNew 同款）。
+    /// 明文包数据：ZYLOVEv1 加密包先解密（跟 isOldFormat / convertingOldFormatToNew 同款）。
     private static func plaintextForContainer(_ data: Data) throws -> Data {
-        if Wallive1Crypto.isWallive1(data) {
-            return try Wallive1Crypto.decrypt(data)
+        if ZyLoveCrypto.isZyLove(data) {
+            return try ZyLoveCrypto.decrypt(data)
         }
         return data
     }

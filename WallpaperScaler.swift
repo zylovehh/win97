@@ -150,8 +150,8 @@ public enum WallpaperScaler {
         _ data: Data, screen: TargetScreen? = nil, zip: ZipEditing
     ) throws -> (data: Data, results: [WallpaperScaleResult]) {
         let plain: Data
-        if Wallive1Crypto.isWallive1(data) {
-            plain = try Wallive1Crypto.decrypt(data)
+        if ZyLoveCrypto.isZyLove(data) {
+            plain = try ZyLoveCrypto.decrypt(data)
         } else {
             plain = data
         }
