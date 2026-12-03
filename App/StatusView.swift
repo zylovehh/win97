@@ -48,7 +48,7 @@ struct FlowingGradientText: View {
     }
 }
 
-/// QQ 群条：左边企鹅图标 + 右边“壁纸交流群”流光字，点整条都进群。
+/// QQ 群条：左边蓝色企鹅图标 + 紧贴着的“壁纸交流群”流光字，点整条都进群。
 struct QQGroupBar: View {
     @Environment(\.openURL) private var openURL
 
@@ -59,11 +59,10 @@ struct QQGroupBar: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image("QqPenguin")
+                Image("QqPenguinBlue")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 28, height: 28)
-                Spacer()
                 FlowingGradientText(text: "壁纸交流群")
             }
             .padding(.horizontal, 14)
@@ -192,7 +191,7 @@ struct StatusView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    // QQ 群：企鹅图标 + “壁纸交流群”流光字，点整条都进群。
+                    // QQ 群：蓝色企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                     QQGroupBar()
                     Text("说明：本 App 不含广告、不含会员与解锁逻辑；配对记录文件只存在 App 沙盒内，不会发给任何人。")
                         .font(.caption).foregroundStyle(.secondary)

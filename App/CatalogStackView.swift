@@ -4,19 +4,16 @@ import SwiftUI
 /// iPhone 竖屏两列，iPad 三列；每列是一竖列堆叠：正中间那张卡最大，
 /// 带标题、副标题和下载按钮；往上下离中间越远卡片一级一级变小变窄，
 /// 最后收成只露首字的细条，不是都一样小。
-/// 滚动是原生的：一个 ScrollView（内容是 4 圈高的透明占位）提供手指拖、
-/// 猛甩惯性、自然减速和回弹，跟网格页一模一样的手感；卡片列固定在
-/// 屏幕上（offset 抵掉滚动），位置由滚动偏移算，偶数列和奇数列反方向走。
+/// 滚动的手感：卡片层盖在 ScrollView 上面（ScrollView 收不到手势），
+/// 这层自己接拖动手势——手指拖动卡片跟手走；松手时按松手速度滑行衰减
+/// （指数减速，像网格页原生滚动的惯性：甩一下自己滑很远、慢慢停下），
+/// 停稳后对齐到最近的锚点（偏移是 pitch 的整数倍，每列都正好有卡居中，
+/// 两列大卡对齐在同一高度）。ScrollView 只剩透明占位和锚点，
+/// 点小卡滑到中间、起步定到中间走它。卡片位置只由 scrollOffset 一个值算，
+/// 不再跟 ScrollView 的偏移来回同步，松手那下不会跳。
 /// 点小卡把它滑到中间（改滚动位置 id，ScrollView 自己带弹簧滑过去）。
 /// 不滑动的时候卡片自己不动，不自动轮播。滚动中每过一张卡的边界响一声
 /// 咯哒声，跟手走，不只停稳了才响。每张卡都显示自己的壁纸缩略图。
-
-/// 滚动偏移的传递键（内容顶部在 ScrollView 坐标系里的 minY，取负就是 contentOffset.y）。
-/// iOS 17 就能用；onScrollGeometryChange 要 iOS 18，App 最低 iOS 17，用不了。
-private struct StackScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
 
 struct CatalogStackView: View {
     let items: [CatalogItem]
@@ -28,15 +25,17 @@ struct CatalogStackView: View {
     let onDownload: (CatalogItem) async -> Void
     let onTogglePin: (CatalogItem) -> Void
 
-    /// 原生滚动的偏移（点）：ScrollView 内容顶部的 GeometryReader 量出来，
-    /// 卡片位置由它算（除以 pitch 得卡片单位）。手指拖、猛甩、回弹全是
-    /// 原生 UIScrollView 的手感，跟网格页一模一样。
+    /// 滚动的偏移（点）：卡片位置只由它算（除以 pitch 得卡片单位）。
+    /// 手指拖动、猛甩滑行、对齐、点小卡都直接改它，不再跟 ScrollView 的
+    /// 偏移来回同步，松手那下不会跳。
     @State private var scrollOffset: CGFloat = 0
     /// 手指正在拖动时的拖动量（点）：拖动中卡片跟着它走，松手后并进 scrollOffset。
     /// 叠加层盖在 ScrollView 上面、ScrollView 收不到手势，滚动全靠这个手势驱动；
     /// 卡片按钮是 Button，点按照常走（不再用 allowsHitTesting(false) 拦掉整层）。
     @State private var dragOffset: CGFloat = 0
-    @State private var isDragging: Bool = false
+    /// 猛甩后的滑行任务：松手时的速度按指数衰减，卡片自己往前滑、越滑越慢，
+    /// 停稳后对齐到最近的锚点；手指再按下来或点小卡就取消它。
+    @State private var flingTask: Task<Void, Never>? = nil
     /// 咯哒声上次响过的卡位：滚动中每过一张卡的边界响一声。
     @State private var lastTickIndex: Int? = nil
     /// 滚动位置 id（起步定到中间、点小卡滑到中间用；平时不碰它）。
@@ -75,7 +74,7 @@ struct CatalogStackView: View {
             let contentHeight = cycle * 4
             ScrollViewReader { scrollProxy in
                 ZStack(alignment: .top) {
-                    // 滚动层：只放透明占位 + 锚点（提供手指拖、猛甩惯性、回弹和滚动位置），
+                    // 滚动层：只放透明占位 + 锚点（点小卡滑到中间、起步定到中间用），
                     // 卡片不在里面，不会被滚动带走，猛甩也不会出现空白。
                     ScrollView(.vertical, showsIndicators: false) {
                         ZStack(alignment: .top) {
@@ -88,32 +87,8 @@ struct CatalogStackView: View {
                                     .position(x: 1, y: CGFloat(i) * pitch)
                             }
                         }
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: StackScrollOffsetKey.self,
-                                    value: proxy.frame(in: .named("stackScroll")).minY
-                                )
-                            }
-                        )
                     }
-                    .coordinateSpace(name: "stackScroll")
                     .scrollPosition(id: $scrollID, anchor: .top)
-                    // 滚动偏移从内容顶部的 minY 取负（卡片在固定层里，不会被滚动带走，
-                    // 信号慢半拍也只是位置晚一点跟上，不会空屏）。
-                    // 手指拖动时不理这个信号：滚动全靠拖动手势驱动，ScrollView 的
-                    // 旧偏移会把 dragOffset 顶回去、卡片抖。
-                    .onPreferenceChange(StackScrollOffsetKey.self) { minY in
-                        guard !isDragging else { return }
-                        let offset = -minY
-                        scrollOffset = offset
-                        // 每过一张卡的边界响一声。
-                        let idx = Int(round(Double(offset / pitch)))
-                        if lastTickIndex != idx {
-                            lastTickIndex = idx
-                            ClickSound.shared.play()
-                        }
-                    }
                     .onAppear {
                         ClickSound.shared.prepare()
                         // 兜底：万一滚动位置没在起步时定到中间，这里无动画跳过去
@@ -128,15 +103,19 @@ struct CatalogStackView: View {
                         // 目录刚拉到（条数从 0 变成 N）：无动画跳到中间锚点，
                         // 布局是按圈循环的，跳过去画面一模一样，只是上下都能滑了。
                         guard newCount > 0 else { return }
+                        flingTask?.cancel()
+                        flingTask = nil
                         var t = Transaction()
                         t.disablesAnimations = true
                         withTransaction(t) { scrollID = newCount * 2 }
                     }
                     // 卡片层：固定盖在滚动层上面，位置只由 scrollOffset 算，
                     // 不跟 ScrollView 的内容一起动，猛甩也不会被带出屏幕。
-                    // 这层自己接拖动手势：手指拖动直接改卡片位置（displayOffset），
-                    // 松手并进 scrollOffset、ScrollView 再跟过去对齐；
-                    // 卡片按钮是 Button，点按照常走（不再整层关点按）。
+                    // 这层自己接拖动手势（叠加层盖住 ScrollView，它收不到手势，
+                    // 滚动全靠这个手势驱动；卡片按钮是 Button，点按照常走，
+                    // 不再整层关点按）。松手时按松手速度滑行衰减、停稳后对齐锚点，
+                    // 手感跟网格页的原生滚动一样：甩一下自己滑很远、慢慢停下，
+                    // 停下时两列大卡对齐在同一高度。
                     HStack(alignment: .top, spacing: gap) {
                         ForEach(0..<cols, id: \.self) { column in
                             stackColumn(column, width: colW, height: geo.size.height)
@@ -147,28 +126,57 @@ struct CatalogStackView: View {
                     .gesture(
                         DragGesture(minimumDistance: 2)
                             .onChanged { value in
-                                isDragging = true
+                                // 手指再按下来：正在滑行的任务停掉，卡片跟手指走。
+                                flingTask?.cancel()
+                                flingTask = nil
                                 dragOffset = value.translation.height
-                                // 拖动中每过一张卡的边界响一声。
-                                let idx = Int(round(Double(displayOffset / pitch)))
-                                if lastTickIndex != idx {
-                                    lastTickIndex = idx
-                                    ClickSound.shared.play()
-                                }
                             }
                             .onEnded { value in
-                                // 并进 scrollOffset，再让 ScrollView 跟过去对齐
-                                // （最近的锚点，带弹簧，卡片落稳）。
-                                let target = displayOffset
+                                // 松手：拖动量并进 scrollOffset（显示位置不动），
+                                // 再按松手速度滑行；慢拖直接对齐。
+                                let startOffset = displayOffset
                                 dragOffset = 0
-                                isDragging = false
-                                scrollOffset = target
-                                let anchor = max(0, min(n * 4 - 1, Int(round(Double(target / pitch)))))
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) {
-                                    scrollID = anchor
+                                scrollOffset = startOffset
+                                flingTask?.cancel()
+                                flingTask = nil
+                                let releaseVelocity = -value.velocity.height
+                                if abs(releaseVelocity) < 80 {
+                                    snapToNearestAnchor(pitch: pitch, viewportHeight: geo.size.height)
+                                } else {
+                                    flingTask = Task { @MainActor in
+                                        var v = releaseVelocity
+                                        var offset = startOffset
+                                        var last = Date()
+                                        let start = last
+                                        while abs(v) > 80 {
+                                            try? await Task.sleep(nanoseconds: 16_000_000)
+                                            guard !Task.isCancelled else { return }
+                                            let now = Date()
+                                            let dt = min(max(now.timeIntervalSince(last), 0.001), 0.05)
+                                            last = now
+                                            if now.timeIntervalSince(start) > 3.0 { break }
+                                            offset += v * CGFloat(dt)
+                                            v *= CGFloat(exp(-dt / 0.7))
+                                            let hi = CGFloat(maxAnchor(pitch: pitch, viewportHeight: geo.size.height)) * pitch
+                                            if offset > hi { offset = hi; break }
+                                            if offset < 0 { offset = 0; break }
+                                            scrollOffset = offset
+                                        }
+                                        guard !Task.isCancelled else { return }
+                                        scrollOffset = offset
+                                        snapToNearestAnchor(pitch: pitch, viewportHeight: geo.size.height)
+                                    }
                                 }
                             }
                     )
+                }
+                // 咯哒声：显示偏移每过一张卡的边界响一声（拖动、滑行、对齐都走这里）。
+                .onChange(of: displayOffset) { _, newOffset in
+                    let idx = Int(round(Double(newOffset / pitch)))
+                    if lastTickIndex != idx {
+                        lastTickIndex = idx
+                        ClickSound.shared.play()
+                    }
                 }
             }
         }
@@ -178,6 +186,30 @@ struct CatalogStackView: View {
     /// 显示用的滚动偏移：平时就是 scrollOffset，手指拖动时再减去拖动量
     /// （往上拖 translation 是负，减负等于往上加，卡片跟着手指往上走）。
     private var displayOffset: CGFloat { scrollOffset - dragOffset }
+
+    /// ScrollView 够得着的最远锚点：内容高 4 圈，视口高 H，最远偏移是内容高 - H；
+    /// 锚点是 pitch 的整数倍，超过这个的锚点 ScrollView 顶不到，落点会差半张卡。
+    private func maxAnchor(pitch: CGFloat, viewportHeight: CGFloat) -> Int {
+        let n = max(items.count, 1)
+        guard pitch > 0 else { return 0 }
+        let contentHeight = CGFloat(n) * pitch * 4
+        let reachable = contentHeight - viewportHeight
+        guard reachable > 0 else { return 0 }
+        return max(0, min(n * 4 - 1, Int(floor(reachable / pitch))))
+    }
+
+    /// 松手/滑停后对齐到最近的锚点：偏移是 pitch 的整数倍时，每列都正好有卡居中，
+    /// 两列大卡对齐在同一高度。锚点夹在 ScrollView 够得着的范围里，
+    /// 免得 ScrollView 顶到内容边、落点差半张卡。
+    private func snapToNearestAnchor(pitch: CGFloat, viewportHeight: CGFloat) {
+        guard pitch > 0 else { return }
+        let maxA = maxAnchor(pitch: pitch, viewportHeight: viewportHeight)
+        let anchor = max(0, min(maxA, Int(round(Double(scrollOffset / pitch)))))
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+            scrollOffset = CGFloat(anchor) * pitch
+            scrollID = anchor
+        }
+    }
 
     /// 列 c 的当前偏移（卡片单位）：滚动偏移除以 pitch，偶数列 +、奇数列 -，
     /// 两列永远反方向走；phase 是整数（c*2），偏移到整数时每列都正好有卡居中。
@@ -253,6 +285,7 @@ struct CatalogStackView: View {
         let cards = layout(for: column, width: colW, height: H)
         let pitch = nominalPitch(colW: colW)
         let n = max(items.count, 1)
+        let maxA = maxAnchor(pitch: pitch, viewportHeight: H)
         let centerIdx = ((Int(round(offset(for: column, pitch: pitch))) % n) + n) % n
         let centerID: String? = items.isEmpty ? nil : items[centerIdx].id
         return ZStack {
@@ -270,7 +303,7 @@ struct CatalogStackView: View {
                     adminBusy: adminBusy,
                     onDownload: { await onDownload(card.item) },
                     onTogglePin: { onTogglePin(card.item) },
-                    onTapToCenter: { centerCard(card.item, in: column, pitch: pitch) }
+                    onTapToCenter: { centerCard(card.item, in: column, pitch: pitch, maxAnchor: maxA) }
                 )
                 .position(x: colW / 2, y: card.centerY)
             }
@@ -280,18 +313,22 @@ struct CatalogStackView: View {
 
     /// 点小卡把它滑到中间：算离当前最近的那一次出现，改滚动位置 id，
     /// ScrollView 自己带弹簧滑过去（原生手感），路上每过一张卡响一声。
-    private func centerCard(_ item: CatalogItem, in column: Int, pitch: CGFloat) {
+    /// 卡片位置也一起带弹簧过去（位置只由 scrollOffset 算，不再等 ScrollView 回报）。
+    private func centerCard(_ item: CatalogItem, in column: Int, pitch: CGFloat, maxAnchor: Int) {
         guard pitch > 0, let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         let n = items.count
         guard n > 0 else { return }
+        flingTask?.cancel()
+        flingTask = nil
         let cur = offset(for: column, pitch: pitch)
         var delta = (Double(idx) - cur).truncatingRemainder(dividingBy: Double(n))
         if delta > Double(n) / 2 { delta -= Double(n) }
         if delta < -Double(n) / 2 { delta += Double(n) }
         // 当前滚动位置（卡片单位）+ 要走的张数（偶数列顺着走、奇数列反着走），夹在锚点范围里。
         let curAnchor = Int(round(Double(scrollOffset / pitch)))
-        let target = max(0, min(n * 4 - 1, curAnchor + Int(round(dir(column) * delta))))
+        let target = max(0, min(maxAnchor, curAnchor + Int(round(dir(column) * delta))))
         withAnimation(.spring(response: 0.4, dampingFraction: 0.95)) {
+            scrollOffset = CGFloat(target) * pitch
             scrollID = target
         }
     }
