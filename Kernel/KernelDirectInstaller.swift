@@ -21,21 +21,15 @@ enum KernelDirectInstaller {
     private static let backupKeepCount = 3
     private static let backupDirName = "kernel-backups"
 
-    /// 越狱检测：只看越狱留下的常见痕迹（Cydia、Substrate、ssh 等）。
-    /// 检出越狱就跳过内核链——越狱已经把沙盒打开了，不用再逃逸。
-    private static func isJailbroken() -> Bool {
+    /// 沙盒是不是已经开了：试着读系统目录（在 App 沙盒外边）。
+    /// 能读到就是开了——越狱的、之前逃逸成功的都算，直接写，不用再跑链。
+    /// 沙盒关着时读不到，返回 false，照原来跑链。
+    private static func isSandboxOpen() -> Bool {
         let fm = FileManager.default
-        let traces = [
-            "/Applications/Cydia.app",
-            "/Library/MobileSubstrate/MobileSubstrate.dylib",
-            "/usr/sbin/sshd",
-            "/usr/bin/sshd",
-            "/bin/bash",
-            "/etc/apt",
-            "/private/var/lib/apt",
-            "/usr/lib/libjailbreak.dylib",
-        ]
-        return traces.contains { fm.fileExists(atPath: $0) }
+        if let items = try? fm.contentsOfDirectory(atPath: "/var/mobile"), !items.isEmpty {
+            return true
+        }
+        return false
     }
 
     // MARK: - 入口
@@ -73,11 +67,11 @@ enum KernelDirectInstaller {
         }
 
         // 3. 跑链（后台线程，最多两试）
-        // 越狱手机跳过：越狱已经把沙盒打开了，逃逸没必要跑（跑了还可能崩），
-        // 后面写文件直接用普通文件操作就行。逃逸代码本身一个字没动。
-        if isJailbroken() {
-            log("越狱手机：沙盒已经是开的，跳过内核链，直接写。")
-            report["exploit"] = "skipped-jailbreak"
+        // 沙盒已经开了就跳过：越狱的、之前逃逸成功的都算，逃逸没必要再跑
+        // （跑了还可能崩），后面写文件直接用普通文件操作就行。逃逸代码本身一个字没动。
+        if isSandboxOpen() {
+            log("沙盒已经是开的，跳过内核链，直接写。")
+            report["exploit"] = "skipped-sandbox-open"
         } else {
             progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
             let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
