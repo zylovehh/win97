@@ -7,6 +7,7 @@ import SwiftUI
 /// 拖一列：该列跟手，其余列反方向同幅滑；松手回弹吸附到整卡；
 /// 闲时各列按相反方向自动轮播；点小卡把它滑到中间。
 /// 拖动时手指滑过一张卡的边界就响一声咯哒声，跟手走，不只停稳了才响。
+/// 猛地一甩：按甩出去的速度再多滑几张、自己滑过去落稳，带惯性。
 /// 每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
 struct CatalogStackView: View {
     let items: [CatalogItem]
@@ -30,6 +31,8 @@ struct CatalogStackView: View {
     @State private var lastInteract = Date.distantPast
     /// 拖动时上次响过咯哒声的卡位：手指滑过一张卡的边界就响一声，跟手走。
     @State private var lastTickIndex: Int? = nil
+    /// 动画滑行时上次响过咯哒声的卡位（猛甩/点小卡/自动轮播走这条，拖动走 lastTickIndex）。
+    @State private var lastAnimatedTickIndex: Int? = nil
     /// 自动轮播：每 2.8 秒推一格。
     @State private var autoTimer = Timer.publish(every: 2.8, on: .main, in: .common).autoconnect()
 
@@ -54,13 +57,20 @@ struct CatalogStackView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .clipped()
+        .onChange(of: masterOffset) { _, newValue in
+            // 动画滑行中（猛甩/点小卡/自动轮播）每过一张卡的边界响一声，跟手走。
+            let idx = Int(round(newValue))
+            if lastAnimatedTickIndex != idx {
+                lastAnimatedTickIndex = idx
+                ClickSound.shared.play()
+            }
+        }
         .onReceive(autoTimer) { _ in
             guard !items.isEmpty, dragColumn < 0,
                   Date().timeIntervalSince(lastInteract) > 4 else { return }
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
                 masterOffset += 1
             }
-            ClickSound.shared.play()
         }
         .onAppear {
             ClickSound.shared.prepare()
@@ -168,7 +178,8 @@ struct CatalogStackView: View {
         .frame(width: colW, height: H)
         .contentShape(Rectangle())
         .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
+            // 手指一动就跟上：别等 8 个点才动，起手那一下最卡手感。
+            DragGesture(minimumDistance: 0)
                 .onChanged { value in
                     if dragColumn < 0 { dragColumn = column }
                     guard dragColumn == column else { return }
@@ -184,19 +195,24 @@ struct CatalogStackView: View {
                 .onEnded { value in
                     guard dragColumn == column else { return }
                     let dy = value.translation.height
-                    // 先把拖动量折进 masterOffset（无动画，位置不动），再回弹吸附到整卡。
+                    // 先把拖动量折进 masterOffset（无动画，位置不动）。
                     let unsnapped = masterOffset + dir(column) * Double(dy / pitch)
                     masterOffset = unsnapped
                     dragColumn = -1
                     dragDy = 0
-                    // 回弹放缓一点、少一点过冲，滑起来更丝滑。
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                        masterOffset = round(unsnapped)
-                    }
-                    // 拖动里已经响过落点那一声就别再响，别一声变两声。
-                    let finalIdx = Int(round(offset(for: column, pitch: pitch)))
-                    if lastTickIndex != finalIdx {
-                        ClickSound.shared.play()
+                    // 猛地一甩：按甩出去的速度再多滑几张、自己滑过去落稳——
+                    // 预测落点减去已经滑过的，就是剩下的冲量，至多再冲 6 张。
+                    let predictedDy = value.predictedEndTranslation.height
+                    let extra = dir(column) * Double((predictedDy - dy) / pitch)
+                    let clampedExtra = max(-6, min(6, extra))
+                    let target = round(unsnapped + clampedExtra)
+                    // 落点同步一下，别让滑行那一声 tick 在起手处多响一次。
+                    lastAnimatedTickIndex = Int(round(unsnapped))
+                    // 滑得越远用时越长：先快后慢地滑过去、轻轻落稳，不过冲。
+                    let distance = abs(target - unsnapped)
+                    let duration = min(1.0, 0.25 + 0.08 * distance)
+                    withAnimation(.timingCurve(0.22, 0.61, 0.21, 1.0, duration: duration)) {
+                        masterOffset = target
                     }
                     lastTickIndex = nil
                     lastInteract = Date()
@@ -214,10 +230,9 @@ struct CatalogStackView: View {
         if delta > n / 2 { delta -= n }
         if delta < -n / 2 { delta += n }
         let targetMaster = dir(column) * ((cur + delta) - phase(column))
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
             masterOffset = targetMaster
         }
-        ClickSound.shared.play()
         lastInteract = Date()
     }
 }

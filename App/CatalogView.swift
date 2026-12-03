@@ -568,9 +568,10 @@ struct CatalogView: View {
     private var discoverView: some View {
         VStack(spacing: 8) {
             // 搜索框、分类、管理员行只留在网格模式：列表（堆叠）模式下不要，
-            // 堆叠顶部紧贴页头，不留大段空隙。
+            // 堆叠顶部紧贴页头，不留大段空隙。切模式时搜索头淡出淡入，别硬闪。
             if !state.listMode {
                 discoverFilterHeader
+                    .transition(.opacity)
             }
 
             if store.loading && store.items.isEmpty {
@@ -600,8 +601,12 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
+                // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 catalogGrid(for: filteredItems)
+                    // 列表切网格一样：淡入 + 微微放大，别硬切。
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
             if !store.errorMessage.isEmpty {
@@ -792,8 +797,12 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
+                // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 catalogGrid(for: ipadItems)
+                    // 列表切网格一样：淡入 + 微微放大，别硬切。
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .padding(.horizontal)
