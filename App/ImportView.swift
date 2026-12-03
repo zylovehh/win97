@@ -81,7 +81,7 @@ struct ImportView: View {
                                 pairingSection
                             }
                             if state.importedPackages.isEmpty {
-                                Text("还没导入包。点下面“导入壁纸”选本地 .tendies / .wallive，没加密的包导入时会自动转成 WALLIVE1 加密版（只有本 App 能装），加密包会自动解密后再检查。导过的包都存在这一页，随时能看、随时能装。")
+                                Text("还没导入包。点下面“导入壁纸”选本地 .tendies，没加密的包导入时会自动转成 ZYLOVEv1 加密版（只有本 App 能装），加密包会自动解密后再检查。导过的包都存在这一页，随时能看、随时能装。")
                                     .foregroundStyle(.secondary).font(.caption)
                             } else {
                                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth(for: geo.size.width)), spacing: 12), count: columnCount(for: geo.size.width)), spacing: 12) {
@@ -467,7 +467,7 @@ private struct ImportedPackageCard: View {
 }
 
 /// 从壁纸包里抠一张封面图（给导入库的卡片用）：封面尽量是锁屏上看到的全貌。
-/// 包是 WALLIVE1 加密包先解密再翻；最长边压到 720。
+/// 包是 ZYLOVEv1 加密包先解密再翻；最长边压到 720。
 /// 目录下载也用它从包里抠封面（不另外走网络），所以不加 private。
 enum ImportThumbnailMaker {
     /// 封面尽量是锁屏全貌：1. 先试锁屏合成，把 Background / Floating /
@@ -482,8 +482,8 @@ enum ImportThumbnailMaker {
     static func make(from packageData: Data) -> Data? {
         let zip = ZipFoundationAdapter()
         let plain: Data
-        if Wallive1Crypto.isWallive1(packageData) {
-            guard let decrypted = try? Wallive1Crypto.decrypt(packageData) else { return nil }
+        if ZyLoveCrypto.isZyLove(packageData) {
+            guard let decrypted = try? ZyLoveCrypto.decrypt(packageData) else { return nil }
             plain = decrypted
         } else {
             plain = packageData
@@ -584,7 +584,7 @@ enum LockScreenCompositor {
     /// 不再叠加 CAML 里的旋转角；第二顶小帽子藏起来。
     private static let luffySet: Set<String> = ["wutou_233_.png", "toutoutou.png", "maozi8.png", "maozi9.png"]
 
-    /// 入参是解密后的 zip 数据（WALLIVE1 先解开再传进来）。
+    /// 入参是解密后的 zip 数据（ZYLOVEv1 先解开再传进来）。
     static func make(from plainZip: Data) -> UIImage? {
         let adapter = ZipFoundationAdapter()
         guard let entries = try? adapter.listEntries(in: plainZip) else { return nil }
@@ -1395,8 +1395,8 @@ private struct ImportDetailView: View {
         defer { depthBusy = false }
         do {
             let plain: Data
-            if Wallive1Crypto.isWallive1(data) {
-                plain = try Wallive1Crypto.decrypt(data)
+            if ZyLoveCrypto.isZyLove(data) {
+                plain = try ZyLoveCrypto.decrypt(data)
             } else {
                 plain = data
             }
@@ -1405,7 +1405,7 @@ private struct ImportDetailView: View {
             // 包里没有漂浮层也放行（只补渲染配置、跳过改名），提示里说清楚：
             // 开关是加上了，但没层就没有浮出来的效果。
             depthMessage = "深景已开启，可以直接点“安装壁纸”了。"
-        } catch is Wallive1Crypto.Error {
+        } catch is ZyLoveCrypto.Error {
             depthMessage = "开启失败：这个包解不开了，重新导入一次原包再试。"
         } catch let error as DepthPackageBuilder.Error {
             switch error {

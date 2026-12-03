@@ -52,7 +52,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
     }
 }
 
-/// .tendies / .wallive 的 UTI（Info.plist 里已声明导出类型；未解析时退回通用数据）。
+/// .tendies 的 UTI（Info.plist 里已声明导出类型；未解析时退回通用数据）。
 enum AppUTTypes {
     static var tendies: UTType {
         UTType("com.mutually.wallpaper.tendies") ?? .data

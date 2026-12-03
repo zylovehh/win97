@@ -104,7 +104,9 @@ enum RestoreTest {
     /// 可用范围按构建号判断，不按大版本猜：每回开装先记下这台设备的
     /// 构建号；上次验证过的构建号和这次不一样就补一句提醒。装完写后
     /// 核验通过才把构建号记成「验证过」。
-    private static let buildVerifiedKey = "wallive.build.verified"
+    private static let buildVerifiedKey = "zylove.build.verified"
+    /// 老键名：第一次读新键名没东西时，从老键名搬过来，搬完清掉老键名。
+    private static let legacyBuildVerifiedKey = "wallive.build.verified"
 
     /// 设备系统构建号（kern.osversion），读不到记「未知」。
     static func systemBuildNumber() -> String {
@@ -121,7 +123,12 @@ enum RestoreTest {
     static func logSystemBuild(log: (String) -> Void) {
         let build = systemBuildNumber()
         log("设备系统构建号：\(build)。")
-        let verified = UserDefaults.standard.string(forKey: buildVerifiedKey)
+        var verified = UserDefaults.standard.string(forKey: buildVerifiedKey)
+        if verified == nil, let legacy = UserDefaults.standard.string(forKey: legacyBuildVerifiedKey) {
+            verified = legacy
+            UserDefaults.standard.set(legacy, forKey: buildVerifiedKey)
+            UserDefaults.standard.removeObject(forKey: legacyBuildVerifiedKey)
+        }
         if verified == nil {
             log("这个构建号还没验证过装包，装完核验通过会记下来。")
         } else if verified != build {
@@ -132,6 +139,7 @@ enum RestoreTest {
     /// 写后核验通过才调用：把当前构建号记成「验证过」。
     static func markBuildVerified() {
         UserDefaults.standard.set(systemBuildNumber(), forKey: buildVerifiedKey)
+        UserDefaults.standard.removeObject(forKey: legacyBuildVerifiedKey)
     }
 
     /// 内核的「报编号换门牌」接口（sys/fsgetpath.h，26/27 没封）：
@@ -983,7 +991,7 @@ enum RestoreTest {
             } catch let error as TendiesPackage.Error {
                 switch error {
                 case .notATendiesPackage:
-                    throw StepError(step: "解包", detail: "这不是一个 .tendies / .wallive 包。")
+                    throw StepError(step: "解包", detail: "这不是一个 .tendies 包。")
                 case .missingWallpaperDirectory:
                     throw StepError(step: "解包", detail: "包里找不到壁纸目录，结构不对。")
                 case .missingWallpaperPlist:
@@ -1852,7 +1860,7 @@ enum RestoreTest {
         } catch let error as TendiesPackage.Error {
             switch error {
             case .notATendiesPackage:
-                throw StepError(step: "造空名单", detail: "包不对：这不是一个 .tendies / .wallive 包，造空名单停下了。")
+                throw StepError(step: "造空名单", detail: "包不对：这不是一个 .tendies 包，造空名单停下了。")
             case .missingWallpaperDirectory:
                 throw StepError(step: "造空名单", detail: "包不对：包里找不到壁纸目录，结构不对，造空名单停下了。")
             case .missingWallpaperPlist:

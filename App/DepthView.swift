@@ -701,9 +701,15 @@ private struct ReceiptManageView: View {
     private var hasPairing: Bool {
         FileManager.default.fileExists(atPath: Self.pairingFilePath)
     }
-    private static let pairingFilePath: String = FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("wallive-pairing.plist").path
+    /// 配对文件路径：新名优先，已配对的手机上若只有老名文件，照样读。
+    private static var pairingFilePath: String {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let newPath = docs.appendingPathComponent("zylove-pairing.plist").path
+        if FileManager.default.fileExists(atPath: newPath) { return newPath }
+        let legacyPath = docs.appendingPathComponent("wallive-pairing.plist").path
+        if FileManager.default.fileExists(atPath: legacyPath) { return legacyPath }
+        return newPath
+    }
 
     // 账本降级视图：实时扫没成时按老版显示（照旧能按回执删）。
     private func fallbackEntry(_ receipt: InstallReceipt) -> some View {

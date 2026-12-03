@@ -1,6 +1,6 @@
 // ManagedPosterBoard.swift
 // App 自己的安装账本（阶段 C）：原版登记的第一层。
-// 已证实（原版 Wallive 1.1.3 反汇编）：
+// 已证实（原版 1.1.3 反汇编）：
 //   记录落在 App 自身的 NSUserDefaults.standardUserDefaults，不是系统侧文件；
 //   三个键名已钉死（ManagedPosterBoardRemoteInstallRecords /
 //   ManagedPosterBoardPackageInstallRecords / ManagedPosterBoardWallpaperNames，
@@ -169,15 +169,24 @@ enum ManagedPosterBoard {
 /// 回执存取：UserDefaults 一把存，最多 50 张，新的顶掉最旧的。
 /// 存的是 App 自己的账，不碰系统文件；坏了就当没存过，不影响安装。
 enum InstallReceiptStore {
-    static let key = "wallive.install.receipts"
+    static let key = "zylove.install.receipts"
+    /// 老键名：第一次读新键名没东西时，从老键名搬过来，搬完清掉老键名。
+    private static let legacyKey = "wallive.install.receipts"
     /// 最多留多少张回执。
     static let limit = 50
 
     static func receipts() -> [InstallReceipt] {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let list = try? JSONDecoder().decode([InstallReceipt].self, from: data)
-        else { return [] }
-        return list
+        if let data = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([InstallReceipt].self, from: data) {
+            return list
+        }
+        if let data = UserDefaults.standard.data(forKey: legacyKey),
+           let list = try? JSONDecoder().decode([InstallReceipt].self, from: data) {
+            _ = save(list)
+            UserDefaults.standard.removeObject(forKey: legacyKey)
+            return list
+        }
+        return []
     }
 
     /// 记一张回执（追加到末尾；超限把最旧的挤掉）。返回记完后的总张数。

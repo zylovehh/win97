@@ -29,13 +29,20 @@ final class AccountStore: ObservableObject {
     /// 临时密码有没有设好（给界面显示用）。
     static var hasTempPassword: Bool { tempPassword != nil && !tempPassword!.isEmpty }
 
-    private let currentKey = "wallive-current-user"
+    private let currentKey = "zylove-current-user"
+    /// 老键名：第一次读新键名没东西时，从老键名搬过来，搬完清掉老键名。
+    private let legacyCurrentKey = "wallive-current-user"
 
     init() {
         // 只认提前写好的那一个账号，旧版本留下的登入名不算数。
         // 临时登入不存盘，重启 App 后一定是未登入。
-        if let user = UserDefaults.standard.string(forKey: currentKey),
-           user == Self.ownerUsername {
+        var user = UserDefaults.standard.string(forKey: currentKey)
+        if user == nil, let legacy = UserDefaults.standard.string(forKey: legacyCurrentKey) {
+            user = legacy
+            UserDefaults.standard.set(legacy, forKey: currentKey)
+            UserDefaults.standard.removeObject(forKey: legacyCurrentKey)
+        }
+        if let user, user == Self.ownerUsername {
             currentUser = user
         } else {
             currentUser = nil
@@ -87,14 +94,26 @@ final class AccountStore: ObservableObject {
 
     // MARK: - GitHub token（钥匙串）
 
-    private let tokenService = "wallive-catalog-token"
+    private let tokenService = "zylove-catalog-token"
+    /// 老服务名：第一次读新服务名没东西时，从老服务名搬过来，搬完清掉老服务名。
+    private let legacyTokenService = "wallive-catalog-token"
     private let tokenAccount = "owner"
 
     /// 读 token（只给改目录仓库的接口用，从不在界面上显示原文）。
     func loadToken() -> String? {
+        if let token = readToken(service: tokenService) { return token }
+        if let token = readToken(service: legacyTokenService) {
+            saveToken(token)
+            deleteToken(service: legacyTokenService)
+            return token
+        }
+        return nil
+    }
+
+    private func readToken(service: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: tokenService,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: tokenAccount,
             kSecReturnData as String: true,
         ]
@@ -127,9 +146,14 @@ final class AccountStore: ObservableObject {
     }
 
     func clearToken() {
+        deleteToken(service: tokenService)
+        deleteToken(service: legacyTokenService)
+    }
+
+    private func deleteToken(service: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: tokenService,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: tokenAccount,
         ]
         SecItemDelete(query as CFDictionary)

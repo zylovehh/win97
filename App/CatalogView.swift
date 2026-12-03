@@ -68,7 +68,7 @@ enum VideoCompressor {
 /// 上传包自动压小：包超过 20M 时，把包里的 PNG 图无损重压一遍
 /// （像素和尺寸不变、文件名不变，.ca 引用不断），压到 20M 以内再传。
 /// ZIP 重压省 0MB（PNG 本来就压过），只重压 PNG 才有效。
-/// WALLIVE1 加密包先解密、压完再加密回去，格式不变。
+/// ZYLOVEv1 加密包先解密、压完再加密回去，格式不变。
 /// 返回（压后的包，提示文案）；不用压或压不动时返回原包、提示为 nil。
 enum PackageCompressor {
     static let limitBytes = 20 * 1_000_000
@@ -76,10 +76,10 @@ enum PackageCompressor {
     static func compressIfOversized(_ data: Data) -> (data: Data, note: String?) {
         guard data.count > limitBytes else { return (data, nil) }
         let zip = ZipFoundationAdapter()
-        let wasEncrypted = Wallive1Crypto.isWallive1(data)
+        let wasEncrypted = ZyLoveCrypto.isZyLove(data)
         let plain: Data
         if wasEncrypted {
-            guard let decrypted = try? Wallive1Crypto.decrypt(data) else { return (data, nil) }
+            guard let decrypted = try? ZyLoveCrypto.decrypt(data) else { return (data, nil) }
             plain = decrypted
         } else {
             plain = data
@@ -103,7 +103,7 @@ enum PackageCompressor {
         guard changed, let rebuilt = try? zip.rebuild(entries: out) else { return (data, nil) }
         let final: Data
         if wasEncrypted {
-            guard let encrypted = try? Wallive1Crypto.encrypt(rebuilt) else { return (data, nil) }
+            guard let encrypted = try? ZyLoveCrypto.encrypt(rebuilt) else { return (data, nil) }
             final = encrypted
         } else {
             final = rebuilt
@@ -121,8 +121,8 @@ enum PackageCanvas {
     static func size(of packageData: Data) -> CGSize? {
         let zip = ZipFoundationAdapter()
         let plain: Data
-        if Wallive1Crypto.isWallive1(packageData) {
-            guard let decrypted = try? Wallive1Crypto.decrypt(packageData) else { return nil }
+        if ZyLoveCrypto.isZyLove(packageData) {
+            guard let decrypted = try? ZyLoveCrypto.decrypt(packageData) else { return nil }
             plain = decrypted
         } else {
             plain = packageData
@@ -1436,10 +1436,10 @@ private struct AddWallpaperView: View {
                         fail("没读到文件，重新选一次。", code: "E-101 壁纸包读取-无内容")
                         return
                     }
-                    // 后缀不限死：.tendies 直接收；其他后缀按内容认（WALLIVE1 魔数或标准 zip 都算）。
+                    // 后缀不限死：.tendies 直接收；其他后缀按内容认（ZYLOVEv1 魔数或标准 zip 都算）。
                     let looksLikeZip = data.count > 4 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B
                     let looksLikeTendies = url.pathExtension.lowercased() == "tendies"
-                        || Wallive1Crypto.isWallive1(data)
+                        || ZyLoveCrypto.isZyLove(data)
                         || looksLikeZip
                     guard looksLikeTendies else {
                         fail("这个文件认不出是壁纸包，重新选一次。", code: "E-102 壁纸包读取-内容不识别")
@@ -1664,10 +1664,10 @@ private struct AddWallpaperView: View {
     /// 实在没命中就全包逐张试解，挑像素最大的当封面，尽量不卡在封面这步。
     private static func autoThumbnail(from packageData: Data) -> Data? {
         let zip = ZipFoundationAdapter()
-        // 包可能是 WALLIVE1 加密包，先还原成明文 zip 再翻资产。
+        // 包可能是 ZYLOVEv1 加密包，先还原成明文 zip 再翻资产。
         let plain: Data
-        if Wallive1Crypto.isWallive1(packageData) {
-            guard let decrypted = try? Wallive1Crypto.decrypt(packageData) else { return nil }
+        if ZyLoveCrypto.isZyLove(packageData) {
+            guard let decrypted = try? ZyLoveCrypto.decrypt(packageData) else { return nil }
             plain = decrypted
         } else {
             plain = packageData
@@ -2346,10 +2346,10 @@ private struct ReplacePackageView: View {
                         fail("没读到文件，重新选一次。", code: "E-401 换壁纸-无内容")
                         return
                     }
-                    // 后缀不限死：.tendies 直接收；其他后缀按内容认（WALLIVE1 魔数或标准 zip 都算）。
+                    // 后缀不限死：.tendies 直接收；其他后缀按内容认（ZYLOVEv1 魔数或标准 zip 都算）。
                     let looksLikeZip = data.count > 4 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B
                     let looksLikeTendies = url.pathExtension.lowercased() == "tendies"
-                        || Wallive1Crypto.isWallive1(data)
+                        || ZyLoveCrypto.isZyLove(data)
                         || looksLikeZip
                     guard looksLikeTendies else {
                         fail("这个文件认不出是壁纸包，重新选一次。", code: "E-402 换壁纸-内容不识别")

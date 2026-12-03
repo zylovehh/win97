@@ -24,7 +24,7 @@ struct Win97App: App {
                 // 没选中的安装方式、底部页签全是这么糊住的。深色下标题白字、
                 // 次要文字浅灰、玻璃按钮白字，全部可读；系统浅色/深色切换不再影响。
                 .preferredColorScheme(.dark)
-                // 分享进来的文件：包（.tendies / .wallive / .tendiesx / .tendiex）
+                // 分享进来的文件：包（.tendies / .tendiesx / .tendiex）
                 // 和预览视频（.mp4 / .mov）。
                 // 查看器分享时包在前、视频在后，系统会逐个调 onOpenURL：
                 // 包到了先等 2.5 秒看视频来不来，来了就凑成一套去上传页（先按包去重），
@@ -42,7 +42,7 @@ struct Win97App: App {
                             state.receiveSharedVideo(data: data, name: name)
                             return
                         }
-                        guard ext == "tendies" || ext == "wallive" || ext == "tendiesx" || ext == "tendiex" else { return }
+                        guard ext == "tendies" || ext == "tendiesx" || ext == "tendiex" else { return }
                         state.receiveSharedPackage(data: data, displayName: name)
                     }
                 }

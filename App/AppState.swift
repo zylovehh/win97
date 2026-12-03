@@ -1,7 +1,7 @@
 // AppState.swift
 // 共享状态：当前包、配对记录状态、安装记录、提示信息。
 // 配对记录文件由用户在 App 内导入，存放在 App 沙盒 Documents 内
-// （wallive-pairing.plist），运行时加载；代码里不含任何密钥材料，
+// （zylove-pairing.plist），运行时加载；代码里不含任何密钥材料，
 // 状态显示只用 PairingRecord.redactedDescription（字段长度，不含值）。
 
 import Foundation
@@ -144,19 +144,24 @@ final class AppState: ObservableObject {
     private let zip = ZipFoundationAdapter()
 
     /// App 沙盒内的配对记录文件（用户导入后存放处）。
+    /// 新名 zylove-pairing.plist；已配对的手机上若只有老名文件，照样读，不用重配。
     var pairingFileURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("wallive-pairing.plist")
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let newURL = docs.appendingPathComponent("zylove-pairing.plist")
+        if FileManager.default.fileExists(atPath: newURL.path) { return newURL }
+        let legacyURL = docs.appendingPathComponent("wallive-pairing.plist")
+        if FileManager.default.fileExists(atPath: legacyURL.path) { return legacyURL }
+        return newURL
     }
 
     var hasPairingFile: Bool {
         FileManager.default.fileExists(atPath: pairingFileURL.path)
     }
 
-    /// 设为当前包并做检查（WALLIVE1 加密包先解密再校验结构）。
+    /// 设为当前包并做检查（ZYLOVEv1 加密包先解密再校验结构）。
     /// displayName：目录下载时传条目标题；直接导入文件时不传。
-    /// V8：不是 WALLIVE1 加密的包，先转成加密版再存——这样装出去的包
-    /// 只有咱们安装器能解开用，3105、CAPlayground、Wallive 打不开。
+    /// V8：不是 ZYLOVEv1 加密的包，先转成加密版再存——这样装出去的包
+    /// 只有咱们安装器能解开用，3105、CAPlayground 打不开。
     /// 加密失败（极少）不拦安装，原样用明文包继续。
     /// V1.46：换包时把旧备料清掉，新包后台备料（转换+解包+改号提前做），
     /// 点安装只剩写盘。
@@ -167,10 +172,10 @@ final class AppState: ObservableObject {
         preparedLock.unlock()
         if let stale { try? FileManager.default.removeItem(at: stale.stage.dir) }
         var stored = data
-        if !Wallive1Crypto.isWallive1(data) {
+        if !ZyLoveCrypto.isZyLove(data) {
             do {
-                stored = try Wallive1Crypto.encrypt(data)
-                InstallLog.shared.append("restore: 导入的包不是加密版，已转成 WALLIVE1 加密版（\(data.count) 字节 → \(stored.count) 字节）。")
+                stored = try ZyLoveCrypto.encrypt(data)
+                InstallLog.shared.append("restore: 导入的包不是加密版，已转成 ZYLOVEv1 加密版（\(data.count) 字节 → \(stored.count) 字节）。")
             } catch {
                 InstallLog.shared.append("restore: 导入的包转加密失败（\(error.localizedDescription)），原样用明文包继续。")
             }
@@ -200,7 +205,7 @@ final class AppState: ObservableObject {
     nonisolated private func prepareInBackground(stored: Data, autoConvert: Bool) {
         var working = stored
         do {
-            let plain: Data = Wallive1Crypto.isWallive1(stored) ? try Wallive1Crypto.decrypt(stored) : stored
+            let plain: Data = ZyLoveCrypto.isZyLove(stored) ? try ZyLoveCrypto.decrypt(stored) : stored
             if autoConvert,
                let info = try? TendiesPackage.inspect(stored, zip: ZipFoundationAdapter()),
                rememberedConvertChoice(descriptorUUID: info.descriptorUUID) == true,
@@ -209,7 +214,7 @@ final class AppState: ObservableObject {
                     let (converted, report) = try WallpaperScaler.convertingOldFormatForDeviceScreen(
                         plain, zip: ZipFoundationAdapter())
                     InstallLog.shared.append("备料：老格式包导入时就转好并按屏幕放大（按记住的选择），不等点安装。\(report.summary)")
-                    working = (try? Wallive1Crypto.encrypt(converted)) ?? converted
+                    working = (try? ZyLoveCrypto.encrypt(converted)) ?? converted
                 } catch {
                     InstallLog.shared.append("备料：老包转换没成（\(error.localizedDescription)），按原包备。")
                 }
@@ -282,7 +287,7 @@ final class AppState: ObservableObject {
         UserDefaults.standard.set(data, forKey: importedDefaultsKey)
     }
 
-    /// 往导入库里加一张：包文件（已转 WALLIVE1 加密版）+ 封面图存沙盒，记录记下来。
+    /// 往导入库里加一张：包文件（已转 ZYLOVEv1 加密版）+ 封面图存沙盒，记录记下来。
     /// thumbnail：从包里抠出来的封面图（JPEG），没有就传 nil，卡片显示占位图。
     func addImportedPackage(data: Data, displayName: String, thumbnail: Data?) {
         let id = UUID().uuidString
@@ -307,7 +312,7 @@ final class AppState: ObservableObject {
         saveImportedPackages()
     }
 
-    /// 分享进来的一个包（.tendies / .wallive / .tendiesx / .tendiex）：
+    /// 分享进来的一个包（.tendies / .tendiesx / .tendiex）：
     /// 先按老路设为当前包（加密、检查、后台备料），再等一等看有没有同批的视频。
     /// 查看器分享时包在前、视频在后，包到了等 2.5 秒：视频到了就凑成一套发上传请求，
     /// 没等到也发上传请求（没视频也能传，封面从包里自动抠）；包同时进导入库，想装也能装。
