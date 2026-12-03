@@ -313,7 +313,6 @@ struct CatalogView: View {
     @State private var query = ""
     @State private var selectedCategory = "全部"
     @State private var previewItem: CatalogItem?
-    @State private var showingAccount = false
     @State private var adminBusy = false
     @State private var adminMessage = ""
     @State private var adminMessageIsError = false
@@ -461,24 +460,10 @@ struct CatalogView: View {
                 }
             }
             .background(AppBackgroundView())
-            // 顶部不留大黑边：不用系统大标题，改用一行小标题，整个目录往上贴。
+            // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
+            // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // iPad 上不显示“目录”两个字，只留右上角人头按钮，顶部往上贴。
-                if UIDevice.current.userInterfaceIdiom != .pad {
-                    ToolbarItem(placement: .principal) {
-                        Text("目录").font(.headline)
-                    }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showingAccount = true } label: {
-                        Image(systemName: "person.circle")
-                    }
-                }
-            }
-            .sheet(isPresented: $showingAccount) {
-                AccountView(store: accountStore)
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingPlaylist) {
                 CatalogPlaylistView(player: musicPlayer)
             }
@@ -603,6 +588,7 @@ struct CatalogView: View {
                 Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 三列）。
+                // V2.9.7：堆叠通到底边——卡片一直延到屏幕底边，底栏上面不留黑空。
                 CatalogStackView(
                     items: filteredItems,
                     favorites: favorites,
@@ -613,6 +599,7 @@ struct CatalogView: View {
                     onDownload: { await downloadAndInstall($0) },
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
+                .ignoresSafeArea(edges: .bottom)
             } else {
                 catalogGrid(for: filteredItems)
             }
@@ -793,6 +780,7 @@ struct CatalogView: View {
                 Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 三列）。
+                // V2.9.7：堆叠通到底边——卡片一直延到屏幕底边，底栏上面不留黑空。
                 CatalogStackView(
                     items: ipadItems,
                     favorites: favorites,
@@ -803,6 +791,7 @@ struct CatalogView: View {
                     onDownload: { await downloadAndInstall($0) },
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
+                .ignoresSafeArea(edges: .bottom)
             } else {
                 catalogGrid(for: ipadItems)
             }

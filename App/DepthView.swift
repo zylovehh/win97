@@ -8,13 +8,40 @@ import UIKit
 
 struct DepthView: View {
     /// 管理员门控：导出已装壁纸和批量导入都要先登录，登录后才显示入口。
+    @EnvironmentObject private var accountStore: AccountStore
     @State private var adminUnlocked = false
     @State private var showAdminLogin = false
     @State private var showBatchImport = false
+    /// 账号入口（V2.9.7：原目录页右上角头像挪到这里）：管理员登录 + GitHub 钥匙。
+    @State private var showAccount = false
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
+                // 账号：点开登入 / 已登入后改 GitHub 钥匙（原目录页右上角头像挪到这里）。
+                Button {
+                    showAccount = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.circle")
+                            .font(.title3).foregroundStyle(.blue)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("账号").font(.headline)
+                            Text(accountStore.currentUser.map { "已登录：\($0)" } ?? "管理员登录")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $showAccount) {
+                    AccountView(store: accountStore)
+                }
                 // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
                 VStack(alignment: .leading, spacing: 8) {
                     Text("刷入记录").font(.headline)

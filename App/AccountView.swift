@@ -106,7 +106,7 @@ final class AccountStore: ObservableObject {
 }
 
 /// 管理员页：没登入 → 登入表单（没有注册入口）；已登入 → 管理员页（含 token）。
-/// store 不传就自己新建一个（目录页右上角人头按钮用共用的那一个）。
+/// store 不传就自己新建一个（管理页账号入口用共用的那一个）。
 struct AccountView: View {
     @StateObject private var store: AccountStore
 

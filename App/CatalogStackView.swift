@@ -6,6 +6,8 @@ import SwiftUI
 /// 最后收成只露首字的细条，不是都一样小。
 /// 拖一列：该列跟手，其余列反方向同幅滑；松手回弹吸附到整卡；
 /// 闲时各列按相反方向自动轮播；点小卡把它滑到中间。
+/// 拖动时手指滑过一张卡的边界就响一声咯哒声，跟手走，不只停稳了才响。
+/// 每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
 struct CatalogStackView: View {
     let items: [CatalogItem]
     @ObservedObject var favorites: FavoritesStore
@@ -26,6 +28,8 @@ struct CatalogStackView: View {
     @State private var dragDy: CGFloat = 0
     /// 上次用户动手的时间：4 秒内不自动轮播，别跟手打架。
     @State private var lastInteract = Date.distantPast
+    /// 拖动时上次响过咯哒声的卡位：手指滑过一张卡的边界就响一声，跟手走。
+    @State private var lastTickIndex: Int? = nil
     /// 自动轮播：每 2.8 秒推一格。
     @State private var autoTimer = Timer.publish(every: 2.8, on: .main, in: .common).autoconnect()
 
@@ -170,6 +174,12 @@ struct CatalogStackView: View {
                     guard dragColumn == column else { return }
                     dragDy = value.translation.height
                     lastInteract = Date()
+                    // 跟手响：手指滑过一张卡的边界就响一声，别只在停稳了才响。
+                    let idx = Int(round(offset(for: column, pitch: pitch)))
+                    if lastTickIndex != idx {
+                        lastTickIndex = idx
+                        ClickSound.shared.play()
+                    }
                 }
                 .onEnded { value in
                     guard dragColumn == column else { return }
@@ -179,10 +189,16 @@ struct CatalogStackView: View {
                     masterOffset = unsnapped
                     dragColumn = -1
                     dragDy = 0
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                    // 回弹放缓一点、少一点过冲，滑起来更丝滑。
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
                         masterOffset = round(unsnapped)
                     }
-                    ClickSound.shared.play()
+                    // 拖动里已经响过落点那一声就别再响，别一声变两声。
+                    let finalIdx = Int(round(offset(for: column, pitch: pitch)))
+                    if lastTickIndex != finalIdx {
+                        ClickSound.shared.play()
+                    }
+                    lastTickIndex = nil
                     lastInteract = Date()
                 }
         )
@@ -198,7 +214,7 @@ struct CatalogStackView: View {
         if delta > n / 2 { delta -= n }
         if delta < -n / 2 { delta += n }
         let targetMaster = dir(column) * ((cur + delta) - phase(column))
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
             masterOffset = targetMaster
         }
         ClickSound.shared.play()
@@ -216,8 +232,8 @@ private struct StackCardLayout: Identifiable {
     var id: String { item.id }
 }
 
-/// 堆叠里的一张卡：中间大卡显示封面+标题+副标题+下载按钮（+红心/图钉），
-/// 小卡只显示首字。内容随到中间的距离淡入淡出。
+/// 堆叠里的一张卡：每张卡都显示自己的封面图；中间大卡另外显示
+/// 标题、副标题、下载按钮（+红心/图钉），没封面图的小卡才显示首字。
 /// 中间卡点整张进详情页（和网格卡片一样，里面下载/红心/图钉是独立按钮）；
 /// 小卡点一下滑到中间。
 private struct StackCard: View {
@@ -236,6 +252,11 @@ private struct StackCard: View {
     let onTapToCenter: () -> Void
 
     @State private var playingVideo = false
+
+    /// 有图片封面：缩略图是图片（不是视频）时，每张卡都直接显示图。
+    private var hasImageCover: Bool {
+        !item.thumbnailURL.isEmpty && !Self.isVideoPath(item.thumbnailURL)
+    }
 
     private var coverVideoURL: URL? {
         if Self.isVideoPath(item.thumbnailURL), let url = URL(string: item.thumbnailURL) {
@@ -264,10 +285,9 @@ private struct StackCard: View {
             RoundedRectangle(cornerRadius: radius)
                 .fill(Self.color(for: item))
                 .frame(width: width, height: height)
-            // 封面：贴近中间时淡入，盖住底色。
+            // 封面：每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
             coverView
                 .frame(width: width, height: height)
-                .opacity(contentOpacity)
                 .clipShape(RoundedRectangle(cornerRadius: radius))
             // 底部渐变罩，让压在图上的白字在亮图上也看得清。
             if contentOpacity > 0.02 {
@@ -361,8 +381,8 @@ private struct StackCard: View {
                 .frame(width: width, height: height)
                 .opacity(contentOpacity)
             }
-            // 首字：离中间远时显。
-            if charOpacity > 0.02 {
+            // 首字：只有没封面图的卡才用首字顶着，有图的卡不显示字。
+            if !hasImageCover && charOpacity > 0.02 {
                 Text(String(item.title.prefix(1)))
                     .font(.title.bold())
                     .foregroundStyle(.white)
