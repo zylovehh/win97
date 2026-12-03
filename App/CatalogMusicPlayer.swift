@@ -83,7 +83,7 @@ private struct LocalTrackRecord: Codable {
 /// 目录页的音乐播放器：内置两首歌 + 本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
-final class CatalogMusicPlayer: ObservableObject, AVAudioPlayerDelegate {
+final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
@@ -131,6 +131,7 @@ final class CatalogMusicPlayer: ObservableObject, AVAudioPlayerDelegate {
     private var localIndexURL: URL { localMusicDir.appendingPathComponent("index.json") }
 
     init() {
+        super.init()
         // 播歌要走播放声道：静音键拨了也能播。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         loadLocalTracks()
