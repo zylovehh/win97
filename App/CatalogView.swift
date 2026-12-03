@@ -316,13 +316,6 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// 分类那排下边的高度（量分类 ScrollView 的底边在顶栏坐标里的位置）。
-/// 网格上滑的上限：卡片顶边最多到分类那排下边，再往上就不许走。
-private struct ChipsBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -330,8 +323,6 @@ struct CatalogView: View {
     /// 顶栏高度（药丸那排 + 搜索头）：网格、堆叠、iPad 三页顶上都要垫出这么多空，
     /// 卡片默认整张露在顶栏下边，不藏到顶栏后边去。
     @State private var topBarHeight: CGFloat = 0
-    /// 分类那排下边的位置（顶栏坐标里）：网格上滑的上限，卡片顶边最多到这里。
-    @State private var chipsBottom: CGFloat = 0
     /// 网格顶距：整条顶栏的高度。置顶两张默认贴在顶栏下边、整张露出来，
     /// 不再往上顶到搜索和分类后边（之前顶栏高度减去分类那截，卡片一半藏在顶栏后边）。
     /// 上滑有上限：卡片顶边最多到分类那排下边，往上就被裁掉，不盖分类、不碰搜索和药丸。
@@ -516,7 +507,6 @@ struct CatalogView: View {
             .background(AppBackgroundView())
             .coordinateSpace(name: "catalogTop")
             .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
-            .onPreferenceChange(ChipsBottomKey.self) { chipsBottom = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -696,15 +686,6 @@ struct CatalogView: View {
                 }
                 .padding(.horizontal)
             }
-            // 量分类那排的底边（顶栏坐标里）：网格上滑的上限，卡片顶边最多到这里。
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: ChipsBottomKey.self,
-                        value: geo.frame(in: .named("catalogTop")).maxY
-                    )
-                }
-            )
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
             if accountStore.currentUser != nil {
@@ -730,15 +711,20 @@ struct CatalogView: View {
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
     private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
-        // iPhone 网格才卡上下边：ScrollView 顶边卡在分类那排下边（chipsBottom），
-        // 卡片上滑到这里就停，不超过标题栏（之前 clipShape 那套裁不准，卡片照样
-        // 盖过标题栏，已删）；底边通到屏幕最底下，下边卡片从最底下出来。
+        // iPhone 网格才卡上下边：ScrollView 顶边卡在顶栏底边（topBarHeight），
+        // 卡片上滑到这里就停，不超过标题栏、不进药丸。
+        // 注意：之前用分类那排下边 chipsBottom 卡，量出来一直是 0（named 坐标
+        // 空间在横向 ScrollView 里量不准），ScrollView 顶边就顶到屏幕最上边，
+        // 卡片一路冲进药丸里——V2.9.12 的 clipShape 和 V2.9.13 的 padding
+        // 都是这么失效的。topBarHeight 是顶栏自己量的高，一直是对的（静止时
+        // 卡片贴在顶栏下边就靠它）；没管理员行时顶栏底边就是分类下边，跟哥哥
+        // 那张图的位置一样。底边通到屏幕最底下，下边卡片从最底下出来。
         // iPad / 列表不卡，照旧。
         let clampTop = (segment == 0 && !state.listMode)
-        let scrollTopPad: CGFloat = clampTop ? chipsBottom : 0
-        // 内容顶距：ScrollView 顶边已卡在分类下边，内容再垫（顶栏高 - 分类下边），
-        // 卡片就贴在顶栏下边、整张露出来。
-        let contentTopPad: CGFloat = clampTop ? max(0, topBarHeight - chipsBottom) : topInset
+        let scrollTopPad: CGFloat = clampTop ? topBarHeight : 0
+        // 内容顶距：ScrollView 顶边已卡在顶栏底边，内容不用再垫，卡片就贴在
+        // 顶栏下边、整张露出来。
+        let contentTopPad: CGFloat = clampTop ? 0 : topInset
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
