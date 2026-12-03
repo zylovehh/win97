@@ -316,6 +316,13 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// 分类那排下边的高度（量分类 ScrollView 的底边在顶栏坐标里的位置）。
+/// 网格上滑的上限：卡片顶边最多到分类那排下边，再往上就不许走。
+private struct ChipsBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -323,9 +330,11 @@ struct CatalogView: View {
     /// 顶栏高度（药丸那排 + 搜索头）：网格、堆叠、iPad 三页顶上都要垫出这么多空，
     /// 卡片默认整张露在顶栏下边，不藏到顶栏后边去。
     @State private var topBarHeight: CGFloat = 0
+    /// 分类那排下边的位置（顶栏坐标里）：网格上滑的上限，卡片顶边最多到这里。
+    @State private var chipsBottom: CGFloat = 0
     /// 网格顶距：整条顶栏的高度。置顶两张默认贴在顶栏下边、整张露出来，
     /// 不再往上顶到搜索和分类后边（之前顶栏高度减去分类那截，卡片一半藏在顶栏后边）。
-    /// 上滑穿透还在：往上滑卡片照样从顶栏后边穿过去，顶到药丸下边就停。
+    /// 上滑有上限：卡片顶边最多到分类那排下边，往上就被裁掉，不盖分类、不碰搜索和药丸。
     private var gridTopInset: CGFloat { topBarHeight }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
@@ -432,9 +441,9 @@ struct CatalogView: View {
     var body: some View {
         NavigationStack {
             // 顶栏（药丸那排在最上边、搜索头在它下边）钉死不动，内容垫在它下边：
-            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认就贴在搜索头后边、
-            // 从液态玻璃后边透出来，不用滑；往上滑卡片继续从顶栏后边穿过去，
-            // 但顶到药丸那排下边就停，不穿到药丸后边。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
+            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认贴在顶栏下边、
+            // 整张露出来，不用滑；往上滑卡片顶边最多到分类那排下边，再往上就被裁掉，
+            // 不盖分类、不碰搜索和药丸。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
             ZStack(alignment: .top) {
                 if segment == 0 {
                     discoverView
@@ -443,8 +452,8 @@ struct CatalogView: View {
                 }
 
                 // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
-                // 液态玻璃只做在搜索框和标题栏按钮上（药丸分段条、切换钮、音乐钮
-                // 本来就是液态玻璃），顶栏整条不做玻璃、也不做磨砂，底下卡片直接透出来。
+                // 所有按钮都跟底部 dock 栏一样做液态玻璃（药丸分段条、切换钮、音乐钮、
+                // 搜索框），不再是全黑实心；分类那排是系统 bordered 钮，iOS 26 上也是玻璃。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
                     HStack(spacing: 12) {
@@ -505,7 +514,9 @@ struct CatalogView: View {
                 )
             }
             .background(AppBackgroundView())
+            .coordinateSpace(name: "catalogTop")
             .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
+            .onPreferenceChange(ChipsBottomKey.self) { chipsBottom = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -685,6 +696,15 @@ struct CatalogView: View {
                 }
                 .padding(.horizontal)
             }
+            // 量分类那排的底边（顶栏坐标里）：网格上滑的上限，卡片顶边最多到这里。
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: ChipsBottomKey.self,
+                        value: geo.frame(in: .named("catalogTop")).maxY
+                    )
+                }
+            )
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
             if accountStore.currentUser != nil {
@@ -731,6 +751,9 @@ struct CatalogView: View {
             .padding(.horizontal)
             .padding(.top, topInset)
         }
+        // 上滑上限：卡片顶边最多到分类那排下边（chipsBottom），再往上就被裁掉，
+        // 不盖分类、不碰搜索和药丸；分类没露出来时（列表/iPad 页）不裁。
+        .clipShape(Rectangle().offset(y: (segment == 0 && !state.listMode) ? chipsBottom : 0))
     }
 
     /// 下载完直接交安装页：设当前包 + 切到“安装”页，用户在那点安装。
@@ -1119,21 +1142,22 @@ struct InlineVideoCover: UIViewRepresentable {
     }
 }
 
-/// 圆钮底：跟底部药丸一个做法，实心深色、不高透（不要液态玻璃的透明）。
-/// 标题栏圆钮和卡片圆钮共用：深色底 + 细白边，任何背景上都看得清。
+/// 圆钮底：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
+/// 标题栏圆钮和卡片圆钮共用：玻璃底透出壁纸，不再是全黑实心。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        content.background(
-            Circle()
-                .fill(Color(white: 0.12).opacity(0.9))
-                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
-        )
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: Circle())
+        } else {
+            content
+                .background(Circle().fill(Color.white.opacity(0.15)))
+                .clipShape(Circle())
+        }
     }
 }
 
-/// 分段条外框：跟底部药丸一个做法，实心深色、不高透。
-/// 选中那段的小药丸底：跟底部药丸选中项一样，白 0.25，比外框亮一档。
-/// 药丸本身也要实心，不能只是一块透底。
+/// 分段条外框：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
+/// 选中那段的小药丸底：白 0.25，比玻璃外框亮一档。
 private struct SegmentSelectedBackground: View {
     var body: some View {
         Capsule().fill(Color.white.opacity(0.25))
@@ -1142,11 +1166,13 @@ private struct SegmentSelectedBackground: View {
 
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
-        content.background(
-            Capsule()
-                .fill(Color(white: 0.12).opacity(0.9))
-                .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
-        )
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: Capsule())
+        } else {
+            content
+                .background(Capsule().fill(Color.white.opacity(0.15)))
+                .clipShape(Capsule())
+        }
     }
 }
 
@@ -1165,15 +1191,16 @@ struct LiquidGlassBar: ViewModifier {
     }
 }
 
-/// 搜索框底色：跟底部药丸一个做法，实心深色、不高透。
-/// 低版本也一样，不再分 iOS 26 和低版本。
+/// 搜索框底色：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
 private struct LiquidGlassSearch: ViewModifier {
     func body(content: Content) -> some View {
-        content.background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color(white: 0.12).opacity(0.9))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.35), lineWidth: 1))
-        )
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
+        } else {
+            content
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
     }
 }
 
