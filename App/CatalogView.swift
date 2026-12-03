@@ -348,11 +348,6 @@ struct CatalogView: View {
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
 
-    /// 顶栏底色：当前主题的背景顶色（不透），卡片从后边穿过去时藏在它后边看不见。
-    private var topBarBackgroundColor: Color {
-        ThemeManager.shared.colors(for: scheme).backgroundTop
-    }
-
     /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
     /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
     /// 不用 adaptive（实测 adaptive 在 iPad 上会算出宽窄不一的列，卡片一大一小对不齐），
@@ -443,7 +438,8 @@ struct CatalogView: View {
                 }
 
                 // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
-                // 底色用主题背景顶色（不透），从后边穿过去的卡片藏在它后边看不见。
+                // 底色用毛玻璃（不盖死）：卡片从后边穿过去时透出来、看得见，
+                // 一直顶到药丸那排；不透的纯色会把卡片盖住，看着像只到标签那儿就停了。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
                     HStack(spacing: 12) {
@@ -498,7 +494,7 @@ struct CatalogView: View {
                     }
 
                 }
-                .background(topBarBackgroundColor)
+                .background(.ultraThinMaterial)
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)

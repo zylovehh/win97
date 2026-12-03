@@ -83,7 +83,7 @@ private struct LocalTrackRecord: Codable {
 /// 目录页的音乐播放器：内置两首歌 + 本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
-final class CatalogMusicPlayer: ObservableObject {
+final class CatalogMusicPlayer: ObservableObject, AVAudioPlayerDelegate {
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
@@ -317,6 +317,7 @@ final class CatalogMusicPlayer: ObservableObject {
         }
         newPlayer.isMeteringEnabled = true
         newPlayer.volume = Float(volume)
+        newPlayer.delegate = self
         newPlayer.prepareToPlay()
         if startPosition > 0 {
             newPlayer.currentTime = startPosition
@@ -326,6 +327,13 @@ final class CatalogMusicPlayer: ObservableObject {
         currentTrack = track
         isPlaying = true
         startMetering()
+    }
+
+    /// 一首歌播完了（系统回调，比轮询 currentTime 靠谱）：播完就按当前模式走下一首，
+    /// 单曲循环就再播同一首；没播完就断了（电话打断）的不跳，停住。
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        guard flag else { return }
+        Task { @MainActor in self.playNext() }
     }
 
     /// 一首歌的音频文件地址：内置歌走包里，本地歌走 Documents/LocalMusic/。
@@ -353,8 +361,9 @@ final class CatalogMusicPlayer: ObservableObject {
         meterTimer = nil
     }
 
-    /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就看是不是播到结尾了——
-    /// 播到结尾（播完）就自动下一首，中途断了（电话打断、切后台被停）就停住，不自动跳。
+    /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就停住（中途断了：电话打断、
+    /// 切后台被停）。播完自动下一首走系统回调 audioPlayerDidFinishPlaying，
+    /// 这里不再轮询 currentTime 去猜播没播完——轮询不准，播完会漏跳、播一首就停。
     /// 播着的时候每 5 秒存一次断点。
     private func updateMeter() {
         guard let player else {
@@ -363,14 +372,8 @@ final class CatalogMusicPlayer: ObservableObject {
         }
         if !player.isPlaying {
             level = 0
-            // 时长大于 1 秒才认“播完”：时长为 0 的异常文件 currentTime 也是 0，
-            // 不加这个守卫会被误判成播完、一直跳下一首。
-            if player.duration > 1, player.currentTime >= player.duration - 0.5 {
-                playNext()
-            } else {
-                isPlaying = false
-                stopMetering()
-            }
+            isPlaying = false
+            stopMetering()
             return
         }
         player.updateMeters()
@@ -517,7 +520,7 @@ final class CatalogMusicPlayer: ObservableObject {
 
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
-/// 歌单：顶上三个按钮（循环播放 / 上一曲 / 下一曲），下面是内置歌单
+/// 歌单：顶上四个按钮（循环播放 / 上一曲 / 暂停 / 下一曲），下面是内置歌单
 /// （内置两首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
 /// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
@@ -529,9 +532,10 @@ struct CatalogPlaylistView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 播放控制：三个按钮并排——循环播放（点一下换一种：循环播放 → 单曲循环 → 随机播放）、
-                // 上一曲、下一曲；对整个歌单都起作用（内置歌 + 本地歌）。
+                // 播放控制：四个按钮并排——循环播放（点一下换一种：循环播放 → 单曲循环 → 随机播放）、
+                // 上一曲、暂停/续播、下一曲；对整个歌单都起作用（内置歌 + 本地歌）。
                 // 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
+                // 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
                 Section {
                     HStack(spacing: 10) {
                         Button {
@@ -550,6 +554,16 @@ struct CatalogPlaylistView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "backward.end.fill")
                                 Text("上一曲")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            player.togglePlayPause()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                Text(player.isPlaying ? "暂停" : "播放")
                             }
                             .frame(maxWidth: .infinity)
                         }

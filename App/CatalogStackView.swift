@@ -11,6 +11,13 @@ import SwiftUI
 /// 不滑动的时候卡片自己不动，不自动轮播。滚动中每过一张卡的边界响一声
 /// 咯哒声，跟手走，不只停稳了才响。每张卡都显示自己的壁纸缩略图。
 
+/// 滚动偏移的传递键（内容顶部在 ScrollView 坐标系里的 minY，取负就是 contentOffset.y）。
+/// iOS 17 就能用；onScrollGeometryChange 要 iOS 18，App 最低 iOS 17，用不了。
+private struct StackScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct CatalogStackView: View {
     let items: [CatalogItem]
     @ObservedObject var favorites: FavoritesStore
@@ -76,15 +83,24 @@ struct CatalogStackView: View {
                                     .position(x: 1, y: CGFloat(i) * pitch)
                             }
                         }
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: StackScrollOffsetKey.self,
+                                    value: proxy.frame(in: .named("stackScroll")).minY
+                                )
+                            }
+                        )
                     }
                     .coordinateSpace(name: "stackScroll")
                     .scrollPosition(id: $scrollID, anchor: .top)
-                    // 滚动偏移直接从 ScrollView 几何里取（iOS 17 原生接口，滚动中同步回调，
-                    // 不走 PreferenceKey 那条慢半拍的路，猛甩也不会跟不上）。
-                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newOffset in
-                        scrollOffset = newOffset
+                    // 滚动偏移从内容顶部的 minY 取负（卡片在固定层里，不会被滚动带走，
+                    // 信号慢半拍也只是位置晚一点跟上，不会空屏）。
+                    .onPreferenceChange(StackScrollOffsetKey.self) { minY in
+                        let offset = -minY
+                        scrollOffset = offset
                         // 每过一张卡的边界响一声。
-                        let idx = Int(round(Double(newOffset / pitch)))
+                        let idx = Int(round(Double(offset / pitch)))
                         if lastTickIndex != idx {
                             lastTickIndex = idx
                             ClickSound.shared.play()
