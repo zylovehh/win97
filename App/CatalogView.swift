@@ -316,6 +316,13 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// 搜索头（搜索框 + 分类标签）高度的传递键：网格默认就要让卡片顶上去，
+/// 顶上只留药丸那排的空，搜索头那块的高度要从顶栏高度里扣掉。
+private struct FilterHeaderHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -323,6 +330,12 @@ struct CatalogView: View {
     /// 顶栏高度（药丸那排 + 搜索头）：网格的 ScrollView 顶上要留出这么多空，
     /// 静止时第一排卡片正好在顶栏下边；往上滑卡片就从顶栏后边穿过去、藏在后边。
     @State private var topBarHeight: CGFloat = 0
+    /// 搜索头（搜索框 + 分类标签）的高度：网格默认就让卡片顶上去，
+    /// 顶上只留药丸那排的空，搜索头这块不留——第一排置顶卡片默认就贴在
+    /// 标签后边、从毛玻璃顶栏后边透出来，不用等上滑才上去。
+    @State private var filterHeaderHeight: CGFloat = 0
+    /// 网格顶上留的空：顶栏高度扣掉搜索头，只留药丸那排。
+    private var gridTopInset: CGFloat { max(0, topBarHeight - filterHeaderHeight) }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -503,6 +516,7 @@ struct CatalogView: View {
             }
             .background(AppBackgroundView())
             .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
+            .onPreferenceChange(FilterHeaderHeightKey.self) { filterHeaderHeight = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -643,7 +657,7 @@ struct CatalogView: View {
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems, topInset: topBarHeight)
+                catalogGrid(for: filteredItems, topInset: gridTopInset)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -703,6 +717,11 @@ struct CatalogView: View {
                 }
             }
         }
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: FilterHeaderHeightKey.self, value: geo.size.height)
+            }
+        )
     }
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
@@ -841,7 +860,7 @@ struct CatalogView: View {
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: ipadItems, topInset: topBarHeight)
+                catalogGrid(for: ipadItems, topInset: gridTopInset)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
