@@ -451,8 +451,8 @@ struct CatalogView: View {
                 }
 
                 // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
-                // 底色用液态玻璃（不要磨砂）：卡片从后边穿过去时透出来、看得见，
-                // 一直顶到药丸那排；磨砂会把卡片糊住、看不清。
+                // 液态玻璃只做在搜索框和标题栏按钮上（药丸分段条、切换钮、音乐钮
+                // 本来就是液态玻璃），顶栏整条不做玻璃、也不做磨砂，底下卡片直接透出来。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
                     HStack(spacing: 12) {
@@ -507,7 +507,6 @@ struct CatalogView: View {
                     }
 
                 }
-                .modifier(LiquidGlassTopBar())
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
@@ -681,8 +680,7 @@ struct CatalogView: View {
                     .textInputAutocapitalization(.never)
             }
             .padding(8)
-            .background(.quaternary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .modifier(LiquidGlassSearch())
             .padding(.horizontal)
             // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
             .frame(maxWidth: 560)
@@ -1173,15 +1171,16 @@ struct LiquidGlassBar: ViewModifier {
     }
 }
 
-/// 顶栏底色：液态玻璃（不要磨砂）。iOS 26+ 用透明系统液态玻璃，
-/// 低版本回退半透明，让卡片从后边穿过去时透出来、看得见。
-/// 顶栏是整条的矩形，不用胶囊形状。
-private struct LiquidGlassTopBar: ViewModifier {
+/// 搜索框底色：液态玻璃。iOS 26+ 用透明系统液态玻璃，
+/// 低版本回退原来的四级填充，样子不变。
+private struct LiquidGlassSearch: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Rectangle())
+            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
         } else {
-            content.background(.white.opacity(0.06))
+            content
+                .background(.quaternary)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
         }
     }
 }
