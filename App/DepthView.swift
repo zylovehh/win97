@@ -228,57 +228,13 @@ private struct LiveDescriptor: Identifiable {
     }
 }
 
-/// 实时扫商店 + 按实时路径删（参照做法，V1.44 抄）。
+/// 按实时路径删（参照做法，V1.44 抄）。
 /// 老办法按回执里记的路径删：商店换代、描述符一搬家，老路径就作废了，
 /// 结果是「说删了其实还在」。参照的做法是每次管理页都现场扫商店，
 /// 删除也按扫到的当前路径来——路径永远是最新的，不存在删空。
+/// 扫描已搬到导出页那套 DirectStoreExporter.scanStore（两边同一份名单），
+/// 这里只剩按实时路径删。
 private enum ManagedWallpaperStore {
-    /// 扫商店全部版本/扩展下的 descriptors 目录。只读逃逸。
-    /// 成功返回 (名单, nil)；定位不到容器或拿不到通行证返回 (nil, 给用户看的一句原因)。
-    static func scan(log: @escaping (String) -> Void)
-        -> (entries: [LiveDescriptor]?, failNote: String?) {
-        let fm = FileManager.default
-        guard let container = RestoreTest.containerForLiveScan() else {
-            return (nil, "定位不到壁纸库容器，没法实时扫商店，先按账本显示。")
-        }
-        // 对容器整体吃只读扩展：进得去商店目录，才能翻 descriptors。
-        let escape = WorseQueryEscape.consume(target: container, requireWrite: false, log: log)
-        guard let handle = escape.handle else {
-            return (nil, "翻商店没拿到通行证（\(escape.failReason ?? "原因见日志")），先按账本显示。")
-        }
-        defer { WorseQueryEscape.release(handle) }
-        let storeRoot = container + PosterBoard.storeRoot
-        let receipts = InstallReceiptStore.receipts()
-        var entries: [LiveDescriptor] = []
-        // 版本目录（61、62……）挨个翻；每个版本下再翻 Extensions。
-        let versionDirs = ((try? fm.contentsOfDirectory(atPath: storeRoot)) ?? []).sorted()
-        for v in versionDirs {
-            let extRoot = storeRoot + "/" + v + "/Extensions"
-            let exts = ((try? fm.contentsOfDirectory(atPath: extRoot)) ?? []).sorted()
-            for ext in exts {
-                let descRoot = extRoot + "/" + ext + "/descriptors"
-                let descs = ((try? fm.contentsOfDirectory(atPath: descRoot)) ?? []).sorted()
-                for d in descs {
-                    let full = descRoot + "/" + d
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue else { continue }
-                    // 回执优先按「UUID + 路径都对上」记；路径对不上（描述符搬过家）
-                    // 也算同一条账，包名照样带上——删除按实时路径来，不受影响。
-                    let receipt = receipts.first { $0.descriptorUUID == d && $0.targetPath == full }
-                        ?? receipts.first { $0.descriptorUUID == d }
-                    // 文件创建时间：分档用；拿不到就空着，条目进「没对上账」档。
-                    let created = try? fm.attributesOfItem(atPath: full)[.creationDate] as? Date
-                    entries.append(LiveDescriptor(uuid: d, extensionID: ext,
-                                                  structureVersion: v, fullPath: full,
-                                                  creationDate: created,
-                                                  receipt: receipt))
-                }
-            }
-        }
-        log("实时扫商店：\(versionDirs.count) 个版本目录，扫到 \(entries.count) 个在册描述符。")
-        return (entries, nil)
-    }
-
     /// 按实时路径删一个在册描述符。三道保险照 deleteByReceipt 的规矩：
     /// 路径必须在商店目录里且以 descriptors/<UUID> 收尾；逃逸拿到写通行证
     /// 才动手；删完重新枚举，真不在了才算数。回执对上的顺手清账。
@@ -328,14 +284,19 @@ private enum ManagedWallpaperStore {
 /// 删除也按扫到的当前路径来，回执对上的删完顺手清账。实时扫没成
 ///（定位不到容器/拿不到通行证）时降级按账本显示，跟老版一样。
 /// 管理页刷入列表里一张的封面小图（跟导入页卡片一样的图，导入库里抠的）。
-/// 有图显示图，没图显示占位，不挡行里的字。
+/// 封面优先用容器里扫出来的真图（cover：导出页同一套 coverData，从描述符目录/
+/// 同名 .wallpaper 文件夹里挑的图，别的工具装的也有）；没有再用导入库的图（url）；
+/// 两样都没有才显示占位，不挡行里的字。
 private struct ManageThumb: View {
+    let cover: Data?
     let url: URL?
     @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let image {
+            if let cover, let coverImage = UIImage(data: cover) {
+                Image(uiImage: coverImage).resizable().scaledToFill()
+            } else if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: 8)
@@ -347,7 +308,8 @@ private struct ManageThumb: View {
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .task(id: url) {
-            guard let url, let data = try? Data(contentsOf: url),
+            // 容器真图已经有了就不必再去库里抠。
+            guard cover == nil, let url, let data = try? Data(contentsOf: url),
                   let loaded = UIImage(data: data) else { return }
             image = loaded
         }
@@ -358,6 +320,9 @@ private struct ReceiptManageView: View {
     /// 导入库（找已装壁纸的封面图用：回执有包名就去库里找同名那张的封面）。
     @EnvironmentObject private var state: AppState
     @State private var liveEntries: [LiveDescriptor]?
+    /// 容器里扫出来的真封面（按 UUID 记，JPEG 小图）：导出页同一套 coverData，
+    /// 别的工具装的也有图，不再只靠导入库。系统组不取（没有独立媒体）。
+    @State private var liveCovers: [String: Data] = [:]
     @State private var receipts: [InstallReceipt] = []
     @State private var scanNote = ""
     @State private var deleteBusy = false
@@ -563,22 +528,54 @@ private struct ReceiptManageView: View {
 
     /// 实时扫商店。首次进来直接扫；forceReload 时先清空旧列表再扫。
     /// 扫不成降级：显示账本记录，跟老版一样能按回执删（走 RestoreTest.deleteByReceipt）。
+    /// 扫描用导出页那套 DirectStoreExporter.scanStore（跟导出已装壁纸同一份名单，
+    /// 两边显示的壁纸和封面一致）；回执按老规矩对上（UUID+路径优先，UUID 兜底）。
     private func scan(forceReload: Bool) {
         scanNote = ""
-        if forceReload { liveEntries = nil }
+        if forceReload { liveEntries = nil; liveCovers = [:] }
         guard liveEntries == nil else { return }
         receipts = Array(InstallReceiptStore.receipts().reversed())
         deleteBusy = true
         Task {
-            let (entries, failNote) = await Task.detached(priority: .userInitiated) {
-                ManagedWallpaperStore.scan(log: { InstallLog.shared.append($0) })
+            let (direct, failNote) = await Task.detached(priority: .userInitiated) {
+                DirectStoreExporter.scanStore(log: { InstallLog.shared.append($0) })
             }.value
-            if let entries {
+            if let direct {
+                let allReceipts = InstallReceiptStore.receipts()
+                let entries = direct.map { d in
+                    let receipt = allReceipts.first { $0.descriptorUUID == d.uuid && $0.targetPath == d.fullPath }
+                        ?? allReceipts.first { $0.descriptorUUID == d.uuid }
+                    return LiveDescriptor(uuid: d.uuid, extensionID: d.extensionID,
+                                          structureVersion: d.structureVersion, fullPath: d.fullPath,
+                                          creationDate: d.creationDate, receipt: receipt)
+                }
                 liveEntries = entries
+                // 封面：导出页同一套 coverData，后台逐张取；自己装的和别的工具装的都取，
+                // 大概率是系统的跳过（没有独立媒体，取了也是空）。
+                let groups = Self.grouped(entries)
+                await fetchCovers(for: groups.own + groups.thirdParty)
             } else {
                 scanNote = failNote ?? "实时扫商店没成，先按账本显示。"
             }
             deleteBusy = false
+        }
+    }
+
+    /// 后台逐张取容器真封面（coverData 只读描述符目录 + 同名 .wallpaper 文件夹，
+    /// 只用 fullPath 和 uuid，name/isAmbient 填空就行）。
+    private func fetchCovers(for entries: [LiveDescriptor]) async {
+        for entry in entries {
+            if liveCovers[entry.uuid] != nil { continue }
+            let data = await Task.detached(priority: .utility) {
+                let direct = DirectStoreExporter.DirectDescriptor(
+                    uuid: entry.uuid, extensionID: entry.extensionID,
+                    structureVersion: entry.structureVersion, fullPath: entry.fullPath,
+                    name: nil, isAmbient: false, creationDate: entry.creationDate)
+                return DirectStoreExporter.coverData(for: direct, log: { _ in })
+            }.value
+            if let data {
+                liveCovers[entry.uuid] = data
+            }
         }
     }
 
@@ -648,8 +645,9 @@ private struct ReceiptManageView: View {
     private func liveRow(_ entry: LiveDescriptor) -> some View {
         SwipeToDelete(onDelete: { deleteTarget = entry }) {
             HStack(alignment: .center, spacing: 8) {
-                // 封面小图：跟导入页卡片一样的图（导入库里抠的），没有就显示占位。
-                ManageThumb(url: thumbURL(for: entry))
+                // 封面小图：容器里扫出来的真图优先（别的工具装的也有），
+                // 没有再用导入库的图，两样都没有显示占位。
+                ManageThumb(cover: liveCovers[entry.uuid], url: thumbURL(for: entry))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(entry.displayName)

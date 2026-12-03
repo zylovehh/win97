@@ -32,6 +32,11 @@ struct CatalogStackView: View {
     /// 卡片位置由它算（除以 pitch 得卡片单位）。手指拖、猛甩、回弹全是
     /// 原生 UIScrollView 的手感，跟网格页一模一样。
     @State private var scrollOffset: CGFloat = 0
+    /// 手指正在拖动时的拖动量（点）：拖动中卡片跟着它走，松手后并进 scrollOffset。
+    /// 叠加层盖在 ScrollView 上面、ScrollView 收不到手势，滚动全靠这个手势驱动；
+    /// 卡片按钮是 Button，点按照常走（不再用 allowsHitTesting(false) 拦掉整层）。
+    @State private var dragOffset: CGFloat = 0
+    @State private var isDragging: Bool = false
     /// 咯哒声上次响过的卡位：滚动中每过一张卡的边界响一声。
     @State private var lastTickIndex: Int? = nil
     /// 滚动位置 id（起步定到中间、点小卡滑到中间用；平时不碰它）。
@@ -96,7 +101,10 @@ struct CatalogStackView: View {
                     .scrollPosition(id: $scrollID, anchor: .top)
                     // 滚动偏移从内容顶部的 minY 取负（卡片在固定层里，不会被滚动带走，
                     // 信号慢半拍也只是位置晚一点跟上，不会空屏）。
+                    // 手指拖动时不理这个信号：滚动全靠拖动手势驱动，ScrollView 的
+                    // 旧偏移会把 dragOffset 顶回去、卡片抖。
                     .onPreferenceChange(StackScrollOffsetKey.self) { minY in
+                        guard !isDragging else { return }
                         let offset = -minY
                         scrollOffset = offset
                         // 每过一张卡的边界响一声。
@@ -126,8 +134,9 @@ struct CatalogStackView: View {
                     }
                     // 卡片层：固定盖在滚动层上面，位置只由 scrollOffset 算，
                     // 不跟 ScrollView 的内容一起动，猛甩也不会被带出屏幕。
-                    // 这层本身不吃手势（手指拖动要透过去、落到下面的 ScrollView 上，
-                    // 不然堆叠页滑不动）；每张卡自己重新打开点按（见 stackColumn 里）。
+                    // 这层自己接拖动手势：手指拖动直接改卡片位置（displayOffset），
+                    // 松手并进 scrollOffset、ScrollView 再跟过去对齐；
+                    // 卡片按钮是 Button，点按照常走（不再整层关点按）。
                     HStack(alignment: .top, spacing: gap) {
                         ForEach(0..<cols, id: \.self) { column in
                             stackColumn(column, width: colW, height: geo.size.height)
@@ -135,18 +144,46 @@ struct CatalogStackView: View {
                     }
                     .padding(.horizontal, pad)
                     .frame(maxWidth: .infinity, alignment: .top)
-                    .allowsHitTesting(false)
+                    .gesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { value in
+                                isDragging = true
+                                dragOffset = value.translation.height
+                                // 拖动中每过一张卡的边界响一声。
+                                let idx = Int(round(Double(displayOffset / pitch)))
+                                if lastTickIndex != idx {
+                                    lastTickIndex = idx
+                                    ClickSound.shared.play()
+                                }
+                            }
+                            .onEnded { value in
+                                // 并进 scrollOffset，再让 ScrollView 跟过去对齐
+                                // （最近的锚点，带弹簧，卡片落稳）。
+                                let target = displayOffset
+                                dragOffset = 0
+                                isDragging = false
+                                scrollOffset = target
+                                let anchor = max(0, min(n * 4 - 1, Int(round(Double(target / pitch)))))
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) {
+                                    scrollID = anchor
+                                }
+                            }
+                    )
                 }
             }
         }
         .clipped()
     }
 
+    /// 显示用的滚动偏移：平时就是 scrollOffset，手指拖动时再减去拖动量
+    /// （往上拖 translation 是负，减负等于往上加，卡片跟着手指往上走）。
+    private var displayOffset: CGFloat { scrollOffset - dragOffset }
+
     /// 列 c 的当前偏移（卡片单位）：滚动偏移除以 pitch，偶数列 +、奇数列 -，
     /// 两列永远反方向走；phase 是整数（c*2），偏移到整数时每列都正好有卡居中。
     private func offset(for column: Int, pitch: CGFloat) -> Double {
         guard pitch > 0 else { return phase(column) }
-        return dir(column) * Double(scrollOffset / pitch) + phase(column)
+        return dir(column) * Double(displayOffset / pitch) + phase(column)
     }
 
     /// 滚动换算用的名义 pitch（点/卡）：中间卡与邻卡中心距，滚动时 1:1。
@@ -236,9 +273,6 @@ struct CatalogStackView: View {
                     onTapToCenter: { centerCard(card.item, in: column, pitch: pitch) }
                 )
                 .position(x: colW / 2, y: card.centerY)
-                // 卡片层整层关了点按（让拖动透到 ScrollView），卡片自己重新打开，
-                // 不然点中间卡进详情、点小卡滑到中间、下载/红心都按不动。
-                .allowsHitTesting(true)
             }
         }
         .frame(width: colW, height: H)

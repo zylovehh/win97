@@ -533,8 +533,9 @@ struct CatalogPlaylistView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 播放控制：四个按钮并排——循环播放（点一下换一种：循环播放 → 单曲循环 → 随机播放）、
-                // 上一曲、暂停/续播、下一曲；对整个歌单都起作用（内置歌 + 本地歌）。
+                // 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
+                // 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
+                // 对整个歌单都起作用（内置歌 + 本地歌）。
                 // 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
                 // 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
                 Section {
@@ -542,11 +543,8 @@ struct CatalogPlaylistView: View {
                         Button {
                             player.cyclePlayMode()
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: player.playMode.icon)
-                                Text(player.playMode.label)
-                            }
-                            .frame(maxWidth: .infinity)
+                            Image(systemName: player.playMode.icon)
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -656,7 +654,8 @@ struct CatalogPlaylistView: View {
         .modifier(SheetGlassBackground())
     }
 
-    /// 歌单里的一行：歌名+歌手+时长；正在播的标一个声波图标，
+    /// 歌单里的一行：歌名+歌手+时长；正在播的那首右边有个蓝色声波，
+    /// 播着的时候三根竖条上下跳动，停了就定住不动（不消失）。
     /// 点正在播的那首就暂停/续播，点别的就切过去播。
     private func trackRow(_ track: PlaylistTrack) -> some View {
         Button {
@@ -671,9 +670,8 @@ struct CatalogPlaylistView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if player.currentTrack?.id == track.id, player.isPlaying {
-                    Image(systemName: "waveform")
-                        .foregroundStyle(Color.accentColor)
+                if player.currentTrack?.id == track.id {
+                    PlayingEqualizer(isPlaying: player.isPlaying)
                 }
                 Text(track.durationText)
                     .font(.caption)
@@ -682,6 +680,54 @@ struct CatalogPlaylistView: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(Color.white.opacity(0.10))
+    }
+}
+
+/// 正在播的声波：三根蓝色小竖条。播着的时候每根轮流上下跳动（错开一点，
+/// 像波浪）；不播了就停在中等高度、不动。只在当前那首歌右边出现。
+private struct PlayingEqualizer: View {
+    let isPlaying: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            EqualizerBar(isPlaying: isPlaying, delay: 0)
+            EqualizerBar(isPlaying: isPlaying, delay: 0.18)
+            EqualizerBar(isPlaying: isPlaying, delay: 0.36)
+        }
+        .frame(height: 14)
+    }
+}
+
+/// 声波里的一根竖条：播着时在 0.35 到 1 之间来回缩放（repeatForever），
+/// 停了就回到 0.5 定住。delay 让三根错开，看起来像波浪在走。
+private struct EqualizerBar: View {
+    let isPlaying: Bool
+    let delay: Double
+    @State private var scale: CGFloat = 0.5
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 1)
+            .fill(Color.accentColor)
+            .frame(width: 3, height: 14)
+            .scaleEffect(y: scale, anchor: .center)
+            .onAppear {
+                if isPlaying { start() }
+            }
+            .onChange(of: isPlaying) { _, playing in
+                if playing { start() } else { stop() }
+            }
+    }
+
+    private func start() {
+        withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true).delay(delay)) {
+            scale = 1.0
+        }
+    }
+
+    private func stop() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            scale = 0.5
+        }
     }
 }
 

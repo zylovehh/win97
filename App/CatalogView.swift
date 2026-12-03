@@ -316,25 +316,17 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// 搜索头（搜索框 + 分类标签）高度的传递键：网格顶上要扣掉这块，只留药丸那排的空。
-private struct FilterHeaderHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
     @Environment(\.colorScheme) private var scheme
-    /// 顶栏高度（药丸那排 + 搜索头）：堆叠页和 iPad 页顶上要垫出这么多空；
-    /// 网格顶上留药丸那排的空——卡片顶到药丸那排下边就停，不穿到药丸后边去。
+    /// 顶栏高度（药丸那排 + 搜索头）：网格、堆叠、iPad 三页顶上都要垫出这么多空，
+    /// 卡片默认整张露在顶栏下边，不藏到顶栏后边去。
     @State private var topBarHeight: CGFloat = 0
-    /// 搜索头（搜索框 + 分类标签）的高度：网格顶上要扣掉这块，只留药丸那排。
-    @State private var filterHeaderHeight: CGFloat = 0
-    /// 网格顶上留的空：顶栏高度扣掉搜索头，只留药丸那排。
-    /// 置顶卡片默认就贴在搜索头后边、从液态玻璃后边透出来，不用等上滑才上去；
-    /// 但顶到药丸那排下边就停，不穿到药丸后边（穿透到 iPhone/iPad 下边就停）。
-    private var gridTopInset: CGFloat { max(0, topBarHeight - filterHeaderHeight) }
+    /// 网格顶距：整条顶栏的高度。置顶两张默认贴在顶栏下边、整张露出来，
+    /// 不再往上顶到搜索和分类后边（之前顶栏高度减去分类那截，卡片一半藏在顶栏后边）。
+    /// 上滑穿透还在：往上滑卡片照样从顶栏后边穿过去，顶到药丸下边就停。
+    private var gridTopInset: CGFloat { topBarHeight }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -514,7 +506,6 @@ struct CatalogView: View {
             }
             .background(AppBackgroundView())
             .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
-            .onPreferenceChange(FilterHeaderHeightKey.self) { filterHeaderHeight = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -714,11 +705,6 @@ struct CatalogView: View {
                 }
             }
         }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: FilterHeaderHeightKey.self, value: geo.size.height)
-            }
-        )
     }
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
@@ -1133,37 +1119,34 @@ struct InlineVideoCover: UIViewRepresentable {
     }
 }
 
-/// 液态透明圆钮：播放、收藏、图钉共用。
+/// 圆钮底：跟底部药丸一个做法，实心深色、不高透（不要液态玻璃的透明）。
+/// 标题栏圆钮和卡片圆钮共用：深色底 + 细白边，任何背景上都看得清。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Circle())
-        } else {
-            content.background(.white.opacity(0.06)).clipShape(Circle())
-        }
+        content.background(
+            Circle()
+                .fill(Color(white: 0.12).opacity(0.9))
+                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+        )
     }
 }
 
-/// 液态透明分段条外框：iPhone / iPad 共用。
-/// 选中那段的小药丸底：iOS 26+ 液态玻璃，低版本回退半透明白。
-/// 药丸本身也要玻璃，不能只是一块白底。
+/// 分段条外框：跟底部药丸一个做法，实心深色、不高透。
+/// 选中那段的小药丸底：跟底部药丸选中项一样，白 0.25，比外框亮一档。
+/// 药丸本身也要实心，不能只是一块透底。
 private struct SegmentSelectedBackground: View {
     var body: some View {
-        if #available(iOS 26.0, *) {
-            Capsule().glassEffect(.clear, in: Capsule())
-        } else {
-            Capsule().fill(Color.white.opacity(0.18))
-        }
+        Capsule().fill(Color.white.opacity(0.25))
     }
 }
 
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Capsule())
-        } else {
-            content.background(.white.opacity(0.06)).clipShape(Capsule())
-        }
+        content.background(
+            Capsule()
+                .fill(Color(white: 0.12).opacity(0.9))
+                .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
+        )
     }
 }
 
@@ -1182,17 +1165,15 @@ struct LiquidGlassBar: ViewModifier {
     }
 }
 
-/// 搜索框底色：液态玻璃。iOS 26+ 用透明系统液态玻璃，
-/// 低版本回退原来的四级填充，样子不变。
+/// 搜索框底色：跟底部药丸一个做法，实心深色、不高透。
+/// 低版本也一样，不再分 iOS 26 和低版本。
 private struct LiquidGlassSearch: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
-        } else {
-            content
-                .background(.quaternary)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
+        content.background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(white: 0.12).opacity(0.9))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.35), lineWidth: 1))
+        )
     }
 }
 
