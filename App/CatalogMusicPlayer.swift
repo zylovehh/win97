@@ -4,6 +4,7 @@
 // 不是满格；歌单里有音量滑块，随时调大调小，只影响这一次进 App；
 // 音量不存起来，每次进 App 都回到 10%。
 // 播放用 AVAudioPlayer；音量表（isMeteringEnabled）驱动音乐按钮的跳动。
+// 断点续播：切后台 / 退出时把当前那首歌 + 播到的位置存下来，进软件接着播。
 
 import AVFoundation
 import CryptoKit
@@ -30,6 +31,42 @@ struct PlaylistTrack: Identifiable, Equatable {
         guard duration > 0 else { return "–:––" }
         let total = Int(duration.rounded())
         return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+}
+
+/// 播放模式：循环播放（默认）、单曲循环、随机播放。点一下换一种，轮着切。
+/// 三种模式对整个歌单都起作用（内置歌 + 本地歌）；每次进 App 都回到默认的循环播放。
+enum PlayMode {
+    /// 循环播放：一首接一首播，播到最后回到第一首（默认）。
+    case repeatAll
+    /// 单曲循环：一首歌播完再播同一首。
+    case repeatOne
+    /// 随机播放：歌单打乱顺序播，不连着播同一首。
+    case shuffle
+
+    var label: String {
+        switch self {
+        case .repeatAll: return "循环播放"
+        case .repeatOne: return "单曲循环"
+        case .shuffle: return "随机播放"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .repeatAll: return "repeat"
+        case .repeatOne: return "repeat.1"
+        case .shuffle: return "shuffle"
+        }
+    }
+
+    /// 下一种模式：循环播放 → 单曲循环 → 随机播放 → 循环播放……
+    var next: PlayMode {
+        switch self {
+        case .repeatAll: return .repeatOne
+        case .repeatOne: return .shuffle
+        case .shuffle: return .repeatAll
+        }
     }
 }
 
@@ -69,10 +106,15 @@ final class CatalogMusicPlayer: ObservableObject {
     /// 音量表读数（0...1）：放歌时 0.08 秒刷一次，音乐按钮跟着它上下跳动；
     /// 停了就回 0，按钮停在原位。
     @Published private(set) var level: Double = 0
+    /// 播放模式（默认循环播放）：点歌单里的模式按钮换一种，轮着切；
+    /// 不存起来，每次进 App 都回到默认的循环播放。
+    @Published var playMode: PlayMode = .repeatAll
 
     private var player: AVAudioPlayer?
     private var meterTimer: Timer?
     private var localRecords: [LocalTrackRecord] = []
+    /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
+    private var lastResumeSaveAt = Date.distantPast
 
     /// 全部歌：内置在前，本地在后，播完自动下一首就是按这个顺序循环。
     var allTracks: [PlaylistTrack] { builtInTracks + localTracks }
@@ -92,6 +134,13 @@ final class CatalogMusicPlayer: ObservableObject {
         // 播歌要走播放声道：静音键拨了也能播。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         loadLocalTracks()
+        // 切后台 / 被电话打断时，把当前那首歌 + 播到的位置存下来（断点续播用）。
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.saveResumeState() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.saveResumeState() }
+        }
         // 内置歌的时长以文件里实际读到的为准（写死的 228/211 只是先顶着，
         // 读不到就继续用它俩，不让歌单里出现“–:––”）。
         Task { [weak self] in await self?.refreshBuiltInDurations() }
@@ -104,13 +153,19 @@ final class CatalogMusicPlayer: ObservableObject {
 
     // MARK: - 播放控制
 
-    /// 进软件就自己放：只在本次启动里放一次，没播过才从第一首开始；
-    /// 用户按了暂停、切了歌之后不再自动重播。
+    /// 进软件就自己放：只在本次启动里放一次。
+    /// 先看上次有没有没播完的歌（断点续播）：有就接着从那个位置播；
+    /// 上次那首播完了、或者没存下来过，就跟以前一样从第一首播。
     private var didAutoplay = false
     func autoplayIfNeeded() {
         guard !didAutoplay else { return }
         didAutoplay = true
         guard player == nil || !(player?.isPlaying ?? false) else { return }
+        if let (track, position) = savedResume(),
+           let idx = allTracks.firstIndex(where: { $0.id == track.id }) {
+            playTrack(at: idx, startPosition: position)
+            return
+        }
         if let first = allTracks.first { play(first) }
     }
 
@@ -143,11 +198,36 @@ final class CatalogMusicPlayer: ObservableObject {
         }
     }
 
-    /// 下一首（播完自动下一首也走这里，播到最后就回到第一首循环）。
+    /// 点一下换一种播放模式：循环播放 → 单曲循环 → 随机播放 → 循环播放……
+    func cyclePlayMode() {
+        playMode = playMode.next
+    }
+
+    /// 下一首（播完自动下一首也走这里，按当前模式走）：
+    /// 循环播放播到最后回到第一首；单曲循环再播同一首；随机播放随机挑一首。
     func playNext() {
         guard !allTracks.isEmpty else { return }
-        let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) } ?? -1
-        playTrack(at: (current + 1) % allTracks.count)
+        switch playMode {
+        case .repeatOne:
+            // 单曲循环：再播同一首（没在播就从第一首开始）。
+            if let current = currentTrack,
+               let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
+                playTrack(at: idx)
+            } else if let first = allTracks.first {
+                play(first)
+            }
+        case .shuffle:
+            // 随机播放：随机挑一首；多于一首时不连着播同一首。
+            let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) }
+            var next = Int.random(in: 0..<allTracks.count)
+            if allTracks.count > 1 {
+                while next == current { next = Int.random(in: 0..<allTracks.count) }
+            }
+            playTrack(at: next)
+        case .repeatAll:
+            let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) } ?? -1
+            playTrack(at: (current + 1) % allTracks.count)
+        }
     }
 
     /// 上一首（播到第一首就回到最后一首）。
@@ -157,7 +237,7 @@ final class CatalogMusicPlayer: ObservableObject {
         playTrack(at: (current - 1 + allTracks.count) % allTracks.count)
     }
 
-    /// 彻底停掉（不保留当前歌，下次播从第一首开始）。
+    /// 彻底停掉（不保留当前歌，下次播从第一首开始；断点续播的存盘也清掉）。
     func stop() {
         stopMetering()
         player?.stop()
@@ -165,20 +245,59 @@ final class CatalogMusicPlayer: ObservableObject {
         isPlaying = false
         currentTrack = nil
         level = 0
+        UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
+        UserDefaults.standard.removeObject(forKey: "win97-last-position")
+    }
+
+    // MARK: - 断点续播
+
+    /// 把当前那首歌 + 播到的位置（秒）存下来（普通设置里，键名 win97- 开头）。
+    /// 播完了的（离结尾不到 3 秒）不存——下次进软件就从第一首播。
+    /// 切后台、被电话打断、播的时候每 5 秒都会调一次。
+    func saveResumeState() {
+        guard let track = currentTrack else { return }
+        let position: TimeInterval = player?.currentTime ?? 0
+        if track.duration > 3, position >= track.duration - 3 {
+            UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
+            UserDefaults.standard.removeObject(forKey: "win97-last-position")
+            return
+        }
+        UserDefaults.standard.set(track.id, forKey: "win97-last-track-id")
+        UserDefaults.standard.set(position, forKey: "win97-last-position")
+    }
+
+    /// 读存下来的断点：歌找不到了（本地文件被删了）就返回 nil，
+    /// 调用方跳过它、从第一首播；上次那首播完了（离结尾不到 3 秒）也返回 nil。
+    private func savedResume() -> (track: PlaylistTrack, position: TimeInterval)? {
+        guard let id = UserDefaults.standard.string(forKey: "win97-last-track-id"),
+              !id.isEmpty,
+              let track = allTracks.first(where: { $0.id == id }) else { return nil }
+        let position = max(0, UserDefaults.standard.double(forKey: "win97-last-position"))
+        if track.duration > 3, position >= track.duration - 3 { return nil }
+        return (track, position)
+    }
+
+    /// 播的时候每 5 秒存一次断点（太频繁没必要）。
+    private func maybeSaveResume() {
+        let now = Date()
+        guard now.timeIntervalSince(lastResumeSaveAt) >= 5 else { return }
+        lastResumeSaveAt = now
+        saveResumeState()
     }
 
     // MARK: - 内部播放
 
     /// 按下标播一首：文件没了（本地歌被删了）就跳过、播下一首；
     /// 全都播不了就停掉，不让界面卡在“正在播”上。
-    private func playTrack(at index: Int) {
+    /// startPosition 大于 0 时从那个位置开始播（断点续播用）。
+    private func playTrack(at index: Int, startPosition: TimeInterval = 0) {
         guard !allTracks.isEmpty else { return }
         var idx = index % allTracks.count
         var tried = 0
         while tried < allTracks.count {
             let track = allTracks[idx]
             if let url = url(for: track), FileManager.default.fileExists(atPath: url.path) {
-                startPlayer(with: url, track: track)
+                startPlayer(with: url, track: track, startPosition: startPosition)
                 return
             }
             idx = (idx + 1) % allTracks.count
@@ -188,7 +307,8 @@ final class CatalogMusicPlayer: ObservableObject {
     }
 
     /// 真正起播放器：建 AVAudioPlayer、开音量表、设音量（默认 10%）、开始播。
-    private func startPlayer(with url: URL, track: PlaylistTrack) {
+    /// startPosition 大于 0 时先跳到那个位置再播（断点续播用）。
+    private func startPlayer(with url: URL, track: PlaylistTrack, startPosition: TimeInterval = 0) {
         stopMetering()
         player?.stop()
         guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
@@ -198,6 +318,9 @@ final class CatalogMusicPlayer: ObservableObject {
         newPlayer.isMeteringEnabled = true
         newPlayer.volume = Float(volume)
         newPlayer.prepareToPlay()
+        if startPosition > 0 {
+            newPlayer.currentTime = startPosition
+        }
         newPlayer.play()
         player = newPlayer
         currentTrack = track
@@ -215,7 +338,7 @@ final class CatalogMusicPlayer: ObservableObject {
         return localMusicDir.appendingPathComponent(track.fileName)
     }
 
-    // MARK: - 音量表（音乐按钮跳动 + 播完自动下一首）
+    // MARK: - 音量表（音乐按钮跳动 + 播完自动下一首 + 断点续播存盘）
 
     /// 0.08 秒刷一次音量表，读数归一化到 0...1，稍微平滑一下不让按钮抖得太碎。
     private func startMetering() {
@@ -232,6 +355,7 @@ final class CatalogMusicPlayer: ObservableObject {
 
     /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就看是不是播到结尾了——
     /// 播到结尾（播完）就自动下一首，中途断了（电话打断、切后台被停）就停住，不自动跳。
+    /// 播着的时候每 5 秒存一次断点。
     private func updateMeter() {
         guard let player else {
             level = 0
@@ -252,8 +376,9 @@ final class CatalogMusicPlayer: ObservableObject {
         player.updateMeters()
         // averagePower 是分贝（-160...0），-50dB 以下当没声，0dB 当满格。
         let power = player.averagePower(forChannel: 0)
-        let raw = min(1, max(0, (power + 50) / 50))
-        level = level * 0.5 + Double(raw) * 0.5
+        let raw = min(1, max(0, (power + 50) / 50) * 1.15)
+        level = level * 0.3 + raw * 0.7
+        maybeSaveResume()
     }
 
     // MARK: - 内置歌时长
@@ -371,13 +496,30 @@ final class CatalogMusicPlayer: ObservableObject {
         }
         return "已加进歌单。"
     }
+
+    /// 左滑删一首本地歌：从歌单里拿掉，文件也从 Documents/LocalMusic/ 里删掉；
+    /// 正在播的那首被删了就停掉（点别的歌再播）。内置歌不让删（包里自带的，删了就没了）。
+    func removeLocalSong(_ track: PlaylistTrack) {
+        guard !track.isBuiltIn else { return }
+        if currentTrack?.id == track.id { stop() }
+        if let record = localRecords.first(where: { $0.id == track.id }) {
+            try? FileManager.default.removeItem(at: localMusicDir.appendingPathComponent(record.fileName))
+        }
+        localRecords.removeAll { $0.id == track.id }
+        saveLocalIndex()
+        localTracks = localRecords.map {
+            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
+                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
+        }
+    }
+
 }
 
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
-/// 歌单：内置两首歌（真名+歌手+时长）点一下就播，正在播的那首标出来；
-/// 下面“添加本地歌曲”行，点开选音频文件加进来；本地歌也能点播。
-/// 最下面是音量滑块（默认 10%，每次进 App 都回到 10%）。
+/// 歌单：顶上三个按钮（循环播放 / 上一曲 / 下一曲），下面是内置歌单
+/// （内置两首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
+/// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
     @ObservedObject var player: CatalogMusicPlayer
     @Environment(\.dismiss) private var dismiss
@@ -387,15 +529,64 @@ struct CatalogPlaylistView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("内置歌单") {
-                    ForEach(player.builtInTracks) { track in
-                        trackRow(track)
+                // 播放控制：三个按钮并排——循环播放（点一下换一种：循环播放 → 单曲循环 → 随机播放）、
+                // 上一曲、下一曲；对整个歌单都起作用（内置歌 + 本地歌）。
+                // 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
+                Section {
+                    HStack(spacing: 10) {
+                        Button {
+                            player.cyclePlayMode()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: player.playMode.icon)
+                                Text(player.playMode.label)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            player.playPrevious()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "backward.end.fill")
+                                Text("上一曲")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            player.playNext()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("下一曲")
+                                Image(systemName: "forward.end.fill")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .listRowBackground(Color.white.opacity(0.10))
+                } header: {
+                    Text("播放控制")
                 }
-                if !player.localTracks.isEmpty {
-                    Section("本地歌曲") {
-                        ForEach(player.localTracks) { track in
+                // 内置歌单：内置两首在前，本地歌在后，合在一组里；
+                // 本地歌下面那行小字还标“本地歌曲”，能认出来。
+                // 左滑删除只给本地歌：内置两首不给删。
+                Section("内置歌单") {
+                    ForEach(player.builtInTracks + player.localTracks) { track in
+                        if track.isBuiltIn {
                             trackRow(track)
+                        } else {
+                            trackRow(track)
+                                // 左滑删除：往左一滑出红色的“删除”，点一下（或滑到底）就删掉，
+                                // 文件也一起删；删光了本地歌，这组里就只剩内置两首。
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button(role: .destructive) {
+                                        player.removeLocalSong(track)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
+                                }
                         }
                     }
                 }
@@ -405,10 +596,12 @@ struct CatalogPlaylistView: View {
                     } label: {
                         Label("添加本地歌曲", systemImage: "plus.circle")
                     }
+                    .listRowBackground(Color.white.opacity(0.10))
                     if !addMessage.isEmpty {
                         Text(addMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .listRowBackground(Color.white.opacity(0.10))
                     }
                 }
                 Section {
@@ -422,12 +615,15 @@ struct CatalogPlaylistView: View {
                             .font(.caption)
                             .frame(width: 36, alignment: .trailing)
                     }
+                    .listRowBackground(Color.white.opacity(0.10))
                 } header: {
                     Text("音量")
                 } footer: {
                     Text("每次进 App 默认回到 10%。")
                 }
             }
+            // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录（毛玻璃）。
+            .scrollContentBackground(.hidden)
             .navigationTitle("歌单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -439,8 +635,9 @@ struct CatalogPlaylistView: View {
                 DocumentPicker(contentTypes: [.audio]) { url in
                     Task { addMessage = await player.addLocalSong(from: url) }
                 }
-            }
-        }
+            }        }
+        // 液态玻璃：sheet 底色用超薄毛玻璃，透出后边的目录。
+        .presentationBackground(.ultraThinMaterial)
     }
 
     /// 歌单里的一行：歌名+歌手+时长；正在播的标一个声波图标，
@@ -468,5 +665,6 @@ struct CatalogPlaylistView: View {
             }
         }
         .buttonStyle(.plain)
+        .listRowBackground(Color.white.opacity(0.10))
     }
 }

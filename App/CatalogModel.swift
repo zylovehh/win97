@@ -119,9 +119,18 @@ enum MirrorRoutes {
         let jsdMirror = "https://cdn.jsdmirror.com/gh/\(slug)@\(branch)/\(cleanPath)"
         let jsDelivr = "https://fastly.jsdelivr.net/gh/\(slug)@\(branch)/\(cleanPath)"
         let gcore = "https://gcore.jsdelivr.net/gh/\(slug)@\(branch)/\(cleanPath)"
+        // 七牛云（win97-catalog 专属国内加速）：测试域名是 HTTP，得配 ATS 例外；
+        // 国内优先走它，断了自动切回原来那 7 条；国外不用它。
+        // 注意：七牛云空间里必须已经传好目录文件，没传好之前别推这版（会先 404 再回落）。
+        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com/\(cleanPath)"
         let ordered: [String]
         if prefersCNMirror {
-            ordered = [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+            // 七牛云只镜像 win97-catalog 这个仓库（main 分支），别的仓库不加。
+            if slug == "zylovehh/win97-catalog", branch == "main" {
+                ordered = [qiniu, ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+            } else {
+                ordered = [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+            }
         } else {
             ordered = [raw, jsDelivr, gcore, ghFast, ghProxy, ghProxyNet, jsdMirror]
         }
@@ -141,7 +150,12 @@ enum MirrorRoutes {
         let jsdMirror = "https://cdn.jsdmirror.com/gh/\(slug)@\(branch)"
         let jsDelivr = "https://fastly.jsdelivr.net/gh/\(slug)@\(branch)"
         let gcore = "https://gcore.jsdelivr.net/gh/\(slug)@\(branch)"
+        // 七牛云（同上）：只镜像 win97-catalog/main，国内优先。
+        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com"
         if prefersCNMirror {
+            if slug == "zylovehh/win97-catalog", branch == "main" {
+                return [qiniu, ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+            }
             return [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
         } else {
             return [raw, jsDelivr, gcore, ghFast, ghProxy, ghProxyNet, jsdMirror]

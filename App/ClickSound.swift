@@ -13,7 +13,8 @@ final class ClickSound {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var buffer: AVAudioPCMBuffer?
-    /// 上次响的时间：90ms 内节流，多列同时停稳只响一声，不叠成一片。
+    /// 上次响的时间：60ms 内节流（正好一声的长度），猛甩时每过一张卡都响一声，
+    /// 不叠成一片，也不把快滑过去的卡漏掉。
     private var lastPlay = Date.distantPast
     private let lock = NSLock()
 
@@ -32,7 +33,7 @@ final class ClickSound {
         let now = Date()
         lock.lock()
         defer { lock.unlock() }
-        guard now.timeIntervalSince(lastPlay) > 0.09 else { return }
+        guard now.timeIntervalSince(lastPlay) > 0.06 else { return }
         lastPlay = now
         ensureEngineLocked()
         guard let player, let buffer else { return }

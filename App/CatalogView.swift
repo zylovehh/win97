@@ -26,6 +26,12 @@ private func formatMB(_ bytes: Int) -> String {
     String(format: "%.1f MB", Double(bytes) / 1_000_000.0)
 }
 
+/// 预览地址是不是图片（.jpg/.png 等）：详情页大封面和预览播放器都用它；
+/// 是图片就当预览图显示，不当视频播（目录里那 42 张锁屏预览图就是 JPG）。
+private func isImagePath(_ path: String) -> Bool {
+    ["jpg", "jpeg", "png", "heic", "webp", "gif"].contains((path as NSString).pathExtension.lowercased())
+}
+
 /// 预览视频压缩：上传前先压到 1-2M 码率，8M 的视频压完明显变小。
 /// 用 AVAssetExportSession 的中画质（约 1-2M 码率），输出 MP4；
 /// 压完没变小或失败就返回 nil，调用方用原视频。
@@ -239,6 +245,8 @@ final class ThumbnailDiskCache {
 /// 导出页的行封面也共用这里（所以不标 private）。
 struct CachedCoverImage: View {
     let urlString: String
+    /// 显示方式：默认铺满裁切（卡片/封面用）；预览大图用 .fit，整张都看得见。
+    var contentMode: ContentMode = .fill
     @State private var image: UIImage?
 
     /// jsDelivr 地址换成同一文件的 raw 直链（目录表和安装包同款地址）。
@@ -252,7 +260,7 @@ struct CachedCoverImage: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
             } else {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(.quaternary)
@@ -260,19 +268,25 @@ struct CachedCoverImage: View {
             }
         }
         .task(id: urlString) {
-            if let data = ThumbnailDiskCache.shared.data(for: urlString),
-               let img = UIImage(data: data) {
-                image = img
-                return
-            }
-            if let img = await Self.load(urlString, cacheKey: urlString) {
-                image = img
-                return
-            }
-            if let fallback = fallbackURLString,
-               let img = await Self.load(fallback, cacheKey: urlString) {
-                image = img
-            }
+            // 读缓存、下载、解码全在后台线程做，主线程只负责显示：
+            // 滑起来新卡片的图再多也不会卡主线程、不会一顿一顿。
+            // 解完才显示（preparingForDisplay 把像素解好，显示那一下不卡）。
+            let fallback = fallbackURLString
+            let img = await Task.detached(priority: .userInitiated) {
+                if let data = ThumbnailDiskCache.shared.data(for: urlString),
+                   let raw = UIImage(data: data) {
+                    return raw.preparingForDisplay() ?? raw
+                }
+                if let raw = await Self.load(urlString, cacheKey: urlString) {
+                    return raw.preparingForDisplay() ?? raw
+                }
+                if let fallback,
+                   let raw = await Self.load(fallback, cacheKey: urlString) {
+                    return raw.preparingForDisplay() ?? raw
+                }
+                return nil
+            }.value
+            image = img
         }
     }
 
@@ -296,9 +310,19 @@ enum AppBuild {
     static let tag = BuildInfo.tag
 }
 
+/// 顶栏高度的传递键（量顶栏实际多高，内容顶上留出同样的空）。
+private struct TopBarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
+    @Environment(\.colorScheme) private var scheme
+    /// 顶栏高度（药丸那排 + 搜索头）：网格的 ScrollView 顶上要留出这么多空，
+    /// 静止时第一排卡片正好在顶栏下边；往上滑卡片就从顶栏后边穿过去、藏在后边。
+    @State private var topBarHeight: CGFloat = 0
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -323,6 +347,11 @@ struct CatalogView: View {
     @State private var shareDuplicateTitle: String?
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
+
+    /// 顶栏底色：当前主题的背景顶色（不透），卡片从后边穿过去时藏在它后边看不见。
+    private var topBarBackgroundColor: Color {
+        ThemeManager.shared.colors(for: scheme).backgroundTop
+    }
 
     /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
     /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
@@ -403,70 +432,81 @@ struct CatalogView: View {
 
     var body: some View {
         NavigationStack {
-            // iPad 上间距收紧一点，iPhone 页上边空隙小一点；iPhone 不动。
-            VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
-                // 搜索头（搜索框、分类、管理员行）放药丸上边、钉死不动：
-                // 卡片在标题和搜索下边，往上滑只到药丸下边，不穿到标题和搜索上去。
-                // 只在 iPhone 页网格模式下有，列表（堆叠）模式和 iPad 页不要。
-                if segment == 0 && !state.listMode {
-                    discoverFilterHeader
-                }
-
-                // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
-                HStack(spacing: 12) {
-                    // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                            state.listMode.toggle()
-                        }
-                        ClickSound.shared.play()
-                    } label: {
-                        Image(systemName: state.listMode ? "square.grid.2x2" : "list.bullet")
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(RoundGlassButtonStyle())
-                    .accessibilityLabel(state.listMode ? "切换到网格显示" : "切换到列表显示")
-                    // 中：iPhone / iPad 分段条（收窄：iPad 最多 560 宽，
-                    // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
-                    HStack(spacing: 4) {
-                        ForEach([(0, "iPhone"), (1, "iPad")], id: \.0) { value, label in
-                            Button(label) { segment = value }
-                                .font(.subheadline.weight(segment == value ? .semibold : .regular))
-                                .foregroundStyle(segment == value ? .white : .white.opacity(0.7))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                // 选中那段放大一下再弹回：回弹要看得见，不能只靠药丸滑动。
-                                .scaleEffect(segment == value ? 1.1 : 1.0)
-                                .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
-                                .background {
-                                    if segment == value {
-                                        Capsule()
-                                            .fill(Color.white.opacity(0.18))
-                                            .matchedGeometryEffect(id: "segmentPill", in: segmentNS)
-                                    }
-                                }
-                                .buttonStyle(PressBounceButtonStyle())
-                                .contentShape(Capsule())
-                        }
-                    }
-                    .padding(4)
-                    .modifier(LiquidGlassSegmented())
-                    // 回弹要明显：弹簧放慢、阻尼放小，药丸滑过去带一点过冲。
-                    .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
-                    // iPad 上分段条不拉满屏：最多 560 宽，居中放。
-                    .frame(maxWidth: 560)
-                    // 右：音乐按钮（放歌时跟着音量上下跳动，点一下弹歌单）。
-                    MusicBounceButton(player: musicPlayer) { showingPlaylist = true }
-                }
-                .padding(.horizontal)
-
+            // 顶栏（药丸那排在最上边、搜索头在它下边）钉死不动，内容垫在它下边：
+            // 网格的 ScrollView 顶到最上边（状态栏下），卡片往上滑就从顶栏后边
+            // 穿过去、藏在它后边，顶到 iPhone/iPad 那排。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
+            ZStack(alignment: .top) {
                 if segment == 0 {
                     discoverView
                 } else {
                     myView
                 }
+
+                // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
+                // 底色用主题背景顶色（不透），从后边穿过去的卡片藏在它后边看不见。
+                VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
+                    // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
+                    HStack(spacing: 12) {
+                        // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+                                state.listMode.toggle()
+                            }
+                            ClickSound.shared.play()
+                        } label: {
+                            Image(systemName: state.listMode ? "square.grid.2x2" : "list.bullet")
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(RoundGlassButtonStyle())
+                        .accessibilityLabel(state.listMode ? "切换到网格显示" : "切换到列表显示")
+                        // 中：iPhone / iPad 分段条（收窄：iPad 最多 560 宽，
+                        // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
+                        HStack(spacing: 4) {
+                            ForEach([(0, "iPhone"), (1, "iPad")], id: \.0) { value, label in
+                                Button(label) { segment = value }
+                                    .font(.subheadline.weight(segment == value ? .semibold : .regular))
+                                    .foregroundStyle(segment == value ? .white : .white.opacity(0.7))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    // 选中那段放大一下再弹回：回弹要看得见，不能只靠药丸滑动。
+                                    .scaleEffect(segment == value ? 1.1 : 1.0)
+                                    .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
+                                    .background {
+                                        if segment == value {
+                                            Capsule()
+                                                .fill(Color.white.opacity(0.18))
+                                                .matchedGeometryEffect(id: "segmentPill", in: segmentNS)
+                                        }
+                                    }
+                                    .buttonStyle(PressBounceButtonStyle())
+                                    .contentShape(Capsule())
+                            }
+                        }
+                        .padding(4)
+                        .modifier(LiquidGlassSegmented())
+                        // 回弹要明显：弹簧放慢、阻尼放小，药丸滑过去带一点过冲。
+                        .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
+                        // iPad 上分段条不拉满屏：最多 560 宽，居中放。
+                        .frame(maxWidth: 560)
+                        // 右：音乐按钮（放歌时跟着音量上下跳动，点一下弹歌单）。
+                        MusicBounceButton(player: musicPlayer) { showingPlaylist = true }
+                    }
+                    .padding(.horizontal)
+
+                    if segment == 0 && !state.listMode {
+                        discoverFilterHeader
+                    }
+
+                }
+                .background(topBarBackgroundColor)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
+                    }
+                )
             }
             .background(AppBackgroundView())
+            .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -603,10 +643,11 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
+                .padding(.top, topBarHeight)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems)
+                catalogGrid(for: filteredItems, topInset: topBarHeight)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -670,7 +711,7 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    private func catalogGrid(for items: [CatalogItem]) -> some View {
+    private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
@@ -690,6 +731,7 @@ struct CatalogView: View {
                 }
             }
             .padding(.horizontal)
+            .padding(.top, topInset)
         }
     }
 
@@ -799,10 +841,11 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
+                .padding(.top, topBarHeight)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: ipadItems)
+                catalogGrid(for: ipadItems, topInset: topBarHeight)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -1143,19 +1186,77 @@ struct RoundGlassButtonStyle: ButtonStyle {
 /// 顶行右边的音乐按钮：液态玻璃圆钮，音符图标；放歌时跟着音量上下跳动+轻微缩放，
 /// 停了就停在原位；点一下弹歌单。跳动幅度直接读播放器的音量表读数（level 0...1），
 /// 音量表 0.08 秒刷一次，按钮就跟着 0.08 秒缓动一次，连起来就是跟着音乐跳。
+/// 放歌的时候每 0.8 秒飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
+/// 一次最多 4 个，不挡按钮和字；歌停了就不飘了。
 private struct MusicBounceButton: View {
     @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
+    @State private var notes: [FloatingNote] = []
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "music.note")
-                .foregroundStyle(.white)
+        ZStack {
+            // 飘出来的小音符（放歌时才有）：不挡点按。
+            ForEach(notes) { note in
+                FloatingNoteView(note: note) { removeNote(note.id) }
+            }
+            .allowsHitTesting(false)
+            Button(action: action) {
+                Image(systemName: "music.note")
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(RoundGlassButtonStyle())
+            .offset(y: player.isPlaying ? -player.level * 8 : 0)
+            .scaleEffect(player.isPlaying ? 1 + player.level * 0.14 : 1)
+            .animation(.easeOut(duration: 0.08), value: player.level)
         }
-        .buttonStyle(RoundGlassButtonStyle())
-        .offset(y: player.isPlaying ? -player.level * 6 : 0)
-        .scaleEffect(player.isPlaying ? 1 + player.level * 0.10 : 1)
-        .animation(.easeOut(duration: 0.08), value: player.level)
+        // 放歌时每 0.8 秒飘一个小音符；停了就停掉（task 跟着 isPlaying 走，自动取消）。
+        .task(id: player.isPlaying) {
+            guard player.isPlaying else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                guard !Task.isCancelled else { return }
+                spawnNote()
+            }
+        }
+    }
+
+    private func spawnNote() {
+        guard notes.count < 4 else { return }
+        let symbols = ["♪", "♫"]
+        notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪", x: CGFloat.random(in: -10...10)))
+    }
+
+    private func removeNote(_ id: UUID) {
+        notes.removeAll { $0.id == id }
+    }
+}
+
+/// 从音乐按钮飘出来的一个小音符：往上飘、慢慢变淡消失（1.5 秒），飘完通知外面把它删掉。
+private struct FloatingNote: Identifiable {
+    let id = UUID()
+    let symbol: String
+    let x: CGFloat
+}
+
+private struct FloatingNoteView: View {
+    let note: FloatingNote
+    let onDone: () -> Void
+    @State private var y: CGFloat = 0
+    @State private var opacity: Double = 0.7
+
+    var body: some View {
+        Text(note.symbol)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white)
+            .opacity(opacity)
+            .offset(x: note.x, y: y)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.5)) {
+                    y = -32
+                    opacity = 0
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { onDone() }
+            }
     }
 }
 
@@ -1609,7 +1710,11 @@ private struct PreviewPlayerView: View {
 
     var body: some View {
         VStack {
-            if let player {
+            if isImagePath(item.previewURL) {
+                // 预览是图片：全屏看图（整张锁屏都看得见），不走视频播放器。
+                CachedCoverImage(urlString: item.previewURL, contentMode: .fit)
+                    .background(Color.black)
+            } else if let player {
                 VideoPlayer(player: player)
                     .onAppear { player.play() }
                     .onDisappear { player.pause() }
@@ -1625,6 +1730,8 @@ private struct PreviewPlayerView: View {
             player = nil
         }
         .onAppear {
+            // 预览是图片就不建播放器（JPG 建播放器播不出来），只给视频建。
+            guard !isImagePath(item.previewURL) else { return }
             guard let url = URL(string: item.previewURL) else { return }
             let p = AVPlayer(url: url)
             player = p
@@ -2031,6 +2138,10 @@ private struct CatalogDetailView: View {
             Group {
                 if let url = coverVideoURL {
                     InlineVideoCover(url: url)
+                } else if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
+                    // 预览是图片（比如那 42 张锁屏预览图）：大封面直接显示这张预览图，
+                    // 它是整张锁屏（1320×2868），比缩略图清楚。
+                    CachedCoverImage(urlString: live.previewURL)
                 } else if !live.thumbnailURL.isEmpty {
                     // 大封面也走带备用链的加载：主链拉不到换 raw 直链再试。
                     CachedCoverImage(urlString: live.thumbnailURL)
@@ -2044,8 +2155,9 @@ private struct CatalogDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: 20))
             HStack {
                 if !live.previewURL.isEmpty, URL(string: live.previewURL) != nil {
+                    // 预览是视频就播视频，是图片就全屏看图（别弹播不了的视频播放器）。
                     Button(action: onPreview) {
-                        Image(systemName: "play.fill")
+                        Image(systemName: isImagePath(live.previewURL) ? "photo" : "play.fill")
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle())

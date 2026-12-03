@@ -4,11 +4,19 @@ import SwiftUI
 /// iPhone 竖屏两列，iPad 三列；每列是一竖列堆叠：正中间那张卡最大，
 /// 带标题、副标题和下载按钮；往上下离中间越远卡片一级一级变小变窄，
 /// 最后收成只露首字的细条，不是都一样小。
-/// 拖一列：该列跟手，其余列反方向同幅滑；松手回弹吸附到整卡；
-/// 点小卡把它滑到中间。不滑动的时候卡片自己不动，不自动轮播。
-/// 拖动时手指滑过一张卡的边界就响一声咯哒声，跟手走，不只停稳了才响。
-/// 猛地一甩：按甩出去的速度再多滑几张、自己滑过去落稳，带惯性。
-/// 每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
+/// 滚动是原生的：一个 ScrollView（内容是 4 圈高的透明占位）提供手指拖、
+/// 猛甩惯性、自然减速和回弹，跟网格页一模一样的手感；卡片列固定在
+/// 屏幕上（offset 抵掉滚动），位置由滚动偏移算，偶数列和奇数列反方向走。
+/// 点小卡把它滑到中间（改滚动位置 id，ScrollView 自己带弹簧滑过去）。
+/// 不滑动的时候卡片自己不动，不自动轮播。滚动中每过一张卡的边界响一声
+/// 咯哒声，跟手走，不只停稳了才响。每张卡都显示自己的壁纸缩略图。
+
+/// 滚动偏移的传递键（内容顶部在 ScrollView 坐标系里的 minY，取负就是 contentOffset.y）。
+private struct StackScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct CatalogStackView: View {
     let items: [CatalogItem]
     @ObservedObject var favorites: FavoritesStore
@@ -19,18 +27,29 @@ struct CatalogStackView: View {
     let onDownload: (CatalogItem) async -> Void
     let onTogglePin: (CatalogItem) -> Void
 
-    /// 主滚动偏移（卡片单位，可带小数）。偶数列用 +offset，奇数列用 -offset，
-    /// 两列永远反方向走。列 c 的偏移 = dir(c) * masterOffset + phase(c)，
-    /// phase 是整数（c*2），masterOffset 吸附到整数时每列都正好有卡居中。
-    @State private var masterOffset: Double = 0
-    /// 正在拖动的列（-1 = 没在拖）。
-    @State private var dragColumn: Int = -1
-    /// 本次拖动的竖向位移（点，+ 向下）。
-    @State private var dragDy: CGFloat = 0
-    /// 拖动时上次响过咯哒声的卡位：手指滑过一张卡的边界就响一声，跟手走。
+    /// 原生滚动的偏移（点）：ScrollView 内容顶部的 GeometryReader 量出来，
+    /// 卡片位置由它算（除以 pitch 得卡片单位）。手指拖、猛甩、回弹全是
+    /// 原生 UIScrollView 的手感，跟网格页一模一样。
+    @State private var scrollOffset: CGFloat = 0
+    /// 咯哒声上次响过的卡位：滚动中每过一张卡的边界响一声。
     @State private var lastTickIndex: Int? = nil
-    /// 动画滑行时上次响过咯哒声的卡位（猛甩/点小卡走这条，拖动走 lastTickIndex）。
-    @State private var lastAnimatedTickIndex: Int? = nil
+    /// 滚动位置 id（起步定到中间、点小卡滑到中间用；平时不碰它）。
+    @State private var scrollID: Int? = nil
+
+    init(items: [CatalogItem], favorites: FavoritesStore, isAdmin: Bool, adminBusy: Bool,
+         isDownloaded: @escaping (CatalogItem) -> Bool, isDownloading: @escaping (CatalogItem) -> Bool,
+         onDownload: @escaping (CatalogItem) async -> Void, onTogglePin: @escaping (CatalogItem) -> Void) {
+        self.items = items
+        self.favorites = favorites
+        self.isAdmin = isAdmin
+        self.adminBusy = adminBusy
+        self.isDownloaded = isDownloaded
+        self.isDownloading = isDownloading
+        self.onDownload = onDownload
+        self.onTogglePin = onTogglePin
+        // 起步定到中间锚点（2 圈处），上下都能滑很远；空目录不设。
+        _scrollID = State(initialValue: items.isEmpty ? nil : items.count * 2)
+    }
 
     private var columnCount: Int {
         UIDevice.current.userInterfaceIdiom == .pad ? 3 : 2
@@ -44,37 +63,83 @@ struct CatalogStackView: View {
             let gap: CGFloat = 12
             let pad: CGFloat = 16
             let colW = (geo.size.width - pad * 2 - CGFloat(cols - 1) * gap) / CGFloat(cols)
-            HStack(alignment: .top, spacing: gap) {
-                ForEach(0..<cols, id: \.self) { column in
-                    stackColumn(column, width: colW, height: geo.size.height)
+            let pitch = nominalPitch(colW: colW)
+            let n = max(items.count, 1)
+            let cycle = CGFloat(n) * pitch
+            let contentHeight = cycle * 4
+            ScrollViewReader { scrollProxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    ZStack(alignment: .top) {
+                        Color.clear.frame(height: contentHeight)
+                        // 每 pitch 一个锚点（点小卡滑到中间、起步定到中间用；平时看不见）。
+                        ForEach(0..<(n * 4), id: \.self) { i in
+                            Color.clear
+                                .frame(width: 1, height: 1)
+                                .id(i)
+                                .position(x: 1, y: CGFloat(i) * pitch)
+                        }
+                        // 卡片列：固定在屏幕上（offset 抵掉滚动），位置由滚动偏移算。
+                        HStack(alignment: .top, spacing: gap) {
+                            ForEach(0..<cols, id: \.self) { column in
+                                stackColumn(column, width: colW, height: geo.size.height)
+                            }
+                        }
+                        .padding(.horizontal, pad)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        .offset(y: scrollOffset)
+                    }
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: StackScrollOffsetKey.self,
+                                value: proxy.frame(in: .named("stackScroll")).minY
+                            )
+                        }
+                    )
+                }
+                .coordinateSpace(name: "stackScroll")
+                .scrollPosition(id: $scrollID, anchor: .top)
+                .onPreferenceChange(StackScrollOffsetKey.self) { minY in
+                    let offset = -minY
+                    scrollOffset = offset
+                    // 每过一张卡的边界响一声。
+                    let idx = Int(round(Double(offset / pitch)))
+                    if lastTickIndex != idx {
+                        lastTickIndex = idx
+                        ClickSound.shared.play()
+                    }
+                }
+                .onAppear {
+                    ClickSound.shared.prepare()
+                    // 兜底：万一滚动位置没在起步时定到中间，这里无动画跳过去
+                    // （布局按圈循环，跳过去画面一模一样）。
+                    if let id = scrollID {
+                        var t = Transaction()
+                        t.disablesAnimations = true
+                        withTransaction(t) { scrollProxy.scrollTo(id, anchor: .top) }
+                    }
+                }
+                .onChange(of: items.count) { _, newCount in
+                    // 目录刚拉到（条数从 0 变成 N）：无动画跳到中间锚点，
+                    // 布局是按圈循环的，跳过去画面一模一样，只是上下都能滑了。
+                    guard newCount > 0 else { return }
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) { scrollID = newCount * 2 }
                 }
             }
-            .padding(.horizontal, pad)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .clipped()
-        .onChange(of: masterOffset) { _, newValue in
-            // 动画滑行中（猛甩/点小卡）每过一张卡的边界响一声，跟手走。
-            let idx = Int(round(newValue))
-            if lastAnimatedTickIndex != idx {
-                lastAnimatedTickIndex = idx
-                ClickSound.shared.play()
-            }
-        }
-        .onAppear {
-            ClickSound.shared.prepare()
-        }
     }
 
-    /// 列 c 的当前偏移（含拖动中的临时量）。
+    /// 列 c 的当前偏移（卡片单位）：滚动偏移除以 pitch，偶数列 +、奇数列 -，
+    /// 两列永远反方向走；phase 是整数（c*2），偏移到整数时每列都正好有卡居中。
     private func offset(for column: Int, pitch: CGFloat) -> Double {
-        guard pitch > 0 else { return dir(column) * masterOffset + phase(column) }
-        // 拖动列自己：dir*dir = +1，跟手；其余列：方向相反，-1，反向同幅。
-        let drag = dragColumn < 0 ? 0 : dir(column) * dir(dragColumn) * Double(dragDy / pitch)
-        return dir(column) * masterOffset + phase(column) + drag
+        guard pitch > 0 else { return phase(column) }
+        return dir(column) * Double(scrollOffset / pitch) + phase(column)
     }
 
-    /// 拖动换算用的名义 pitch（点/卡）：中间卡与邻卡中心距，拖起来 1:1。
+    /// 滚动换算用的名义 pitch（点/卡）：中间卡与邻卡中心距，滚动时 1:1。
     private func nominalPitch(colW: CGFloat) -> CGFloat {
         let bigH = colW * 1.55
         let minH: CGFloat = 44
@@ -136,7 +201,7 @@ struct CatalogStackView: View {
         return result
     }
 
-    /// 一列：卡片按布局绝对定位，整列可竖向拖动。
+    /// 一列：卡片按布局绝对定位；滚动是外层 ScrollView 的事，这里不管手势。
     private func stackColumn(_ column: Int, width colW: CGFloat, height H: CGFloat) -> some View {
         let cards = layout(for: column, width: colW, height: H)
         let pitch = nominalPitch(colW: colW)
@@ -164,60 +229,23 @@ struct CatalogStackView: View {
             }
         }
         .frame(width: colW, height: H)
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            // 手指一动就跟上：别等 8 个点才动，起手那一下最卡手感。
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if dragColumn < 0 { dragColumn = column }
-                    guard dragColumn == column else { return }
-                    dragDy = value.translation.height
-                    // 跟手响：手指滑过一张卡的边界就响一声，别只在停稳了才响。
-                    let idx = Int(round(offset(for: column, pitch: pitch)))
-                    if lastTickIndex != idx {
-                        lastTickIndex = idx
-                        ClickSound.shared.play()
-                    }
-                }
-                .onEnded { value in
-                    guard dragColumn == column else { return }
-                    let dy = value.translation.height
-                    // 先把拖动量折进 masterOffset（无动画，位置不动）。
-                    let unsnapped = masterOffset + dir(column) * Double(dy / pitch)
-                    masterOffset = unsnapped
-                    dragColumn = -1
-                    dragDy = 0
-                    // 猛地一甩：按甩出去的速度再多滑几张、自己滑过去落稳——
-                    // 预测落点减去已经滑过的，就是剩下的冲量，至多再冲 6 张。
-                    let predictedDy = value.predictedEndTranslation.height
-                    let extra = dir(column) * Double((predictedDy - dy) / pitch)
-                    let clampedExtra = max(-6, min(6, extra))
-                    let target = round(unsnapped + clampedExtra)
-                    // 落点同步一下，别让滑行那一声 tick 在起手处多响一次。
-                    lastAnimatedTickIndex = Int(round(unsnapped))
-                    // 滑得越远用时越长：先快后慢地滑过去、轻轻落稳，不过冲。
-                    let distance = abs(target - unsnapped)
-                    let duration = min(1.0, 0.25 + 0.08 * distance)
-                    withAnimation(.timingCurve(0.22, 0.61, 0.21, 1.0, duration: duration)) {
-                        masterOffset = target
-                    }
-                    lastTickIndex = nil
-                }
-        )
     }
 
-    /// 点小卡把它滑到中间：取离当前最近的那一次出现，弹簧过去，响一声。
+    /// 点小卡把它滑到中间：算离当前最近的那一次出现，改滚动位置 id，
+    /// ScrollView 自己带弹簧滑过去（原生手感），路上每过一张卡响一声。
     private func centerCard(_ item: CatalogItem, in column: Int, pitch: CGFloat) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        let n = Double(items.count)
+        guard pitch > 0, let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let n = items.count
         guard n > 0 else { return }
         let cur = offset(for: column, pitch: pitch)
-        var delta = (Double(idx) - cur).truncatingRemainder(dividingBy: n)
-        if delta > n / 2 { delta -= n }
-        if delta < -n / 2 { delta += n }
-        let targetMaster = dir(column) * ((cur + delta) - phase(column))
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
-            masterOffset = targetMaster
+        var delta = (Double(idx) - cur).truncatingRemainder(dividingBy: Double(n))
+        if delta > Double(n) / 2 { delta -= Double(n) }
+        if delta < -Double(n) / 2 { delta += Double(n) }
+        // 当前滚动位置（卡片单位）+ 要走的张数（偶数列顺着走、奇数列反着走），夹在锚点范围里。
+        let curAnchor = Int(round(Double(scrollOffset / pitch)))
+        let target = max(0, min(n * 4 - 1, curAnchor + Int(round(dir(column) * delta))))
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.95)) {
+            scrollID = target
         }
     }
 }
