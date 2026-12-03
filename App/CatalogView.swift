@@ -316,8 +316,7 @@ private struct TopBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// 搜索头（搜索框 + 分类标签）高度的传递键：网格默认就要让卡片顶上去，
-/// 顶上只留药丸那排的空，搜索头那块的高度要从顶栏高度里扣掉。
+/// 搜索头（搜索框 + 分类标签）高度的传递键：照量备用，网格不再用它扣空。
 private struct FilterHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -327,15 +326,15 @@ struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
     @Environment(\.colorScheme) private var scheme
-    /// 顶栏高度（药丸那排 + 搜索头）：网格的 ScrollView 顶上要留出这么多空，
-    /// 静止时第一排卡片正好在顶栏下边；往上滑卡片就从顶栏后边穿过去、藏在后边。
+    /// 顶栏高度（药丸那排 + 搜索头）：堆叠页和 iPad 页顶上要垫出这么多空；
+    /// 网格不再垫空，置顶卡片默认就贴在顶栏后边。
     @State private var topBarHeight: CGFloat = 0
-    /// 搜索头（搜索框 + 分类标签）的高度：网格默认就让卡片顶上去，
-    /// 顶上只留药丸那排的空，搜索头这块不留——第一排置顶卡片默认就贴在
-    /// 标签后边、从毛玻璃顶栏后边透出来，不用等上滑才上去。
+    /// 搜索头（搜索框 + 分类标签）的高度：照量备用，网格不再用它扣空。
     @State private var filterHeaderHeight: CGFloat = 0
-    /// 网格顶上留的空：顶栏高度扣掉搜索头，只留药丸那排。
-    private var gridTopInset: CGFloat { max(0, topBarHeight - filterHeaderHeight) }
+    /// 网格顶上留的空：0——置顶卡片默认就贴在顶栏后边、从液态玻璃后边透出来，
+    /// 不用等上滑才上去。顶栏高度照量（堆叠和 iPad 页垫顶用）；搜索头高度
+    /// 照量但网格不再用它扣空，留着备用。
+    private var gridTopInset: CGFloat { 0 }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -441,8 +440,9 @@ struct CatalogView: View {
     var body: some View {
         NavigationStack {
             // 顶栏（药丸那排在最上边、搜索头在它下边）钉死不动，内容垫在它下边：
-            // 网格的 ScrollView 顶到最上边（状态栏下），卡片往上滑就从顶栏后边
-            // 穿过去、藏在它后边，顶到 iPhone/iPad 那排。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
+            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认就贴在顶栏后边、
+            // 从液态玻璃后边透出来，不用滑；往上滑卡片继续从顶栏后边穿过去、藏在它后边。
+            // 列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
             ZStack(alignment: .top) {
                 if segment == 0 {
                     discoverView
@@ -451,8 +451,8 @@ struct CatalogView: View {
                 }
 
                 // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
-                // 底色用毛玻璃（不盖死）：卡片从后边穿过去时透出来、看得见，
-                // 一直顶到药丸那排；不透的纯色会把卡片盖住，看着像只到标签那儿就停了。
+                // 底色用液态玻璃（不要磨砂）：卡片从后边穿过去时透出来、看得见，
+                // 一直顶到药丸那排；磨砂会把卡片糊住、看不清。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
                     HStack(spacing: 12) {
@@ -507,7 +507,7 @@ struct CatalogView: View {
                     }
 
                 }
-                .background(.ultraThinMaterial)
+                .modifier(LiquidGlassTopBar())
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
@@ -1169,6 +1169,19 @@ struct LiquidGlassBar: ViewModifier {
             content
                 .background(.white.opacity(0.06))
                 .clipShape(Capsule())
+        }
+    }
+}
+
+/// 顶栏底色：液态玻璃（不要磨砂）。iOS 26+ 用透明系统液态玻璃，
+/// 低版本回退半透明，让卡片从后边穿过去时透出来、看得见。
+/// 顶栏是整条的矩形，不用胶囊形状。
+private struct LiquidGlassTopBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: Rectangle())
+        } else {
+            content.background(.white.opacity(0.06))
         }
     }
 }

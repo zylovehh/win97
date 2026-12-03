@@ -327,7 +327,36 @@ private enum ManagedWallpaperStore {
 /// 全部版本/扩展的 descriptors），在册就列，不管是谁刷的、有没有回执；
 /// 删除也按扫到的当前路径来，回执对上的删完顺手清账。实时扫没成
 ///（定位不到容器/拿不到通行证）时降级按账本显示，跟老版一样。
+/// 管理页刷入列表里一张的封面小图（跟导入页卡片一样的图，导入库里抠的）。
+/// 有图显示图，没图显示占位，不挡行里的字。
+private struct ManageThumb: View {
+    let url: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(.quaternary)
+                    .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+            }
+        }
+        .frame(width: 44, height: 76)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task(id: url) {
+            guard let url, let data = try? Data(contentsOf: url),
+                  let loaded = UIImage(data: data) else { return }
+            image = loaded
+        }
+    }
+}
+
 private struct ReceiptManageView: View {
+    /// 导入库（找已装壁纸的封面图用：回执有包名就去库里找同名那张的封面）。
+    @EnvironmentObject private var state: AppState
     @State private var liveEntries: [LiveDescriptor]?
     @State private var receipts: [InstallReceipt] = []
     @State private var scanNote = ""
@@ -608,9 +637,19 @@ private struct ReceiptManageView: View {
 
     /// 紧凑一行：名字 + UUID 前 8 位 · 版本，右侧时间；左滑删除，点开看完整信息。
     /// （ScrollView 里 SwiftUI 自带的 swipeActions 不生效，这里用手写的左滑。）
+    /// 这张已装壁纸的封面图地址：回执有包名就去导入库里找同名那张包的封面。
+    /// 导入库里没有（比如是很久以前装的、库里删了）就没图，行里显示占位。
+    private func thumbURL(for entry: LiveDescriptor) -> URL? {
+        guard let name = entry.receipt?.packageName,
+              let pkg = state.importedPackages.first(where: { $0.displayName == name }) else { return nil }
+        return state.importedThumbURL(pkg)
+    }
+
     private func liveRow(_ entry: LiveDescriptor) -> some View {
         SwipeToDelete(onDelete: { deleteTarget = entry }) {
             HStack(alignment: .center, spacing: 8) {
+                // 封面小图：跟导入页卡片一样的图（导入库里抠的），没有就显示占位。
+                ManageThumb(url: thumbURL(for: entry))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(entry.displayName)

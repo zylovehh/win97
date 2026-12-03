@@ -126,6 +126,8 @@ struct CatalogStackView: View {
                     }
                     // 卡片层：固定盖在滚动层上面，位置只由 scrollOffset 算，
                     // 不跟 ScrollView 的内容一起动，猛甩也不会被带出屏幕。
+                    // 这层本身不吃手势（手指拖动要透过去、落到下面的 ScrollView 上，
+                    // 不然堆叠页滑不动）；每张卡自己重新打开点按（见 stackColumn 里）。
                     HStack(alignment: .top, spacing: gap) {
                         ForEach(0..<cols, id: \.self) { column in
                             stackColumn(column, width: colW, height: geo.size.height)
@@ -133,6 +135,7 @@ struct CatalogStackView: View {
                     }
                     .padding(.horizontal, pad)
                     .frame(maxWidth: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
                 }
             }
         }
@@ -233,6 +236,9 @@ struct CatalogStackView: View {
                     onTapToCenter: { centerCard(card.item, in: column, pitch: pitch) }
                 )
                 .position(x: colW / 2, y: card.centerY)
+                // 卡片层整层关了点按（让拖动透到 ScrollView），卡片自己重新打开，
+                // 不然点中间卡进详情、点小卡滑到中间、下载/红心都按不动。
+                .allowsHitTesting(true)
             }
         }
         .frame(width: colW, height: H)
