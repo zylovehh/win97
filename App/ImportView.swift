@@ -233,8 +233,7 @@ struct ImportView: View {
                         if containerBusy {
                             ProgressView("正在拆包…")
                                 .padding()
-                                .background(.ultraThinMaterial)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .modifier(LiquidGlassCard(cornerRadius: 12))
                         }
                     }
                 }
@@ -1329,7 +1328,7 @@ private struct ImportDetailView: View {
                             .controlSize(.small)
                     }
                     .padding(28)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+                    .modifier(LiquidGlassCard(cornerRadius: 28))
                     .overlay(RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.25), lineWidth: 1))
                     .shadow(radius: 20)
                 }
@@ -1653,5 +1652,20 @@ private struct ImportDetailView: View {
             return String(path[range.lowerBound...])
         }
         return path
+    }
+}
+
+/// 圆角卡片底：iOS 26+ 液态玻璃，低版本回退半透明白。
+/// 磨砂（毛玻璃）彻底去掉，这里不用任何 Material。
+private struct LiquidGlassCard: ViewModifier {
+    let cornerRadius: CGFloat
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius))
+        } else {
+            content
+                .background(Color.white.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        }
     }
 }

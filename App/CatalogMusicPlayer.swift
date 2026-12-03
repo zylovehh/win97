@@ -637,7 +637,7 @@ struct CatalogPlaylistView: View {
                     Text("每次进 App 默认回到 10%。")
                 }
             }
-            // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录（毛玻璃）。
+            // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录（不用磨砂）。
             .scrollContentBackground(.hidden)
             .navigationTitle("歌单")
             .navigationBarTitleDisplayMode(.inline)
@@ -651,8 +651,9 @@ struct CatalogPlaylistView: View {
                     Task { addMessage = await player.addLocalSong(from: url) }
                 }
             }        }
-        // 液态玻璃：sheet 底色用超薄毛玻璃，透出后边的目录。
-        .presentationBackground(.ultraThinMaterial)
+        // 磨砂彻底去掉：sheet 底色不用超薄毛玻璃，iOS 26+ 直接透明透出后边的目录，
+        // 低版本回退半透明黑，一样不糊。
+        .modifier(SheetGlassBackground())
     }
 
     /// 歌单里的一行：歌名+歌手+时长；正在播的标一个声波图标，
@@ -681,5 +682,17 @@ struct CatalogPlaylistView: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(Color.white.opacity(0.10))
+    }
+}
+
+/// 歌单 sheet 底：iOS 26+ 直接透明，透出后边的目录；低版本回退半透明黑。
+/// 磨砂（毛玻璃）彻底去掉，这里不用任何 Material。
+private struct SheetGlassBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.presentationBackground(.clear)
+        } else {
+            content.presentationBackground(Color.black.opacity(0.6))
+        }
     }
 }

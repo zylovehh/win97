@@ -482,8 +482,7 @@ struct CatalogView: View {
                                     .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
                                     .background {
                                         if segment == value {
-                                            Capsule()
-                                                .fill(Color.white.opacity(0.18))
+                                            SegmentSelectedBackground()
                                                 .matchedGeometryEffect(id: "segmentPill", in: segmentNS)
                                         }
                                     }
@@ -1146,6 +1145,18 @@ private struct LiquidGlassCircle: ViewModifier {
 }
 
 /// 液态透明分段条外框：iPhone / iPad 共用。
+/// 选中那段的小药丸底：iOS 26+ 液态玻璃，低版本回退半透明白。
+/// 药丸本身也要玻璃，不能只是一块白底。
+private struct SegmentSelectedBackground: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Capsule().glassEffect(.clear, in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.18))
+        }
+    }
+}
+
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
