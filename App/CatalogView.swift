@@ -523,6 +523,8 @@ struct CatalogView: View {
             }
             .onAppear {
                 if let request = state.sharedUploadRequest { handleShareUpload(request) }
+                // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
+                musicPlayer.autoplayIfNeeded()
             }
             // 缓存清理完了（V2.9）：重新拉目录（清理会把缓存的目录表和视频清掉）。
             .onReceive(NotificationCenter.default.publisher(for: .win97CacheCleaned)) { _ in

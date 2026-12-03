@@ -104,6 +104,16 @@ final class CatalogMusicPlayer: ObservableObject {
 
     // MARK: - 播放控制
 
+    /// 进软件就自己放：只在本次启动里放一次，没播过才从第一首开始；
+    /// 用户按了暂停、切了歌之后不再自动重播。
+    private var didAutoplay = false
+    func autoplayIfNeeded() {
+        guard !didAutoplay else { return }
+        didAutoplay = true
+        guard player == nil || !(player?.isPlaying ?? false) else { return }
+        if let first = allTracks.first { play(first) }
+    }
+
     /// 点歌单里的一首就播它；点正在播的那首是暂停/续播（不从头重播）。
     func play(_ track: PlaylistTrack) {
         if currentTrack?.id == track.id {
