@@ -377,7 +377,7 @@ final class CatalogMusicPlayer: ObservableObject {
         // averagePower 是分贝（-160...0），-50dB 以下当没声，0dB 当满格。
         let power = player.averagePower(forChannel: 0)
         let raw = min(1, max(0, (power + 50) / 50) * 1.15)
-        level = level * 0.3 + raw * 0.7
+        level = level * 0.3 + Double(raw) * 0.7
         maybeSaveResume()
     }
 

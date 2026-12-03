@@ -272,7 +272,7 @@ struct CachedCoverImage: View {
             // 滑起来新卡片的图再多也不会卡主线程、不会一顿一顿。
             // 解完才显示（preparingForDisplay 把像素解好，显示那一下不卡）。
             let fallback = fallbackURLString
-            let img = await Task.detached(priority: .userInitiated) {
+            let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let data = ThumbnailDiskCache.shared.data(for: urlString),
                    let raw = UIImage(data: data) {
                     return raw.preparingForDisplay() ?? raw
