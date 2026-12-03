@@ -76,8 +76,8 @@ struct ImportView: View {
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            // 26 系统用：配对文件下载/导入入口，只在 iOS 26 的手机上显示。
-                            if isIOS26 {
+                            // 配对文件下载/导入入口：17/18/26 的手机自己生成不了配对文件才显示，27 能自配对不显示。
+                            if showsPairingSection {
                                 pairingSection
                             }
                             if state.importedPackages.isEmpty {
@@ -288,17 +288,17 @@ struct ImportView: View {
         }
     }
 
-    /// 26 系统用配对区：26 的手机自己生成不了配对文件，27 不显示。
+    /// 配对文件导入区：17/18/26 的手机自己生成不了配对文件，27 能自配对不显示。
     private var pairingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("配对文件（26 系统用）").font(.headline)
+            Text("配对文件（17/18/26 系统用）").font(.headline)
             Button("下载配置文件") { showPairingPicker = true }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 28).padding(.vertical, 12)
                 .glassCapsule()
                 .buttonStyle(PressBounceButtonStyle())
-            Text("26 的手机自己生成不了配对文件：先在电脑上连 USB 生成，传到手机上（隔空投送，或存到文件 App），再点上面按钮选那个 .plist 导进来。")
+            Text("17/18/26 的手机自己生成不了配对文件：先在电脑上连 USB 生成，传到手机上（隔空投送，或存到文件 App），再点上面按钮选那个 .plist 导进来。手机上没有电脑时，也可以用 SideStore 这类工具在本机生成配对文件再导入。")
                 .font(.caption).foregroundStyle(.secondary)
             if state.pairingLoaded {
                 Text("配对文件已导入：\(state.pairingDescription)")
@@ -363,11 +363,12 @@ struct ImportView: View {
         }
     }
 
-    /// 只在 iOS 26 的手机上显示配对文件下载入口：26 的手机自己生成不了
-    /// 配对文件，27 的手机能自己生成，不需要这步。用本机系统版本判断
-    ///（App 就跑在这台手机上），不走 deviceInfo（没配对文件时读不到）。
-    private var isIOS26: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
+    /// 17/18/26 的手机显示配对文件导入入口：这些系统自己生成不了配对文件，
+    /// 27 的手机能自己生成（开发者模式里的自配对入口 18 起才有，17 也算进来），
+    /// 不需要这步。用本机系统版本判断（App 就跑在这台手机上），
+    /// 不走 deviceInfo（没配对文件时读不到）。
+    private var showsPairingSection: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion != 27
     }
 
     /// 清除已安装：只重索引，不直接删系统描述符文件。
