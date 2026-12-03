@@ -730,7 +730,16 @@ struct CatalogView: View {
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
     private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
-        ScrollView {
+        // iPhone 网格才卡上下边：ScrollView 顶边卡在分类那排下边（chipsBottom），
+        // 卡片上滑到这里就停，不超过标题栏（之前 clipShape 那套裁不准，卡片照样
+        // 盖过标题栏，已删）；底边通到屏幕最底下，下边卡片从最底下出来。
+        // iPad / 列表不卡，照旧。
+        let clampTop = (segment == 0 && !state.listMode)
+        let scrollTopPad: CGFloat = clampTop ? chipsBottom : 0
+        // 内容顶距：ScrollView 顶边已卡在分类下边，内容再垫（顶栏高 - 分类下边），
+        // 卡片就贴在顶栏下边、整张露出来。
+        let contentTopPad: CGFloat = clampTop ? max(0, topBarHeight - chipsBottom) : topInset
+        return ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
                     NavigationLink(value: item.id) {
@@ -749,11 +758,10 @@ struct CatalogView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.top, topInset)
+            .padding(.top, contentTopPad)
         }
-        // 上滑上限：卡片顶边最多到分类那排下边（chipsBottom），再往上就被裁掉，
-        // 不盖分类、不碰搜索和药丸；分类没露出来时（列表/iPad 页）不裁。
-        .clipShape(Rectangle().offset(y: (segment == 0 && !state.listMode) ? chipsBottom : 0))
+        .padding(.top, scrollTopPad)
+        .ignoresSafeArea(edges: .bottom)
     }
 
     /// 下载完直接交安装页：设当前包 + 切到“安装”页，用户在那点安装。
