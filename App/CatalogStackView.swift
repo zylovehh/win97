@@ -5,7 +5,7 @@ import SwiftUI
 /// 带标题、副标题和下载按钮；往上下离中间越远卡片一级一级变小变窄，
 /// 最后收成只露首字的细条，不是都一样小。
 /// 拖一列：该列跟手，其余列反方向同幅滑；松手回弹吸附到整卡；
-/// 闲时各列按相反方向自动轮播；点小卡把它滑到中间。
+/// 点小卡把它滑到中间。不滑动的时候卡片自己不动，不自动轮播。
 /// 拖动时手指滑过一张卡的边界就响一声咯哒声，跟手走，不只停稳了才响。
 /// 猛地一甩：按甩出去的速度再多滑几张、自己滑过去落稳，带惯性。
 /// 每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
@@ -27,16 +27,10 @@ struct CatalogStackView: View {
     @State private var dragColumn: Int = -1
     /// 本次拖动的竖向位移（点，+ 向下）。
     @State private var dragDy: CGFloat = 0
-    /// 上次用户动手的时间：4 秒内不自动轮播，别跟手打架。
-    @State private var lastInteract = Date.distantPast
-    /// 前台/后台：切到后台自动轮播要停，不然咯哒声在后台还一直响。
-    @Environment(\.scenePhase) private var scenePhase
     /// 拖动时上次响过咯哒声的卡位：手指滑过一张卡的边界就响一声，跟手走。
     @State private var lastTickIndex: Int? = nil
-    /// 动画滑行时上次响过咯哒声的卡位（猛甩/点小卡/自动轮播走这条，拖动走 lastTickIndex）。
+    /// 动画滑行时上次响过咯哒声的卡位（猛甩/点小卡走这条，拖动走 lastTickIndex）。
     @State private var lastAnimatedTickIndex: Int? = nil
-    /// 自动轮播：每 2.8 秒推一格。
-    @State private var autoTimer = Timer.publish(every: 2.8, on: .main, in: .common).autoconnect()
 
     private var columnCount: Int {
         UIDevice.current.userInterfaceIdiom == .pad ? 3 : 2
@@ -60,24 +54,15 @@ struct CatalogStackView: View {
         }
         .clipped()
         .onChange(of: masterOffset) { _, newValue in
-            // 动画滑行中（猛甩/点小卡/自动轮播）每过一张卡的边界响一声，跟手走。
+            // 动画滑行中（猛甩/点小卡）每过一张卡的边界响一声，跟手走。
             let idx = Int(round(newValue))
             if lastAnimatedTickIndex != idx {
                 lastAnimatedTickIndex = idx
                 ClickSound.shared.play()
             }
         }
-        .onReceive(autoTimer) { _ in
-            // 切后台就不轮播：后台还一直走，咯哒声在后台也响个不停。
-            guard !items.isEmpty, dragColumn < 0, scenePhase == .active,
-                  Date().timeIntervalSince(lastInteract) > 4 else { return }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
-                masterOffset += 1
-            }
-        }
         .onAppear {
             ClickSound.shared.prepare()
-            lastInteract = Date()
         }
     }
 
@@ -187,7 +172,6 @@ struct CatalogStackView: View {
                     if dragColumn < 0 { dragColumn = column }
                     guard dragColumn == column else { return }
                     dragDy = value.translation.height
-                    lastInteract = Date()
                     // 跟手响：手指滑过一张卡的边界就响一声，别只在停稳了才响。
                     let idx = Int(round(offset(for: column, pitch: pitch)))
                     if lastTickIndex != idx {
@@ -218,7 +202,6 @@ struct CatalogStackView: View {
                         masterOffset = target
                     }
                     lastTickIndex = nil
-                    lastInteract = Date()
                 }
         )
     }
@@ -236,7 +219,6 @@ struct CatalogStackView: View {
         withAnimation(.spring(response: 0.55, dampingFraction: 0.95)) {
             masterOffset = targetMaster
         }
-        lastInteract = Date()
     }
 }
 
