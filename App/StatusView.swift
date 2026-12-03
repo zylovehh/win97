@@ -501,6 +501,9 @@ private struct StatusHistoryPage: View {
 private struct StatusLogPage: View {
     @EnvironmentObject private var state: AppState
 
+    /// 要分享的日志内容：跟页面上显示的是同一份（最近 60 行）。
+    private var logText: String { InstallLog.shared.tail(60) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -510,13 +513,22 @@ private struct StatusLogPage: View {
                         .textSelection(.enabled)
                 }
                 Text("安装日志（可长按复制）").font(.headline)
-                Text(InstallLog.shared.tail(60))
+                Text(logText)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
             .navigationTitle("应用失败异常诊断日志")
+            // 右上角一键分享：点一下弹出分享单，把这份日志发出去（发给妹妹看也行）。
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: logText) {
+                        Label("分享日志", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(logText.isEmpty)
+                }
+            }
         }
     }
 
