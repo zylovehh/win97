@@ -21,6 +21,23 @@ enum KernelDirectInstaller {
     private static let backupKeepCount = 3
     private static let backupDirName = "kernel-backups"
 
+    /// 越狱检测：只看越狱留下的常见痕迹（Cydia、Substrate、ssh 等）。
+    /// 检出越狱就跳过内核链——越狱已经把沙盒打开了，不用再逃逸。
+    private static func isJailbroken() -> Bool {
+        let fm = FileManager.default
+        let traces = [
+            "/Applications/Cydia.app",
+            "/Library/MobileSubstrate/MobileSubstrate.dylib",
+            "/usr/sbin/sshd",
+            "/usr/bin/sshd",
+            "/bin/bash",
+            "/etc/apt",
+            "/private/var/lib/apt",
+            "/usr/lib/libjailbreak.dylib",
+        ]
+        return traces.contains { fm.fileExists(atPath: $0) }
+    }
+
     // MARK: - 入口
 
     /// 内核直刷安装。调用方先确认 isDeviceSupported()，UI 上要有风险提示。
@@ -56,18 +73,25 @@ enum KernelDirectInstaller {
         }
 
         // 3. 跑链（后台线程，最多两试）
-        progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
-        let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-            if KernelExploit.run(log: log) { return true }
-            log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
-            return KernelExploit.run(log: log)
-        }.value
-        guard ok else {
-            throw RestoreTest.StepError(step: "内核链",
-                            detail: "内核读写没建立。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
-                                + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+        // 越狱手机跳过：越狱已经把沙盒打开了，逃逸没必要跑（跑了还可能崩），
+        // 后面写文件直接用普通文件操作就行。逃逸代码本身一个字没动。
+        if isJailbroken() {
+            log("越狱手机：沙盒已经是开的，跳过内核链，直接写。")
+            report["exploit"] = "skipped-jailbreak"
+        } else {
+            progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
+            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                if KernelExploit.run(log: log) { return true }
+                log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
+                return KernelExploit.run(log: log)
+            }.value
+            guard ok else {
+                throw RestoreTest.StepError(step: "内核链",
+                                detail: "内核读写没建立。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+                                    + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+            }
+            report["exploit"] = "ok"
         }
-        report["exploit"] = "ok"
 
         // 4. 找壁纸库（逃逸后直接扫）
         progress("正在找壁纸库…", 0.35)
