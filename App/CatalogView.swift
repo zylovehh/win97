@@ -569,13 +569,8 @@ struct CatalogView: View {
 
     private var discoverView: some View {
         VStack(spacing: 8) {
-            // 搜索框、分类、管理员行只留在网格模式：列表（堆叠）模式下不要，
-            // 堆叠顶部紧贴页头，不留大段空隙。切模式时搜索头淡出淡入，别硬闪。
-            if !state.listMode {
-                discoverFilterHeader
-                    .transition(.opacity)
-            }
-
+            // 搜索头（搜索框、分类、管理员行）不固定在顶上：它跟着网格一起滚，
+            // 往上滑它就滑走，卡片能顶到 iPhone/iPad 药丸下边。列表（堆叠）模式下不要。
             if store.loading && store.items.isEmpty {
                 ProgressView("正在拉目录…")
                 Spacer()
@@ -606,7 +601,7 @@ struct CatalogView: View {
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems)
+                catalogGrid(for: filteredItems, showFilterHeader: true)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -670,26 +665,33 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    private func catalogGrid(for items: [CatalogItem]) -> some View {
+    /// showFilterHeader：iPhone 页才把搜索头（搜索框、分类、管理员行）放进网格的
+    /// 滚动内容里——往上滑它就滑走，卡片能顶到 iPhone/iPad 药丸下边；iPad 页不要。
+    private func catalogGrid(for items: [CatalogItem], showFilterHeader: Bool = false) -> some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(items) { item in
-                    NavigationLink(value: item.id) {
-                        CatalogCard(
-                            item: item,
-                            downloaded: store.isDownloaded(item),
-                            downloading: store.downloadingIDs.contains(item.id),
-                            favorites: favorites,
-                            isAdmin: accountStore.currentUser != nil,
-                            adminBusy: adminBusy,
-                            onDownload: { await downloadAndInstall(item) },
-                            onTogglePin: { Task { await adminTogglePin(item) } }
-                        )
-                    }
-                    .buttonStyle(.plain)
+            VStack(spacing: 8) {
+                if showFilterHeader {
+                    discoverFilterHeader
                 }
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(items) { item in
+                        NavigationLink(value: item.id) {
+                            CatalogCard(
+                                item: item,
+                                downloaded: store.isDownloaded(item),
+                                downloading: store.downloadingIDs.contains(item.id),
+                                favorites: favorites,
+                                isAdmin: accountStore.currentUser != nil,
+                                adminBusy: adminBusy,
+                                onDownload: { await downloadAndInstall(item) },
+                                onTogglePin: { Task { await adminTogglePin(item) } }
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal)
             }
-            .padding(.horizontal)
         }
     }
 
