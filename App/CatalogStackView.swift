@@ -123,7 +123,12 @@ struct CatalogStackView: View {
                     }
                     .padding(.horizontal, pad)
                     .frame(maxWidth: .infinity, alignment: .top)
-                    .gesture(
+                    // 注意：这里必须用 highPriorityGesture，不能用普通 gesture——
+                    // 中间那张大卡是 NavigationLink（点进详情页），小卡和按钮也都
+                    // 是可点的；普通 gesture 抢不过它们，按住拖不动、松手就直接
+                    // 进了详情页。highPriorityGesture 让拖动优先：手指一动卡片就
+                    // 跟手走；只点不拖时拖动不激活，点按照常进详情页/滑到中间。
+                    .highPriorityGesture(
                         DragGesture(minimumDistance: 2)
                             .onChanged { value in
                                 // 手指再按下来：正在滑行的任务停掉，卡片跟手指走。
