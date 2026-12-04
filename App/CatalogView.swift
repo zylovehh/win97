@@ -710,6 +710,18 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
+    /// 把视图的上边裁掉 topInset 那么高：只留 topInset 下边的部分。
+    /// 用来卡网格上滑——卡片往上滑到顶栏底边就被裁掉，不盖分类、不碰搜索和药丸。
+    /// 只裁渲染，不动布局；ScrollView 该怎么滑还怎么滑。
+    /// 注意：光靠 ScrollView 外头的 .padding(.top) 卡不住——V2.9.14 实测卡片照样
+    /// 冲到屏幕顶上（顶边到 07:50 那张图的位置），所以再加这一层硬裁。
+    private struct TopClippedRect: Shape {
+        var topInset: CGFloat
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.minY + topInset, width: rect.width, height: max(0, rect.height - topInset)))
+        }
+    }
+
     private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
         // iPhone 网格才卡上下边：ScrollView 顶边卡在顶栏底边（topBarHeight），
         // 卡片上滑到这里就停，不超过标题栏、不进药丸。
@@ -748,6 +760,9 @@ struct CatalogView: View {
         }
         .padding(.top, scrollTopPad)
         .ignoresSafeArea(edges: .bottom)
+        // 硬裁：卡片上滑到顶栏底边（topBarHeight）就裁掉，不盖分类、不碰搜索和药丸。
+        // iPad / 列表不裁（topInset 为 0，裁出来跟原来一样）。
+        .clipShape(TopClippedRect(topInset: clampTop ? topBarHeight : 0))
     }
 
     /// 下载完直接交安装页：设当前包 + 切到“安装”页，用户在那点安装。
@@ -1227,7 +1242,7 @@ struct RoundGlassButtonStyle: ButtonStyle {
 /// 停了就停在原位；点一下弹歌单。跳动幅度直接读播放器的音量表读数（level 0...1），
 /// 音量表 0.08 秒刷一次，按钮就跟着 0.08 秒缓动一次，连起来就是跟着音乐跳。
 /// 放歌的时候每 0.8 秒飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
-/// 一次最多 4 个，不挡按钮和字；歌停了就不飘了。
+/// 一次最多 4 个，不挡按钮和字；歌停了就不飘了。音符用红色、字大一号加粗，明显一点。
 private struct MusicBounceButton: View {
     @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
@@ -1246,7 +1261,9 @@ private struct MusicBounceButton: View {
             }
             .buttonStyle(RoundGlassButtonStyle())
             .offset(y: player.isPlaying ? -player.level * 8 : 0)
-            .scaleEffect(player.isPlaying ? 1 + player.level * 0.14 : 1)
+            // 跳动只缩小再放大回按钮本身大小，不超过按钮：音量越大缩得越小（最小 0.86），
+            // 音量小了就弹回原大，永远不大过按钮本身。
+            .scaleEffect(player.isPlaying ? 1 - player.level * 0.14 : 1)
             .animation(.easeOut(duration: 0.08), value: player.level)
         }
         // 放歌时每 0.8 秒飘一个小音符；停了就停掉（task 跟着 isPlaying 走，自动取消）。
@@ -1282,12 +1299,12 @@ private struct FloatingNoteView: View {
     let note: FloatingNote
     let onDone: () -> Void
     @State private var y: CGFloat = 0
-    @State private var opacity: Double = 0.7
+    @State private var opacity: Double = 1.0
 
     var body: some View {
         Text(note.symbol)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.white)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(.red)
             .opacity(opacity)
             .offset(x: note.x, y: y)
             .onAppear {
