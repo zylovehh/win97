@@ -267,6 +267,10 @@ struct CachedCoverImage: View {
                     .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
             }
         }
+        // 滑动时 LazyVGrid 会复用卡片：旧图的 @State 还在，新图没来之前，
+        // 卡片会先露一张错位的旧图、等新图到了才回正。地址一变就先把旧图清掉，
+        // 只露占位，等新图到了再显示，就不闪错位的图了。
+        .onChange(of: urlString) { _, _ in image = nil }
         .task(id: urlString) {
             // 读缓存、下载、解码全在后台线程做，主线程只负责显示：
             // 滑起来新卡片的图再多也不会卡主线程、不会一顿一顿。
