@@ -153,6 +153,27 @@ enum PackageCanvas {
 
 /// 封面图本地缓存：只缓存 JPG 静态封面，上限 50MB，满了删最旧的；视频不缓存。
 /// 键是封面地址的 SHA256，文件名与地址一一对应。
+/// 封面图内存缓存：解好的图放内存里，滑回去直接拿，不用重新读盘解码。
+/// 只有磁盘缓存的话，滑下去再滑回来每张卡都要重新读盘+解码，看着就是重新加载。
+/// 跟 SDWebImage 一样做两级缓存（内存+磁盘），内存命中立刻显示。
+/// NSCache 自己管内存压力，系统紧张时自动清，不用我们操心。
+final class ThumbnailMemoryCache {
+    static let shared = ThumbnailMemoryCache()
+    private let cache = NSCache<NSString, UIImage>()
+    private init() {
+        // 内存里最多留 100MB 的解好图，超了最久没用的先出局。
+        cache.totalCostLimit = 100 * 1024 * 1024
+    }
+    func image(for urlString: String) -> UIImage? {
+        cache.object(forKey: urlString as NSString)
+    }
+    func store(_ image: UIImage, for urlString: String) {
+        // 按像素数算代价（宽×高×4 字节），大图占得多、先出局。
+        let cost = Int(image.size.width * image.size.height * 4)
+        cache.setObject(image, forKey: urlString as NSString, cost: cost)
+    }
+}
+
 final class ThumbnailDiskCache {
     static let shared = ThumbnailDiskCache()
     private let dir: URL
@@ -275,18 +296,29 @@ struct CachedCoverImage: View {
             // 读缓存、下载、解码全在后台线程做，主线程只负责显示：
             // 滑起来新卡片的图再多也不会卡主线程、不会一顿一顿。
             // 解完才显示（preparingForDisplay 把像素解好，显示那一下不卡）。
+            // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
+            if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
+                image = mem
+                return
+            }
             let fallback = fallbackURLString
             let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let data = ThumbnailDiskCache.shared.data(for: urlString),
                    let raw = UIImage(data: data) {
-                    return raw.preparingForDisplay() ?? raw
+                    let decoded = raw.preparingForDisplay() ?? raw
+                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+                    return decoded
                 }
                 if let raw = await Self.load(urlString, cacheKey: urlString) {
-                    return raw.preparingForDisplay() ?? raw
+                    let decoded = raw.preparingForDisplay() ?? raw
+                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+                    return decoded
                 }
                 if let fallback,
                    let raw = await Self.load(fallback, cacheKey: urlString) {
-                    return raw.preparingForDisplay() ?? raw
+                    let decoded = raw.preparingForDisplay() ?? raw
+                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+                    return decoded
                 }
                 return nil
             }.value
@@ -903,7 +935,14 @@ private struct CatalogCard: View {
                 ZStack {
                     if playingVideo, let url = coverVideoURL {
                         // 点了播放键：卡片里静音循环播预览视频。
-                        InlineVideoCover(url: url)
+                        // 底下先垫一张静态封面：视频从网上拉、头几帧没到之前，
+                        // 卡片不会黑着没反应，先看着静态图，等视频到了再盖上去。
+                        ZStack {
+                            if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
+                                CachedCoverImage(urlString: item.thumbnailURL)
+                            }
+                            InlineVideoCover(url: url)
+                        }
                     } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
                         // 默认显示 JPG 静态封面（走本地磁盘缓存），不自动播视频。
                         CachedCoverImage(urlString: item.thumbnailURL)
