@@ -33,9 +33,14 @@ struct CatalogStackView: View {
     /// 叠加层盖在 ScrollView 上面、ScrollView 收不到手势，滚动全靠这个手势驱动；
     /// 卡片按钮是 Button，点按照常走（不再用 allowsHitTesting(false) 拦掉整层）。
     @State private var dragOffset: CGFloat = 0
-    /// 猛甩后的滑行任务：松手时的速度按指数衰减，卡片自己往前滑、越滑越慢，
-    /// 停稳后对齐到最近的锚点；手指再按下来或点小卡就取消它。
-    @State private var flingTask: Task<Void, Never>? = nil
+    /// 猛甩后的滑行：松手时的速度按指数衰减，卡片自己往前滑、越滑越慢，
+    /// 停稳后对齐到最近的锚点；手指再按下来或点小卡就停掉它。
+    /// 滑行跟着屏幕刷新走（TimelineView 每帧推一次），不是手动计时器，
+    /// 滑起来不掉帧；拖动那块不动，手指拖还是跟手走。
+    @State private var flingVelocity: CGFloat = 0
+    @State private var flingLastDate: Date? = nil
+    @State private var flingStartDate: Date? = nil
+    @State private var flingActive: Bool = false
     /// 咯哒声上次响过的卡位：滚动中每过一张卡的边界响一声。
     @State private var lastTickIndex: Int? = nil
     /// 滚动位置 id（起步定到中间、点小卡滑到中间用；平时不碰它）。
@@ -73,7 +78,10 @@ struct CatalogStackView: View {
             let cycle = CGFloat(n) * pitch
             let contentHeight = cycle * 4
             ScrollViewReader { scrollProxy in
-                ZStack(alignment: .top) {
+                // 滑行跟屏幕刷新走：TimelineView 每帧给一个时间，
+                // advanceFling 按真实时间差推滑行，不掉帧。
+                TimelineView(.animation) { timeline in
+                    ZStack(alignment: .top) {
                     // 滚动层：只放透明占位 + 锚点（点小卡滑到中间、起步定到中间用），
                     // 卡片不在里面，不会被滚动带走，猛甩也不会出现空白。
                     ScrollView(.vertical, showsIndicators: false) {
@@ -103,8 +111,7 @@ struct CatalogStackView: View {
                         // 目录刚拉到（条数从 0 变成 N）：无动画跳到中间锚点，
                         // 布局是按圈循环的，跳过去画面一模一样，只是上下都能滑了。
                         guard newCount > 0 else { return }
-                        flingTask?.cancel()
-                        flingTask = nil
+                        flingActive = false
                         var t = Transaction()
                         t.disablesAnimations = true
                         withTransaction(t) { scrollID = newCount * 2 }
@@ -131,9 +138,8 @@ struct CatalogStackView: View {
                     .highPriorityGesture(
                         DragGesture(minimumDistance: 2)
                             .onChanged { value in
-                                // 手指再按下来：正在滑行的任务停掉，卡片跟手指走。
-                                flingTask?.cancel()
-                                flingTask = nil
+                                // 手指再按下来：正在滑行就停掉，卡片跟手指走。
+                                flingActive = false
                                 dragOffset = value.translation.height
                             }
                             .onEnded { value in
@@ -142,38 +148,26 @@ struct CatalogStackView: View {
                                 let startOffset = displayOffset
                                 dragOffset = 0
                                 scrollOffset = startOffset
-                                flingTask?.cancel()
-                                flingTask = nil
+                                flingActive = false
                                 let releaseVelocity = -value.velocity.height
                                 if abs(releaseVelocity) < 80 {
                                     snapToNearestAnchor(pitch: pitch, viewportHeight: geo.size.height)
                                 } else {
-                                    flingTask = Task { @MainActor in
-                                        var v = releaseVelocity
-                                        var offset = startOffset
-                                        var last = Date()
-                                        let start = last
-                                        while abs(v) > 80 {
-                                            try? await Task.sleep(nanoseconds: 16_000_000)
-                                            guard !Task.isCancelled else { return }
-                                            let now = Date()
-                                            let dt = min(max(now.timeIntervalSince(last), 0.001), 0.05)
-                                            last = now
-                                            if now.timeIntervalSince(start) > 3.0 { break }
-                                            offset += v * CGFloat(dt)
-                                            v *= CGFloat(exp(-dt / 0.7))
-                                            let hi = CGFloat(maxAnchor(pitch: pitch, viewportHeight: geo.size.height)) * pitch
-                                            if offset > hi { offset = hi; break }
-                                            if offset < 0 { offset = 0; break }
-                                            scrollOffset = offset
-                                        }
-                                        guard !Task.isCancelled else { return }
-                                        scrollOffset = offset
-                                        snapToNearestAnchor(pitch: pitch, viewportHeight: geo.size.height)
-                                    }
+                                    // 猛甩：记下松手速度和时间，滑行由 TimelineView
+                                    // 跟着屏幕刷新一帧帧推（见 advanceFling），
+                                    // 不是手动计时器，滑起来不掉帧。
+                                    flingVelocity = releaseVelocity
+                                    flingLastDate = Date()
+                                    flingStartDate = Date()
+                                    flingActive = true
                                 }
                             }
                     )
+                }
+                // 滑行推进：TimelineView 每帧给一个新时间，advanceFling
+                // 按真实时间差推滑行（速度指数衰减），跟屏幕刷新同步。
+                .onChange(of: timeline.date) { _, newDate in
+                    advanceFling(now: newDate, pitch: pitch, viewportHeight: geo.size.height)
                 }
                 // 咯哒声：显示偏移每过一张卡的边界响一声（拖动、滑行、对齐都走这里）。
                 .onChange(of: displayOffset) { _, newOffset in
@@ -185,8 +179,9 @@ struct CatalogStackView: View {
                 }
             }
         }
-        .clipped()
     }
+    .clipped()
+}
 
     /// 显示用的滚动偏移：平时就是 scrollOffset，手指拖动时再减去拖动量
     /// （往上拖 translation 是负，减负等于往上加，卡片跟着手指往上走）。
@@ -213,6 +208,43 @@ struct CatalogStackView: View {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
             scrollOffset = CGFloat(anchor) * pitch
             scrollID = anchor
+        }
+    }
+
+    /// 滑行推进（跟屏幕刷新走）：TimelineView 每帧给一个时间，
+    /// 按真实时间差推滑行，速度指数衰减（跟原来手动计时器一样的
+    /// 物理：速度、衰减 0.7 秒、停下条件），只是计时换成跟屏幕
+    /// 刷新同步，滑起来不掉帧。速度小了、超时 3 秒、到边就停下对齐。
+    /// 拖动那块不动，手指拖还是跟手走；堆叠样子一点没变。
+    private func advanceFling(now: Date, pitch: CGFloat, viewportHeight: CGFloat) {
+        guard flingActive, let last = flingLastDate, let start = flingStartDate else { return }
+        let dt = min(max(now.timeIntervalSince(last), 0.001), 0.05)
+        flingLastDate = now
+        if now.timeIntervalSince(start) > 3.0 {
+            flingActive = false
+            snapToNearestAnchor(pitch: pitch, viewportHeight: viewportHeight)
+            return
+        }
+        var offset = scrollOffset
+        offset += flingVelocity * CGFloat(dt)
+        flingVelocity *= CGFloat(exp(-dt / 0.7))
+        let hi = CGFloat(maxAnchor(pitch: pitch, viewportHeight: viewportHeight)) * pitch
+        if offset > hi {
+            flingActive = false
+            scrollOffset = hi
+            snapToNearestAnchor(pitch: pitch, viewportHeight: viewportHeight)
+            return
+        }
+        if offset < 0 {
+            flingActive = false
+            scrollOffset = 0
+            snapToNearestAnchor(pitch: pitch, viewportHeight: viewportHeight)
+            return
+        }
+        scrollOffset = offset
+        if abs(flingVelocity) <= 80 {
+            flingActive = false
+            snapToNearestAnchor(pitch: pitch, viewportHeight: viewportHeight)
         }
     }
 
@@ -323,8 +355,7 @@ struct CatalogStackView: View {
         guard pitch > 0, let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         let n = items.count
         guard n > 0 else { return }
-        flingTask?.cancel()
-        flingTask = nil
+        flingActive = false
         let cur = offset(for: column, pitch: pitch)
         var delta = (Double(idx) - cur).truncatingRemainder(dividingBy: Double(n))
         if delta > Double(n) / 2 { delta -= Double(n) }
