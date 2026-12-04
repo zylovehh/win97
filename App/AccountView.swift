@@ -64,6 +64,80 @@ final class AccountStore: ObservableObject {
 
     static func clearTempPassword() { tempPassword = nil }
 
+    // MARK: - 6 位验证码（给朋友在自己手机上登入用，原理是动态口令）
+
+    /// 验证码窗口：5 分钟一个窗口（300 秒）。
+    static let codeWindowSeconds: Int = 300
+
+    /// 用过的验证码（只放内存）：记“窗口号-验证码”，用过的再输就报不对。
+    /// 窗口一切换就把旧窗口的清掉，只留当前窗口和上一个窗口的。
+    static var usedCodes: Set<String> = []
+    /// 上次记用过码时是哪个窗口。
+    static var usedCodesWindow: Int = 0
+
+    /// 当前是第几个 5 分钟窗口。
+    static var currentCodeWindow: Int {
+        Int(Date().timeIntervalSince1970) / codeWindowSeconds
+    }
+
+    /// 算出某一个窗口的 6 位验证码：钥匙就是主人密码的加密结果（两台手机都一样），
+    /// 消息是窗口号；同一窗口算出来是一样的。
+    /// 取 HMAC 前 4 个字节拼成一个数，对 1000000 取余，不足 6 位前面补 0。
+    static func makeCode(window: Int) -> String {
+        let key = SymmetricKey(data: Data(ownerPasswordHash.utf8))
+        var windowBE = UInt64(window).bigEndian
+        let message = Data(bytes: &windowBE, count: 8)
+        let mac = HMAC<SHA256>.authenticationCode(for: message, using: key)
+        let bytes = [UInt8](mac)
+        var value: UInt32 = 0
+        for i in 0..<4 {
+            value = (value << 8) | UInt32(bytes[i])
+        }
+        return String(format: "%06d", Int(value % 1_000_000))
+    }
+
+    /// 主人点一下生成的当前验证码（只给界面显示用，不存盘、不写日志）。
+    static func currentCode() -> String {
+        makeCode(window: currentCodeWindow)
+    }
+
+    /// 用验证码登入：当前窗口和上一个窗口的码都认（防两台手机时间差几秒、朋友输得慢），共 10 分钟有效。
+    /// 一码一用：用过的再输就报不对。
+    /// 验对了就按临时登入处理（能导出壁纸、看不到钥匙、改不了目录、不存盘）。
+    func loginWithCode(_ code: String) -> String? {
+        let trimmed = code.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count == 6, trimmed.allSatisfy({ $0.isNumber }) else {
+            return "验证码不对或已过期。"
+        }
+        let window = Self.currentCodeWindow
+        // 窗口换了：把上上个窗口及更早的用过记录清掉，当前窗口和上一个窗口的留着防重用。
+        if Self.usedCodesWindow != window {
+            Self.usedCodes = Self.usedCodes.filter { entry in
+                let parts = entry.split(separator: "-", maxSplits: 1)
+                guard parts.count == 2, let w = Int(parts[0]) else { return false }
+                return w >= window - 1
+            }
+            Self.usedCodesWindow = window
+        }
+        // 当前窗口和上一个窗口的码都认。
+        for w in [window, window - 1] {
+            let expected = Self.makeCode(window: w)
+            if trimmed == expected {
+                let usedKey = "\(w)-\(trimmed)"
+                // 这个码已经用过了，再输也不放行。
+                if Self.usedCodes.contains(usedKey) {
+                    return "验证码不对或已过期。"
+                }
+                Self.usedCodes.insert(usedKey)
+                currentUser = "临时"
+                isTempSession = true
+                UserDefaults.standard.removeObject(forKey: currentKey)
+                return nil
+            }
+        }
+        return "验证码不对或已过期。"
+    }
+
     /// 登入：先认主人的账号密码；再认临时密码（用一次就作废，不存盘）。
     /// 不对都只报同一句。
     func login(username: String, password: String) -> String? {
@@ -188,6 +262,8 @@ private struct LoginPage: View {
     @State private var username = ""
     @State private var password = ""
     @State private var error = ""
+    @State private var code = ""
+    @State private var codeError = ""
 
     var body: some View {
         VStack(spacing: 16) {
@@ -213,6 +289,26 @@ private struct LoginPage: View {
             .disabled(username.isEmpty || password.isEmpty)
             Text("只有提前写好的管理员账号能登入，没有注册入口。")
                 .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            // 用验证码登入：主人给你发了一个 6 位验证码，输进来就能登入导出壁纸；
+            // 用一次就作废，10 分钟内有效；登进来是临时身份，看不到钥匙、改不了目录。
+            VStack(alignment: .leading, spacing: 8) {
+                Text("用验证码登入").font(.subheadline).bold()
+                Text("主人给你发了一个 6 位验证码，输进来就能登入导出壁纸；用一次就作废，10 分钟内有效。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("6 位验证码", text: $code)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numberPad)
+                if !codeError.isEmpty { Text(codeError).foregroundStyle(.red).font(.caption) }
+                Button("用验证码登入") {
+                    if let message = store.loginWithCode(code) {
+                        codeError = message
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(code.count != 6)
+            }
             Spacer()
         }
         .padding()
@@ -231,6 +327,7 @@ private struct AdminPage: View {
     @State private var tokenNote = ""
     @State private var tempPasswordInput = ""
     @State private var tempNote = ""
+    @State private var generatedCode = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -285,6 +382,26 @@ private struct AdminPage: View {
                     if !tempNote.isEmpty { Text(tempNote).font(.caption).foregroundStyle(.secondary) }
                     Text(AccountStore.hasTempPassword ? "临时密码状态：已设置" : "临时密码状态：未设置")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                Divider()
+                // 给朋友生成验证码（只有主人能看到）：点一下算出当前窗口的 6 位数，
+                // 告诉朋友，他在他手机上输进去就能登入导出壁纸；5 分钟内有效，用一次就作废。
+                // 钥匙本身不显示、不写盘、不写日志。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("给朋友生成验证码").font(.subheadline).bold()
+                    Text("点一下生成一个 6 位验证码，告诉朋友，他在他手机上输进去就能登入导出壁纸。5 分钟内有效，用一次就作废。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("生成验证码") {
+                        generatedCode = AccountStore.currentCode()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    if !generatedCode.isEmpty {
+                        Text(generatedCode)
+                            .font(.system(size: 36, weight: .bold, design: .monospaced))
+                        Text("5 分钟内有效，用一次就作废。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
