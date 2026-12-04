@@ -310,23 +310,10 @@ enum AppBuild {
     static let tag = BuildInfo.tag
 }
 
-/// 顶栏高度的传递键（量顶栏实际多高，内容顶上留出同样的空）。
-private struct TopBarHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
     @Environment(\.colorScheme) private var scheme
-    /// 顶栏高度（药丸那排 + 搜索头）：网格、堆叠、iPad 三页顶上都要垫出这么多空，
-    /// 卡片默认整张露在顶栏下边，不藏到顶栏后边去。
-    @State private var topBarHeight: CGFloat = 0
-    /// 网格顶距：整条顶栏的高度。置顶两张默认贴在顶栏下边、整张露出来，
-    /// 不再往上顶到搜索和分类后边（之前顶栏高度减去分类那截，卡片一半藏在顶栏后边）。
-    /// 上滑有上限：卡片顶边最多到分类那排下边，往上就被裁掉，不盖分类、不碰搜索和药丸。
-    private var gridTopInset: CGFloat { topBarHeight }
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
@@ -431,17 +418,12 @@ struct CatalogView: View {
 
     var body: some View {
         NavigationStack {
-            // 顶栏（药丸那排在最上边、搜索头在它下边）钉死不动，内容垫在它下边：
-            // 网格的 ScrollView 顶到最上边（状态栏下），置顶卡片默认贴在顶栏下边、
-            // 整张露出来，不用滑；往上滑卡片顶边最多到分类那排下边，再往上就被裁掉，
-            // 不盖分类、不碰搜索和药丸。列表和 iPad 页顶上留出顶栏的空，不从顶上穿。
-            ZStack(alignment: .top) {
-                if segment == 0 {
-                    discoverView
-                } else {
-                    myView
-                }
-
+            // 顶栏在上、内容在下（上下排布，不再是顶栏浮在内容上边）：
+            // 最开始的版本就是这么排的，卡片一直在顶栏下边、从不上滑进药丸里。
+            // 后来改成顶栏浮层（ZStack）后卡片能上滑进顶栏，V2.9.12/13/14/15
+            // 试了裁剪、垫边、硬裁都没彻底卡住，所以改回最开始的上下排布——
+            // ScrollView 的框就从顶栏底边开始，卡片结构上就上不去，不用再卡。
+            VStack(spacing: 0) {
                 // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
                 // 所有按钮都跟底部 dock 栏一样做液态玻璃（药丸分段条、切换钮、音乐钮、
                 // 搜索框），不再是全黑实心；分类那排是系统 bordered 钮，iOS 26 上也是玻璃。
@@ -498,15 +480,14 @@ struct CatalogView: View {
                     }
 
                 }
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
-                    }
-                )
+
+                if segment == 0 {
+                    discoverView
+                } else {
+                    myView
+                }
             }
             .background(AppBackgroundView())
-            .coordinateSpace(name: "catalogTop")
-            .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
             // 内容直接贴到状态栏下边，导航栏不留空条。
             .navigationBarTitleDisplayMode(.inline)
@@ -643,11 +624,10 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
-                .padding(.top, topBarHeight)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems, topInset: gridTopInset)
+                catalogGrid(for: filteredItems)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -710,33 +690,9 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    /// 把视图的上边裁掉 topInset 那么高：只留 topInset 下边的部分。
-    /// 用来卡网格上滑——卡片往上滑到顶栏底边就被裁掉，不盖分类、不碰搜索和药丸。
-    /// 只裁渲染，不动布局；ScrollView 该怎么滑还怎么滑。
-    /// 注意：光靠 ScrollView 外头的 .padding(.top) 卡不住——V2.9.14 实测卡片照样
-    /// 冲到屏幕顶上（顶边到 07:50 那张图的位置），所以再加这一层硬裁。
-    private struct TopClippedRect: Shape {
-        var topInset: CGFloat
-        func path(in rect: CGRect) -> Path {
-            Path(CGRect(x: rect.minX, y: rect.minY + topInset, width: rect.width, height: max(0, rect.height - topInset)))
-        }
-    }
-
-    private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
-        // iPhone 网格才卡上下边：ScrollView 顶边卡在顶栏底边（topBarHeight），
-        // 卡片上滑到这里就停，不超过标题栏、不进药丸。
-        // 注意：之前用分类那排下边 chipsBottom 卡，量出来一直是 0（named 坐标
-        // 空间在横向 ScrollView 里量不准），ScrollView 顶边就顶到屏幕最上边，
-        // 卡片一路冲进药丸里——V2.9.12 的 clipShape 和 V2.9.13 的 padding
-        // 都是这么失效的。topBarHeight 是顶栏自己量的高，一直是对的（静止时
-        // 卡片贴在顶栏下边就靠它）；没管理员行时顶栏底边就是分类下边，跟哥哥
-        // 那张图的位置一样。底边通到屏幕最底下，下边卡片从最底下出来。
-        // iPad / 列表不卡，照旧。
-        let clampTop = (segment == 0 && !state.listMode)
-        let scrollTopPad: CGFloat = clampTop ? topBarHeight : 0
-        // 内容顶距：ScrollView 顶边已卡在顶栏底边，内容不用再垫，卡片就贴在
-        // 顶栏下边、整张露出来。
-        let contentTopPad: CGFloat = clampTop ? 0 : topInset
+    /// 网格在顶栏下边（上下排布），ScrollView 的框就从顶栏底边开始，卡片结构上就
+    /// 上不去，不用再卡、不用再裁、不用再垫。底边通到屏幕最底下，下边卡片从最底下出来。
+    private func catalogGrid(for items: [CatalogItem]) -> some View {
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
@@ -756,13 +712,8 @@ struct CatalogView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.top, contentTopPad)
         }
-        .padding(.top, scrollTopPad)
         .ignoresSafeArea(edges: .bottom)
-        // 硬裁：卡片上滑到顶栏底边（topBarHeight）就裁掉，不盖分类、不碰搜索和药丸。
-        // iPad / 列表不裁（topInset 为 0，裁出来跟原来一样）。
-        .clipShape(TopClippedRect(topInset: clampTop ? topBarHeight : 0))
     }
 
     /// 下载完直接交安装页：设当前包 + 切到“安装”页，用户在那点安装。
@@ -871,11 +822,10 @@ struct CatalogView: View {
                     onTogglePin: { item in Task { await adminTogglePin(item) } }
                 )
                 .ignoresSafeArea(edges: .bottom)
-                .padding(.top, topBarHeight)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: ipadItems, topInset: gridTopInset)
+                catalogGrid(for: ipadItems)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
