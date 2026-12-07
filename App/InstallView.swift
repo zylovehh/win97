@@ -28,19 +28,19 @@ struct InstallView: View {
         return p[0] > 27 || (p[0] == 27 && p[1] >= 3)
     }
 
-    /// 分段控件下面的判定说明（照效果图话术）。
+    /// 分段控件下面的判定说明：每种方式两行——第一行是做法，第二行是支持范围。
     private var methodNote: String {
         let blocked = directMayBeBlocked
-            ? "（注意：iOS 27.3 起参照应用标「无可用通道」，直刷未必装得上。）"
+            ? "\n（注意：iOS 27.3 起参照应用标「无可用通道」，直刷未必装得上。）"
             : ""
         switch method {
         case .direct:
-            return "手动指定直刷：不管有没有配对文件，都走逃逸直写，不碰配对、不需要 VPN。" + blocked
+            return "直刷：不碰配对文件，不需要 VPN。\n支持：iOS 26.0–27.2" + blocked
         case .tunnel:
             let ready = state.hasPairingFile
                 ? ""
-                : "还没读到配对文件：先去状态页导入配对文件，再走隧道。"
-            return "手动指定隧道：走配对隧道写盘。27.2 上隧道必须回环 VPN——先开好 VPN 再点安装。" + ready
+                : "\n还没读到配对文件：先去状态页导入配对文件，再走隧道。"
+            return "隧道：走配对隧道写盘，先开好回环 VPN 配对。\n支持：iOS 18.0–27.2 beta 2（26.0–26.1、26.7.3 起除外）" + ready
         }
     }
 

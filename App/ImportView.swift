@@ -941,6 +941,8 @@ private struct ImportDetailView: View {
     /// 开启深景的结果提示（成功/失败都显示在本页，不跳深景页）。
     @State private var depthMessage = ""
     @State private var depthBusy = false
+    /// 版本范围小窗：点“版本范围”按钮时从按钮上方冒出来，显示三个安装方式的支持范围。
+    @State private var showSupportRange = false
     /// 旧格式转换询问：第一次装旧格式包时弹，问转还是按原样；答案记住后不再问。
     @State private var showConvertPrompt = false
     @State private var convertPromptDescriptor = ""
@@ -966,19 +968,35 @@ private struct ImportDetailView: View {
         UIDevice.current.systemVersion.split(separator: ".").compactMap { Int($0) }
     }
 
-    /// 直刷支持 iOS 26.2–27.2（27.3 起参照应用标「无可用通道」）。
+    /// 直刷支持 iOS 26.0–27.2（27.3 起参照应用标「无可用通道」）。
+    /// 26.0–26.1 也能走：他家 WorseQuery.swift 里 bad_query 就写着管 26.0–26.6.1，
+    /// 咱家同款路子，门就从 26.2 放到 26.0。
     /// 27.2 beta 2 这个分界用版本号分不出来（beta 和正式版都是 27.2），
     /// 代码里按 27.3 起才算堵——27.2 上到底堵没堵，见上报里的不确定清单。
     private var directSupported: Bool {
         let p = systemVersionParts
         guard p.count >= 2 else { return false }
-        if p[0] < 26 || (p[0] == 26 && p[1] < 2) { return false }
+        if p[0] < 26 { return false }
         return !directMayBeBlocked
     }
 
+    /// 隧道支持 iOS 18.0–27.2 beta 2，但 26.0–26.1 和 26.7.3 起（26 线内）不开。
+    /// 他家 session 层就这么关的：26.0–26.1 是 local-only，26.7.3 上写进去
+    /// 系统也不收录（实测 18 次都不生效）；17 上设备直接拒容器查找。
+    /// 27.2 beta 3 起版本号分不出来（都是 27.2），代码里拦不住，表里写着。
+    private var tunnelSupported: Bool {
+        let p = systemVersionParts
+        guard p.count >= 2 else { return false }
+        if p[0] < 18 { return false }
+        if p[0] > 27 { return false }
+        if p[0] == 27 && p[1] >= 3 { return false }
+        if p[0] == 26 && p[1] < 2 { return false }
+        if p[0] == 26 && (p[1] > 7 || (p[1] == 7 && p.count >= 3 && p[2] >= 3)) { return false }
+        return true
+    }
+
     /// 各安装方式在本机系统版本上能不能用；不能用的带原因。
-    /// 隧道没有版本门控（代码里只看有没有配对文件，装时再拦），
-    /// 所以按版本永远亮着。
+    /// 隧道有版本门（26.0–26.1、26.7.3 起不开），不在范围内的按灰。
     private func availability(of method: Method) -> (ok: Bool, reason: String?) {
         let version = UIDevice.current.systemVersion
         switch method {
@@ -987,42 +1005,31 @@ private struct ImportDetailView: View {
             if directMayBeBlocked {
                 return (false, "直刷：本机 iOS \(version) 不支持直刷（iOS 27.3 起参照应用标「无可用通道」）。")
             }
-            return (false, "直刷：本机 iOS \(version) 不支持直刷（直刷支持 iOS 26.2–27.2）。")
+            return (false, "直刷：本机 iOS \(version) 不支持直刷（直刷支持 iOS 26.0–27.2）。")
         case .tunnel:
-            return (true, nil)
+            if tunnelSupported { return (true, nil) }
+            return (false, "隧道：本机 iOS \(version) 不支持隧道（隧道支持 iOS 18.0–27.2 beta 2，26.0–26.1、26.7.3 起除外）。")
         case .kernel:
             if KernelExploit.isDeviceSupported() { return (true, nil) }
             return (false, "内核：" + KernelExploit.supportNote)
         }
     }
 
-    /// 不支持的方式及其原因（空着表示三个都能用）。
-    private var unavailableReasons: [String] {
-        [Method.direct, .tunnel, .kernel].compactMap { m in
-            let result = availability(of: m)
-            guard !result.ok, let reason = result.reason else { return nil }
-            return reason
-        }
-    }
-
-    /// 分段下面的判定说明（照效果图话术）。
+    /// 分段下面的判定说明：每种方式两行——第一行是做法，第二行是支持范围。
     private var methodNote: String {
         let blocked = directMayBeBlocked
-            ? "（注意：iOS 27.3 起参照应用标「无可用通道」，直刷未必装得上。）"
+            ? "\n（注意：iOS 27.3 起参照应用标「无可用通道」，直刷未必装得上。）"
             : ""
         switch method {
         case .direct:
-            return "手动指定直刷：不管有没有配对文件，都走逃逸直写，不碰配对、不需要 VPN。" + blocked
+            return "直刷：不碰配对文件，不需要 VPN。\n支持：iOS 26.0–27.2" + blocked
         case .tunnel:
             let ready = state.hasPairingFile
                 ? ""
-                : "还没读到配对文件：先在状态页导入配对文件，再走隧道。"
-            return "手动指定隧道：走配对隧道写盘。27.2 上隧道必须回环 VPN——先开好 VPN 再点安装。" + ready
+                : "\n还没读到配对文件：先在状态页导入配对文件，再走隧道。"
+            return "隧道：走配对隧道写盘，先开好回环 VPN 配对。\n支持：iOS 18.0–27.2 beta 2（26.0–26.1、26.7.3 起除外）" + ready
         case .kernel:
-            if !KernelExploit.isDeviceSupported() {
-                return "内核直刷：本机不在支持范围（支持 iOS 17.0–17.7.x、18.0–18.7.1）。"
-            }
-            return "内核直刷：支持 iOS 17.0–17.7.x、18.0–18.7.1。"
+            return "内核：内核链直写。\n支持：iOS 17.0–17.7.x、18.0–18.7.1"
         }
     }
 
@@ -1092,13 +1099,21 @@ private struct ImportDetailView: View {
                     }
                     .font(.caption)
 
-                    HStack {
+                    HStack(spacing: 12) {
                         Spacer()
                         Button(depthBusy ? "正在开启…" : "开启深景") { Task { await runEnableDepth() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(width: buttonWidth).padding(.vertical, 12).glassCapsule()
+                            .frame(width: 160).padding(.vertical, 12).glassCapsule()
                             .buttonStyle(PressBounceButtonStyle())
                             .disabled(state.packageData == nil || depthBusy)
+                        Button("版本范围") { showSupportRange = true }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .frame(width: 160).padding(.vertical, 12).glassCapsule()
+                            .buttonStyle(PressBounceButtonStyle())
+                            .popover(isPresented: $showSupportRange) {
+                                VersionRangeTableView()
+                                    .presentationCompactAdaptation(.popover)
+                            }
                         Spacer()
                     }
                     if !depthMessage.isEmpty {
@@ -1129,11 +1144,6 @@ private struct ImportDetailView: View {
                         }
                         Text(methodNote).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        // 置灰的原因：每个不支持的方式一行，只写不支持的。
-                        ForEach(unavailableReasons, id: \.self) { reason in
-                            Text(reason).font(.caption).foregroundStyle(.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                     }
                     HStack {
                         Spacer()
@@ -1161,9 +1171,6 @@ private struct ImportDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("支持 iOS 27.0 – 27.2")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
                     if !installResult.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -1667,5 +1674,78 @@ private struct LiquidGlassCard: ViewModifier {
                 .background(Color.white.opacity(0.06))
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
+    }
+}
+
+/// 版本对照表：三个安装方式在各系统版本上的支持情况（✓ 能用，✕ 不能用）。
+/// 点“版本范围”按钮时从按钮上方冒出来的小窗里显示这个表。
+struct VersionRangeTableView: View {
+    /// 一行：系统版本 + 直刷/隧道/内核三格是否支持。
+    private struct Row: View {
+        let version: String
+        let direct: Bool
+        let tunnel: Bool
+        let kernel: Bool
+        var body: some View {
+            HStack(spacing: 0) {
+                Text(version)
+                    .frame(width: 128, alignment: .leading)
+                mark(direct).frame(width: 52)
+                mark(tunnel).frame(width: 52)
+                mark(kernel).frame(width: 52)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 7)
+            Divider()
+        }
+        @ViewBuilder
+        private func mark(_ ok: Bool) -> some View {
+            if ok {
+                Text("✓").foregroundStyle(.green).fontWeight(.bold)
+            } else {
+                Text("✕").foregroundStyle(.red).fontWeight(.bold)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Text("系统版本").frame(width: 128, alignment: .leading)
+                Text("直刷").frame(width: 52)
+                Text("隧道").frame(width: 52)
+                Text("内核").frame(width: 52)
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            Divider()
+            Row(version: "iOS 17.0 – 17.7.x", direct: false, tunnel: false, kernel: true)
+            Row(version: "iOS 18.0 – 18.7.1", direct: false, tunnel: true, kernel: true)
+            Row(version: "iOS 18.7.2 起", direct: false, tunnel: true, kernel: false)
+            Row(version: "iOS 26.0 – 26.1", direct: true, tunnel: false, kernel: false)
+            Row(version: "iOS 26.2 – 27.2 beta 2", direct: true, tunnel: true, kernel: false)
+            Row(version: "iOS 27.2 beta 3 – 27.2.1", direct: true, tunnel: false, kernel: false)
+            HStack(spacing: 0) {
+                Text("iOS 27.3 beta 1 – beta 3")
+                    .frame(width: 128, alignment: .leading)
+                Text("未测试")
+                    .frame(width: 156, alignment: .center)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 7)
+            Divider()
+            HStack(spacing: 0) {
+                Text("iOS 26.7.3")
+                    .frame(width: 128, alignment: .leading)
+                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
+                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
+                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 7)
+        }
+        .padding()
+        .frame(width: 320)
+        .modifier(LiquidGlassCard(cornerRadius: 16))
     }
 }

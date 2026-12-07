@@ -1,8 +1,9 @@
 // Theme.swift
-// 主题系统（V2.9）：照 WQ Files 的两套内置主题搬过来。
+// 主题系统（V2.9）：深蓝、暖橙渐变照 WQ Files 的两套内置主题搬过来，
+// 森林是妹妹自己做的第三套内置主题。
 // 颜色值照 WQ Files 安装包里的 midnight.wqtheme / sunset.wqtheme（JSON，
 // 颜色串最后两位是透明度）；.wqtheme 文件本身没放进包里，值写死在这里。
-// 只有默认 / 自定颜色 / Midnight / Sunset 四项，不做导入导出主题。
+// 默认 / 自定颜色 / 深蓝 / 暖橙渐变 / 森林五项，不做导入导出主题。
 // 注意：App 全局强制深色（Win97App 里 .preferredColorScheme(.dark)），
 // 所以实际走的都是 dark 那套；light 的值留着，万一哪天放开浅色直接能用。
 
@@ -17,7 +18,7 @@ struct ThemeVariant {
     /// 四团光晕（左上、右上、左下、右中）。
     let glows: [Color]
     let accent: Color
-    /// 卡片底色（Midnight dark 有；Sunset dark 没有，用 accent 加透明度凑）。
+    /// 卡片底色（深蓝、森林 dark 有；暖橙渐变 dark 没有，用 accent 加透明度凑）。
     let card: Color?
     /// 纯色背景用的单色（只有 dark 有；light 用 backgroundTop）。
     let plain: Color?
@@ -29,7 +30,7 @@ struct ThemeDefinition {
     let name: String
     let dark: ThemeVariant
     let light: ThemeVariant
-    /// 卡片轮换用的渐变（Midnight 8 个，Sunset 6 个，按文件里的顺序）。
+    /// 卡片轮换用的渐变（深蓝 8 个，暖橙渐变 6 个，森林 6 个，按文件里的顺序）。
     let tiles: [(Color, Color)]
 }
 
@@ -78,7 +79,7 @@ extension Color {
 /// 内置主题的数据（照 .wqtheme 文件）。
 enum BuiltinThemes {
     static let midnight = ThemeDefinition(
-        id: "midnight", name: "Midnight",
+        id: "midnight", name: "深蓝渐变",
         dark: ThemeVariant(
             backgroundTop: Color(hex: "#05070F"), backgroundBottom: Color(hex: "#0B1226"),
             glows: [Color(hex: "#2F6BFF9E"), Color(hex: "#00C2FF66"), Color(hex: "#7A5CFF55"), Color(hex: "#00E0B03A")],
@@ -99,7 +100,7 @@ enum BuiltinThemes {
         ])
 
     static let sunset = ThemeDefinition(
-        id: "sunset", name: "Sunset",
+        id: "sunset", name: "暖橙渐变",
         dark: ThemeVariant(
             backgroundTop: Color(hex: "#140806"), backgroundBottom: Color(hex: "#2A0F12"),
             glows: [Color(hex: "#FF6A3DA0"), Color(hex: "#FF2E7A70"), Color(hex: "#FFC24A55"), Color(hex: "#B34DFF3A")],
@@ -116,6 +117,26 @@ enum BuiltinThemes {
             (Color(hex: "#FFC86B"), Color(hex: "#E0901F")),
             (Color(hex: "#D9B3A6"), Color(hex: "#9C6B5C")),
         ])
+
+    /// 森林（妹妹自己做的第三套内置主题）：深绿底 + 翠绿光晕，跟深蓝、暖橙拉开。
+    static let forest = ThemeDefinition(
+        id: "forest", name: "森林渐变",
+        dark: ThemeVariant(
+            backgroundTop: Color(hex: "#06120A"), backgroundBottom: Color(hex: "#0A1F14"),
+            glows: [Color(hex: "#2ECC719E"), Color(hex: "#00E5A066"), Color(hex: "#A8E06355"), Color(hex: "#34D3993A")],
+            accent: Color(hex: "#4ADE80"), card: Color(hex: "#1A3A2A33"), plain: Color(hex: "#06120A")),
+        light: ThemeVariant(
+            backgroundTop: Color(hex: "#EFFBF3"), backgroundBottom: Color(hex: "#DCF5E4"),
+            glows: [Color(hex: "#86EFAC80"), Color(hex: "#5EEAD460"), Color(hex: "#BEF26455"), Color(hex: "#6EE7B740")],
+            accent: Color(hex: "#16A34A"), card: nil, plain: nil),
+        tiles: [
+            (Color(hex: "#86FFB0"), Color(hex: "#22C55E")),
+            (Color(hex: "#6FF5D8"), Color(hex: "#0EA47A")),
+            (Color(hex: "#C8F169"), Color(hex: "#65A30D")),
+            (Color(hex: "#5EEAD4"), Color(hex: "#0D9488")),
+            (Color(hex: "#A7F3D0"), Color(hex: "#059669")),
+            (Color(hex: "#D9F99D"), Color(hex: "#3F6212")),
+        ])
 }
 
 // MARK: - 主题管理
@@ -130,13 +151,15 @@ final class ThemeManager: ObservableObject {
         case custom = "custom"
         case midnight = "midnight"
         case sunset = "sunset"
+        case forest = "forest"
 
         var displayName: String {
             switch self {
             case .default: return "默认"
             case .custom: return "自定颜色"
-            case .midnight: return "Midnight"
-            case .sunset: return "Sunset"
+            case .midnight: return "深蓝渐变"
+            case .sunset: return "暖橙渐变"
+            case .forest: return "森林渐变"
             }
         }
     }
@@ -193,6 +216,8 @@ final class ThemeManager: ObservableObject {
             return BuiltinThemes.midnight
         case .sunset:
             return BuiltinThemes.sunset
+        case .forest:
+            return BuiltinThemes.forest
         }
     }
 
@@ -221,7 +246,7 @@ final class ThemeManager: ObservableObject {
         return LinearGradient(colors: [pair.0, pair.1], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 卡片底色：主题自带 card 就用它（Sunset dark 没有，就用 accent 加透明度凑）。
+    /// 卡片底色：主题自带 card 就用它（暖橙渐变 dark 没有，就用 accent 加透明度凑）。
     func cardBackground(for scheme: ColorScheme) -> Color {
         let variant = colors(for: scheme)
         if let card = variant.card { return card }
@@ -279,7 +304,7 @@ struct ThemeSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                // 四项主题。
+                // 五项主题。
                 VStack(spacing: 0) {
                     themeRow(id: .default, title: "默认", subtitle: "App 现在的样子，不套任何主题",
                              bar: LinearGradient(colors: [Color(hex: "#3A3F4A"), Color(hex: "#171A21")],
@@ -287,12 +312,16 @@ struct ThemeSettingsView: View {
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
                     customRow
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
-                    themeRow(id: .midnight, title: "Midnight", subtitle: "内置 · 深蓝",
+                    themeRow(id: .midnight, title: "深蓝渐变", subtitle: "内置",
                              bar: LinearGradient(colors: [Color(hex: "#2F6BFF"), Color(hex: "#00C2FF"), Color(hex: "#7A5CFF")],
                                                  startPoint: .leading, endPoint: .trailing))
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
-                    themeRow(id: .sunset, title: "Sunset", subtitle: "内置 · 暖橙",
+                    themeRow(id: .sunset, title: "暖橙渐变", subtitle: "内置",
                              bar: LinearGradient(colors: [Color(hex: "#FF6A3D"), Color(hex: "#FF2E7A"), Color(hex: "#FFC24A")],
+                                                 startPoint: .leading, endPoint: .trailing))
+                    Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
+                    themeRow(id: .forest, title: "森林渐变", subtitle: "内置",
+                             bar: LinearGradient(colors: [Color(hex: "#4ADE80"), Color(hex: "#00E5A0"), Color(hex: "#A8E063")],
                                                  startPoint: .leading, endPoint: .trailing))
                 }
                 .background(theme.cardBackground(for: scheme), in: RoundedRectangle(cornerRadius: 16))

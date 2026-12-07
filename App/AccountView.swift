@@ -18,7 +18,7 @@ final class AccountStore: ObservableObject {
     /// 提前写好的管理员账号（只有这一个能登入）。
     static let ownerUsername = "z5226858"
     /// 提前写好的管理员密码加密结果（SHA256，原文不在代码里）。
-    static let ownerPasswordHash = "bda886f1482994b4872a7a4606fdf5ba604dabdc5aa19f2aa2a459b4abb1294a"
+    static let ownerPasswordHash = "b1bed578b99f0e87872cc992ae1c273f757949815fe7f9ada4216edcc3ed27c3"
 
     @Published private(set) var currentUser: String?
     /// 这次登入是不是临时密码登进来的（临时登入看不到仓库钥匙）。
@@ -277,8 +277,10 @@ private struct LoginPage: View {
             TextField("账号", text: $username)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
+                .textContentType(.username)
             SecureField("密码", text: $password)
                 .textFieldStyle(.roundedBorder)
+                .textContentType(.password)
             if !error.isEmpty { Text(error).foregroundStyle(.red).font(.caption) }
             Button("登入") {
                 if let message = store.login(username: username, password: password) {
@@ -363,6 +365,7 @@ private struct AdminPage: View {
                     SecureField("设一个临时密码", text: $tempPasswordInput)
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
+                        .textContentType(.none)
                     HStack {
                         Button("设置临时密码") {
                             AccountStore.setTempPassword(tempPasswordInput)
@@ -412,6 +415,7 @@ private struct AdminPage: View {
                     SecureField("贴入钥匙", text: $token)
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
+                        .textContentType(.none)
                     HStack {
                         Button("保存钥匙") {
                             store.saveToken(token)

@@ -1,5 +1,5 @@
 // CatalogMusicPlayer.swift
-// 目录页内置歌单：播包里自带的两首歌 + 用户自己加的本地歌曲。
+// 目录页内置歌单：播包里自带的一首歌 + 用户自己加的本地歌曲。
 // 音量默认 10%（用户 2026-12-03 定）：播放器音量初始值就是 0.1，一打开就是 10%，
 // 不是满格；歌单里有音量滑块，随时调大调小，只影响这一次进 App；
 // 音量不存起来，每次进 App 都回到 10%。
@@ -19,7 +19,7 @@ struct PlaylistTrack: Identifiable, Equatable {
     var artist: String
     /// 秒；0 表示还不知道（本地歌读不到时长时）。
     var duration: TimeInterval
-    /// 内置歌：包里的文件名（如 "赤と青-ROTH BART BARON.mp3"）。
+    /// 内置歌：包里的文件名（如 "Listening for the Weather-Bic Runga.m4a"）。
     /// 本地歌：Documents/LocalMusic/ 里的文件名。
     let fileName: String
     let isBuiltIn: Bool
@@ -80,18 +80,17 @@ private struct LocalTrackRecord: Codable {
     var sha256: String
 }
 
-/// 目录页的音乐播放器：内置两首歌 + 本地歌，播完自动下一首，循环播。
+/// 目录页的音乐播放器：内置一首歌 + 本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
 final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
-    /// 内置歌单（包里自带的两首，真名真歌手）。
-    /// 时长先写实测值（赤と青 228 秒、NIGHT DANCER 211 秒），启动后从文件里再读一遍校对。
+    /// 内置歌单（包里自带的一首，真名真歌手）。
+    /// 时长先写实测值（Listening for the Weather 208 秒），启动后从文件里再读一遍校对。
     @Published private(set) var builtInTracks: [PlaylistTrack] = [
-        PlaylistTrack(id: "builtin-aka-to-ao", title: "赤と青", artist: "ROTH BART BARON", duration: 228, fileName: "赤と青-ROTH BART BARON.mp3", isBuiltIn: true, sha256: ""),
-        PlaylistTrack(id: "builtin-night-dancer", title: "NIGHT DANCER", artist: "imase", duration: 211, fileName: "NIGHT DANCER-imase.mp3", isBuiltIn: true, sha256: ""),
+        PlaylistTrack(id: "builtin-listening-weather", title: "Listening for the Weather", artist: "Bic Runga", duration: 208, fileName: "Listening for the Weather-Bic Runga.m4a", isBuiltIn: true, sha256: ""),
     ]
     /// 用户加的本地歌（Documents/LocalMusic/ 里）。
     @Published private(set) var localTracks: [PlaylistTrack] = []
@@ -142,7 +141,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.saveResumeState() }
         }
-        // 内置歌的时长以文件里实际读到的为准（写死的 228/211 只是先顶着，
+        // 内置歌的时长以文件里实际读到的为准（写死的 211 只是先顶着，
         // 读不到就继续用它俩，不让歌单里出现“–:––”）。
         Task { [weak self] in await self?.refreshBuiltInDurations() }
     }
@@ -387,7 +386,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     // MARK: - 内置歌时长
 
-    /// 从包里实际读两首内置歌的时长，读到就替换写死的那个数，读不到就留着写死的。
+    /// 从包里实际读一首内置歌的时长，读到就替换写死的那个数，读不到就留着写死的。
     private func refreshBuiltInDurations() async {
         for i in builtInTracks.indices {
             let track = builtInTracks[i]
@@ -522,7 +521,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
 /// 歌单：顶上四个按钮（循环播放 / 上一曲 / 暂停 / 下一曲），下面是内置歌单
-/// （内置两首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
+/// （内置一首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
 /// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
     @ObservedObject var player: CatalogMusicPlayer
@@ -582,9 +581,9 @@ struct CatalogPlaylistView: View {
                 } header: {
                     Text("播放控制")
                 }
-                // 内置歌单：内置两首在前，本地歌在后，合在一组里；
+                // 内置歌单：内置一首在前，本地歌在后，合在一组里；
                 // 本地歌下面那行小字还标“本地歌曲”，能认出来。
-                // 左滑删除只给本地歌：内置两首不给删。
+                // 左滑删除只给本地歌：内置一首不给删。
                 Section("内置歌单") {
                     ForEach(player.builtInTracks + player.localTracks) { track in
                         if track.isBuiltIn {
@@ -592,7 +591,7 @@ struct CatalogPlaylistView: View {
                         } else {
                             trackRow(track)
                                 // 左滑删除：往左一滑出红色的“删除”，点一下（或滑到底）就删掉，
-                                // 文件也一起删；删光了本地歌，这组里就只剩内置两首。
+                                // 文件也一起删；删光了本地歌，这组里就只剩内置一首。
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
                                         player.removeLocalSong(track)
