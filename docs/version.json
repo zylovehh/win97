@@ -5,12 +5,12 @@
     "tag": "V1.12.4"
   },
   "installer": {
-    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.17-unsigned.ipa",
-    "number": 2.917,
-    "tag": "V2.9.17"
+    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.18-unsigned.ipa",
+    "number": 2.918,
+    "tag": "V2.9.18"
   },
-  "number": 2.917,
-  "tag": "V2.9.17",
+  "number": 2.918,
+  "tag": "V2.9.18",
   "url": "https://zylovehh.github.io/win97/",
   "viewer": {
     "number": 1.4,
