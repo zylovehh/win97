@@ -289,14 +289,11 @@ private struct LoginPage: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(username.isEmpty || password.isEmpty)
-            Text("只有提前写好的管理员账号能登入，没有注册入口。")
-                .font(.caption).foregroundStyle(.secondary)
             Divider()
-            // 用验证码登入：主人给你发了一个 6 位验证码，输进来就能登入导出壁纸；
-            // 用一次就作废，10 分钟内有效；登进来是临时身份，看不到钥匙、改不了目录。
+            // 用验证码登入：十分钟有效，用一次作废；登进来是临时身份，看不到钥匙、改不了目录。
             VStack(alignment: .leading, spacing: 8) {
                 Text("用验证码登入").font(.subheadline).bold()
-                Text("主人给你发了一个 6 位验证码，输进来就能登入导出壁纸；用一次就作废，10 分钟内有效。")
+                Text("十分钟有效，用一次作废。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("6 位验证码", text: $code)
