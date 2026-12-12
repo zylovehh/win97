@@ -14,6 +14,7 @@
 // DarkSword 内核链降为 17/18 的备选（见 KernelDirectInstaller）。
 
 import Foundation
+import Intents
 
 /// C 层符号声明：Hotd0gBridge.m 里的纯 C 接口，JSON 字符串进出。
 /// 返回值指向静态缓冲，下次调用前有效——取到就立刻转成 String。
@@ -60,11 +61,40 @@ enum Hotd0gChannel {
 
     // MARK: - 打通访问
 
+    /// 对照实验：用系统自己的快捷指令中心（INVoiceShortcutCenter，公开 API）
+    /// 走同一个 VoiceShortcuts 服务。它通，说明服务活着、是我们这条原始连接
+    /// 被区别对待；它也不通，说明这台设备上服务本身没在正常干活，与代码无关。
+    /// 8 秒没回音按超时算，不拦路，只把结论写进日志。
+    private static func systemCenterProbe(log: (String) -> Void) {
+        final class Box { var value = "" }
+        let box = Box()
+        let sem = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            INVoiceShortcutCenter.shared.getAllVoiceShortcuts { shortcuts, error in
+                if let s = shortcuts {
+                    box.value = "系统入口正常（\(s.count) 条语音快捷指令）→ 服务活着，是原始连接被区别对待"
+                } else if let e = (error as NSError?) {
+                    box.value = "系统入口也失败：\(e.domain) \(e.code) → 服务在这台设备上没正常干活"
+                } else {
+                    box.value = "系统入口无结果也无报错"
+                }
+                sem.signal()
+            }
+        }
+        let timedOut = sem.wait(timeout: .now() + 8) == .timedOut
+        log(timedOut ? "对照测试：系统入口 8 秒也没回音 → 服务没在正常应答，与我们的连接方式无关。"
+                     : "对照测试：\(box.value)。")
+    }
+
     /// 打通到 PosterBoard 容器所在的应用容器目录。
     /// 成功后整个进程可以直接读写 /var/mobile/Containers/Data/Application 子树，
     /// 后面找库、写描述符都用普通文件操作。
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
+        // 0. 先做对照实验：分清「服务死了」还是「服务活着但拒绝我们的连接」。
+        log("对照测试：系统快捷指令中心（同一服务的官方入口）…")
+        systemCenterProbe(log: log)
+
         // 1. 连 siriactionsd（XPC，用户态）。连通性探测只是上游的活体检查，
         //    它没回音不代表漏洞方法也不回——探测失败不拦路，让领权自己试。
         log("连接 VoiceShortcuts 服务…")
@@ -85,8 +115,25 @@ enum Hotd0gChannel {
         //    这一步才是真章：探测挂了但漏洞方法能回，照样能拿到令牌。
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
         log("给应用容器目录领访问权…")
-        let grant = call(hd0_photos_grant(containersRoot))
+        var grant = call(hd0_photos_grant(containersRoot))
         drainLogs(into: log)
+
+        // 2b. 没打通就整轮重试一次：等服务缓过来、换全新连接，排除偶发。
+        if grant["ok"] as? Bool != true {
+            log("第一轮没通，等 3 秒后整轮重试一次（全新连接）…")
+            Thread.sleep(forTimeInterval: 3)
+            hd0_reset_connection()
+            drainLogs(into: log)
+            let conn2 = call(hd0_connect())
+            drainLogs(into: log)
+            let conn2OK = conn2["ok"] as? Bool == true
+            let conn2Detail = (conn2["control"] ?? conn2["error"] ?? "无") as? String ?? "无"
+            log(conn2OK ? "重试连接：成功（\(conn2Detail)）。" : "重试连接：仍无回音（\(conn2Detail)）。")
+            log("重试领权…")
+            grant = call(hd0_photos_grant(containersRoot))
+            drainLogs(into: log)
+        }
+
         guard grant["ok"] as? Bool == true else {
             let why = grant["error"] as? String ?? grant["state"] as? String ?? "未知原因"
             log("容器目录没打通（\(why)）。")
