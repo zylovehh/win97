@@ -1463,9 +1463,6 @@ private struct ImportDetailView: View {
         let size = state.packageData?.count ?? 0
         InstallLog.shared.append("—— \(modeName)通道安装开始 ——")
         InstallLog.shared.append("\(modeName)：系统 iOS \(version)，包 \(uuid)，大小 \(size) 字节。")
-        if mode == .universal {
-            InstallLog.shared.append("通用：本通道在 iOS 26/27 上未真机实测，失败请把完整日志发来。")
-        }
         do {
             let summary = try await KernelDirectInstaller.install(
                 packageData: state.packageData ?? Data(),
@@ -1480,7 +1477,31 @@ private struct ImportDetailView: View {
                 })
             let secs = String(format: "%.1f", Date().timeIntervalSince(started))
             InstallLog.shared.append("\(modeName)：安装完成，耗时 \(secs) 秒。结果：\(summary)")
-            installResult = summary
+            // V3.0：跟直刷一样，装完发通知让图库重读，再拉海报应用弹卡片；
+            // 叫不动退 posterboard:// 暗号（此前通用/内核装完不弹不刷新）。
+            let sent = await Task.detached(priority: .userInitiated) {
+                RestoreTest.notifyPosterBoardReread()
+            }.value
+            InstallLog.shared.append("\(modeName)：装完已发图库重读通知（已发：\(sent)）。")
+            if PosterBoardLauncher.launch() {
+                installResult = "安装成功（\(modeName)）：海报界面拉起来了——上滑关掉卡片，锁屏长按进图库查看。"
+            } else if let posterBoardURL = URL(string: "posterboard://") {
+                InstallLog.shared.append("\(modeName)：装完私有接口没叫动海报应用，退 posterboard:// 暗号。")
+                installResult = "安装成功（\(modeName)）：正在拉起海报界面…"
+                UIApplication.shared.open(posterBoardURL) { ok in
+                    DispatchQueue.main.async {
+                        if ok {
+                            installResult = "安装成功（\(modeName)）：海报界面拉起来了——上滑关掉卡片，锁屏长按进图库查看。"
+                        } else {
+                            InstallLog.shared.append("\(modeName)：装完暗号也没叫动海报应用，靠通知刷新。")
+                            installResult = "安装成功（\(modeName)）：海报没叫动，靠通知刷新——锁屏长按进图库看看装没装上。"
+                            installLogText = InstallLog.shared.tail(160)
+                        }
+                    }
+                }
+            } else {
+                installResult = "安装成功（\(modeName)）：海报没叫动，靠通知刷新——锁屏长按进图库看看装没装上。"
+            }
         } catch {
             let secs = String(format: "%.1f", Date().timeIntervalSince(started))
             let detail = (error as? RestoreTest.StepError)?.detail
