@@ -50,7 +50,8 @@ enum Hotd0gChannel {
 
     /// 把桥接层攒的日志取走，接到安装日志里（外层 log 已带档位前缀）。
     private static func drainLogs(into log: ((String) -> Void)?) {
-        let text = String(cString: hd0_drain_logs())
+        guard let raw = hd0_drain_logs() else { return }
+        let text = String(cString: raw)
         guard !text.isEmpty else { return }
         guard let log else { return }
         for line in text.split(separator: "\n") { log("\(line)") }
