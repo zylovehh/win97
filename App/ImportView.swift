@@ -950,9 +950,10 @@ private struct ImportDetailView: View {
     @State private var previewImage: UIImage?
 
     /// 安装方式（分段控件）：直刷=逃逸直写；隧道=配对隧道写盘（27.2 上要先开好回环 VPN）；
-    /// 内核=DarkSword 内核链直写（iOS 17.0–17.7.x、18.0–18.7.1，留给其他设备或降级用）。
+    /// 通用=沙盒逃逸直写（iOS 17.0–27.3，26/27 未实测）；内核=内核链直写
+    ///（iOS 17.0–17.7.x、18.0–18.7.1，留给其他设备或降级用）。
     private enum Method {
-        case direct, tunnel, kernel
+        case direct, tunnel, universal, kernel
     }
     @State private var method: Method = .direct
 
@@ -995,6 +996,12 @@ private struct ImportDetailView: View {
         return true
     }
 
+    /// 通用支持 iOS 17.0–27.3（上游声明 15.0 起，App 最低 17.0；26/27 未实测）。
+    /// 判定走安装入口那边的同一套，界面开不开跟装的时候认不认保持一致。
+    private var universalSupported: Bool {
+        KernelDirectInstaller.isUniversalSupported()
+    }
+
     /// 各安装方式在本机系统版本上能不能用；不能用的带原因。
     /// 隧道有版本门（26.0–26.1、26.7.3 起不开），不在范围内的按灰。
     private func availability(of method: Method) -> (ok: Bool, reason: String?) {
@@ -1009,9 +1016,12 @@ private struct ImportDetailView: View {
         case .tunnel:
             if tunnelSupported { return (true, nil) }
             return (false, "隧道：本机 iOS \(version) 不支持隧道（隧道支持 iOS 18.0–27.2 beta 2，26.0–26.1、26.7.3 起除外）。")
+        case .universal:
+            if universalSupported { return (true, nil) }
+            return (false, "通用：本机 iOS \(version) 不支持通用通道（支持 iOS 17.0–27.3）。")
         case .kernel:
-            if KernelExploit.isDeviceSupported() { return (true, nil) }
-            return (false, "内核：" + KernelExploit.supportNote)
+            if KernelExploit.isDarkSwordSupported() { return (true, nil) }
+            return (false, "内核：本机 iOS \(version) 不支持内核通道（支持 iOS 17.0–17.7.x、18.0–18.7.1）。")
         }
     }
 
@@ -1028,8 +1038,10 @@ private struct ImportDetailView: View {
                 ? ""
                 : "\n还没读到配对文件：先在状态页导入配对文件，再走隧道。"
             return "隧道：走配对隧道写盘，先开好回环 VPN 配对。\n支持：iOS 18.0–27.2 beta 2（26.0–26.1、26.7.3 起除外）" + ready
+        case .universal:
+            return "通用：沙盒逃逸直写，不用配对、不用 VPN。\n支持：iOS 17.0–27.3（26/27 未实测）"
         case .kernel:
-            return "内核：hotd0g 用户态通道，DarkSword 内核链兜底。\n支持：iOS 15.0–27.3（上游声明，26/27 未实测；17.0–18.7.1 另有内核链兜底）"
+            return "内核：内核链直写。\n支持：iOS 17.0–17.7.x、18.0–18.7.1"
         }
     }
 
@@ -1128,6 +1140,8 @@ private struct ImportDetailView: View {
                                 .disabled(!availability(of: .direct).ok)
                             Text("隧道").tag(Method.tunnel)
                                 .disabled(!availability(of: .tunnel).ok)
+                            Text("通用").tag(Method.universal)
+                                .disabled(!availability(of: .universal).ok)
                             Text("内核").tag(Method.kernel)
                                 .disabled(!availability(of: .kernel).ok)
                         }
@@ -1137,7 +1151,7 @@ private struct ImportDetailView: View {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
                             if !availability(of: method).ok,
-                               let first = [Method.direct, .tunnel, .kernel]
+                               let first = [Method.direct, .tunnel, .universal, .kernel]
                                 .first(where: { availability(of: $0).ok }) {
                                 method = first
                             }
@@ -1244,8 +1258,8 @@ private struct ImportDetailView: View {
                         } else {
                             Text("尚未安装，暂无核对结果。写盘成功不代表图库已列出。").font(.caption).foregroundStyle(.secondary)
                         }
-                        // 成功不铺日志：只在失败时显示完整日志，成功时诊断区已够用。
-                        if !installLogText.isEmpty && installFailedReason != nil {
+                        // V3.0 起成功也铺日志：新通道未实测，测试时要对着看每一步。
+                        if !installLogText.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text("安装日志（可长按复制）").font(.caption).foregroundStyle(.secondary)
@@ -1435,6 +1449,53 @@ private struct ImportDetailView: View {
         }
     }
 
+    /// 通用/内核两档的安装入口：详细日志版，方便真机测试对着看。
+    /// 每一步都记：开始（方式/系统/包）、进度步骤、成功或失败与耗时；
+    /// 失败时把阶段详情、错误域和错误码都写进日志，界面结果也分开说，
+    /// 不糊成一句“失败”。
+    /// 两个通道入口已拆开：通用只走新通道、内核只走内核链，互不兜底，
+    /// 日志里写清实际走的是哪条、卡在哪一步。
+    private func runChannelInstall(mode: Method) async {
+        let modeName = mode == .universal ? "通用" : "内核"
+        let started = Date()
+        let version = UIDevice.current.systemVersion
+        let uuid = state.packageInfo?.descriptorUUID ?? "未知"
+        let size = state.packageData?.count ?? 0
+        InstallLog.shared.append("—— \(modeName)通道安装开始 ——")
+        InstallLog.shared.append("\(modeName)：系统 iOS \(version)，包 \(uuid)，大小 \(size) 字节。")
+        if mode == .universal {
+            InstallLog.shared.append("通用：本通道在 iOS 26/27 上未真机实测，失败请把完整日志发来。")
+        }
+        do {
+            let summary = try await KernelDirectInstaller.install(
+                packageData: state.packageData ?? Data(),
+                displayName: state.packageInfo?.descriptorUUID,
+                channel: mode == .universal ? .universal : .kernelOnly,
+                onProgress: { step, fraction in
+                    Task { @MainActor in
+                        InstallLog.shared.append("\(modeName)：\(step)（\(Int(fraction * 100))%）")
+                        installStep = step
+                        installProgress = fraction
+                    }
+                })
+            let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+            InstallLog.shared.append("\(modeName)：安装完成，耗时 \(secs) 秒。结果：\(summary)")
+            installResult = summary
+        } catch {
+            let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+            let detail = (error as? RestoreTest.StepError)?.detail
+            let nsError = error as NSError
+            InstallLog.shared.append("\(modeName)：安装失败，耗时 \(secs) 秒。")
+            if let detail {
+                InstallLog.shared.append("\(modeName)：失败阶段详情：\(detail)")
+            }
+            InstallLog.shared.append("\(modeName)：错误域 \(nsError.domain)，错误码 \(nsError.code)：\(error.localizedDescription)")
+            installResult = "\(modeName)通道没成：\(detail ?? error.localizedDescription)（详情看下面日志）"
+            installFailedReason = detail ?? error.localizedDescription
+        }
+        installLogText = InstallLog.shared.tail(160)
+    }
+
     private func runInstall() async {
         // 置灰的方式点不了；这里再拦一道（比如页面开着时系统版本变了），
         // 免得灰掉的方式走到安装里去。
@@ -1478,23 +1539,9 @@ private struct ImportDetailView: View {
         switch method {
         case .direct: channel = .direct
         case .tunnel: channel = .tunnel
-        case .kernel:
-            // 内核直刷：独立通道，不走下面的隧道/直刷分流。
-            do {
-                let summary = try await KernelDirectInstaller.install(
-                    packageData: state.packageData ?? Data(),
-                    displayName: state.packageInfo?.descriptorUUID,
-                    onProgress: { step, fraction in
-                        Task { @MainActor in
-                            installStep = step
-                            installProgress = fraction
-                        }
-                    })
-                installResult = summary
-            } catch {
-                installResult = "内核直刷没成：\((error as? RestoreTest.StepError)?.detail ?? error.localizedDescription)"
-            }
-            installLogText = InstallLog.shared.tail(60)
+        case .universal, .kernel:
+            // 通用/内核：独立通道，不走下面的隧道/直刷分流。
+            await runChannelInstall(mode: method)
             return
         }
         if let report = try? await state.installWithReport(
@@ -1680,19 +1727,21 @@ private struct LiquidGlassCard: ViewModifier {
 /// 版本对照表：三个安装方式在各系统版本上的支持情况（✓ 能用，✕ 不能用）。
 /// 点“版本范围”按钮时从按钮上方冒出来的小窗里显示这个表。
 struct VersionRangeTableView: View {
-    /// 一行：系统版本 + 直刷/隧道/内核三格是否支持。
+    /// 一行：系统版本 + 直刷/隧道/通用/内核四格是否支持。
     private struct Row: View {
         let version: String
         let direct: Bool
         let tunnel: Bool
+        let universal: Bool
         let kernel: Bool
         var body: some View {
             HStack(spacing: 0) {
                 Text(version)
-                    .frame(width: 128, alignment: .leading)
-                mark(direct).frame(width: 52)
-                mark(tunnel).frame(width: 52)
-                mark(kernel).frame(width: 52)
+                    .frame(width: 140, alignment: .leading)
+                mark(direct).frame(width: 44)
+                mark(tunnel).frame(width: 44)
+                mark(universal).frame(width: 44)
+                mark(kernel).frame(width: 44)
             }
             .font(.subheadline)
             .padding(.vertical, 7)
@@ -1711,41 +1760,28 @@ struct VersionRangeTableView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Text("系统版本").frame(width: 128, alignment: .leading)
-                Text("直刷").frame(width: 52)
-                Text("隧道").frame(width: 52)
-                Text("内核").frame(width: 52)
+                Text("系统版本").frame(width: 140, alignment: .leading)
+                Text("直刷").frame(width: 44)
+                Text("隧道").frame(width: 44)
+                Text("通用").frame(width: 44)
+                Text("内核").frame(width: 44)
             }
             .font(.subheadline).foregroundStyle(.secondary)
             Divider()
-            Row(version: "iOS 17.0 – 17.7.x", direct: false, tunnel: false, kernel: true)
-            Row(version: "iOS 18.0 – 18.7.1", direct: false, tunnel: true, kernel: true)
-            Row(version: "iOS 18.7.2 起", direct: false, tunnel: true, kernel: false)
-            Row(version: "iOS 26.0 – 26.1", direct: true, tunnel: false, kernel: false)
-            Row(version: "iOS 26.2 – 27.2 beta 2", direct: true, tunnel: true, kernel: false)
-            Row(version: "iOS 27.2 beta 3 – 27.2.1", direct: true, tunnel: false, kernel: false)
-            HStack(spacing: 0) {
-                Text("iOS 27.3 beta 1 – beta 3")
-                    .frame(width: 128, alignment: .leading)
-                Text("未测试")
-                    .frame(width: 156, alignment: .center)
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .padding(.vertical, 7)
-            Divider()
-            HStack(spacing: 0) {
-                Text("iOS 26.7.3")
-                    .frame(width: 128, alignment: .leading)
-                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
-                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
-                Text("✕").foregroundStyle(.red).fontWeight(.bold).frame(width: 52)
-            }
-            .font(.subheadline)
-            .padding(.vertical, 7)
+            Row(version: "iOS 17.0 – 17.7.x", direct: false, tunnel: false, universal: true, kernel: true)
+            Row(version: "iOS 18.0 – 18.7.1", direct: false, tunnel: true, universal: true, kernel: true)
+            Row(version: "iOS 18.7.2 起", direct: false, tunnel: true, universal: true, kernel: false)
+            Row(version: "iOS 26.0 – 26.1", direct: true, tunnel: false, universal: true, kernel: false)
+            Row(version: "iOS 26.2 – 27.2 beta 2", direct: true, tunnel: true, universal: true, kernel: false)
+            Row(version: "iOS 27.2 beta 3 – 27.2.1", direct: true, tunnel: false, universal: true, kernel: false)
+            Row(version: "iOS 27.3 beta 1 – beta 3", direct: false, tunnel: false, universal: true, kernel: false)
+            Row(version: "iOS 26.7.3", direct: false, tunnel: false, universal: true, kernel: false)
+            Text("通用通道在 iOS 26/27 上未真机实测。")
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.top, 8)
         }
         .padding()
-        .frame(width: 320)
+        .frame(width: 348)
         .modifier(LiquidGlassCard(cornerRadius: 16))
     }
 }
