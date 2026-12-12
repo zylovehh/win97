@@ -1,13 +1,15 @@
 // KernelDirectInstaller.swift
-// 内核直刷安装通道：DarkSword 链跑通后整机文件可读写，直接把描述符
+// 内核直刷安装通道：漏洞通道打通后整机文件可读写，直接把描述符
 // 写进 PosterBoard 商店目录——不用配对、不用 VPN、不用 App Group。
 //
 // 流程（对齐内核直写器 + 本仓 restoreNoPairing 的规矩）：
-//   1. 版本白名单：只认 iOS 17.0–17.7.x、18.0–18.7.1，不猜兼容；
+//   1. 版本白名单：hotd0g（15.0–27.3，上游声明）∪ DarkSword（17.0–18.7.1）；
 //   2. 自动备份：写盘前把壁纸库（数据库 + WAL）和现有描述符树整份
 //      拷进 App 沙盒 kernel-backups/，留最近 3 份，失败可回滚；
-//   3. 跑链：kexploit_opa334 → 沙箱逃逸（最多两试，失败可能闪退）；
-//   4. 找壁纸库：逃逸后直接扫应用容器目录（LaunchServices 指路优先）；
+//   3. 打通访问：首选 hotd0g 用户态通道（无内核、无竞态、失败优雅），
+//      没成再退 DarkSword 内核链（kexploit_opa334 → 沙盒逃逸，最多两试，
+//      失败可能闪退）；
+//   4. 找壁纸库：访问打通后直接扫应用容器目录（LaunchServices 指路优先）；
 //   5. 备料 + 直写：复用 RestoreTest 的备料与「暂存校验 + 原子改名」，
 //      写失败老版本原地不动；
 //   6. 写后核验 + 回执（method 记 kernel-direct）。
@@ -66,25 +68,41 @@ enum KernelDirectInstaller {
             }
         }
 
-        // 3. 跑链（后台线程，最多两试）
-        // 沙盒已经开了就跳过：越狱的、之前逃逸成功的都算，逃逸没必要再跑
-        // （跑了还可能崩），后面写文件直接用普通文件操作就行。逃逸代码本身一个字没动。
+        // 3. 打通访问（通道顺序：沙盒已开 → hotd0g 用户态 → DarkSword 内核链）
+        // 沙盒已经开了就跳过：越狱的、之前逃逸成功的都算，后面写文件直接用
+        // 普通文件操作就行。漏洞代码本身一个字没动。
         if isSandboxOpen() {
-            log("沙盒已经是开的，跳过内核链，直接写。")
+            log("沙盒已经是开的，跳过漏洞通道，直接写。")
             report["exploit"] = "skipped-sandbox-open"
         } else {
-            progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
-            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                if KernelExploit.run(log: log) { return true }
-                log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
-                return KernelExploit.run(log: log)
+            // 首选 hotd0g：用户态 XPC 漏洞，无内核、无竞态、失败优雅不闪退。
+            progress("正在走 hotd0g 通道（用户态，几秒钟）…", 0.15)
+            let hdOK = await Task.detached(priority: .userInitiated) { () -> Bool in
+                Hotd0gChannel.establishAccess(log: log)
             }.value
-            guard ok else {
-                throw RestoreTest.StepError(step: "内核链",
-                                detail: "内核读写没建立。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+            if hdOK {
+                report["exploit"] = "hotd0g"
+                log("hotd0g 通道打通，可以直写了。")
+            } else if KernelExploit.isDarkSwordSupported() {
+                // 备选 DarkSword：内核竞态链，17/18 专属，失败可能闪退。
+                log("hotd0g 没成，退回 DarkSword 内核链（竞态漏洞，抢空正常）。")
+                progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
+                let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                    if KernelExploit.run(log: log) { return true }
+                    log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
+                    return KernelExploit.run(log: log)
+                }.value
+                guard ok else {
+                    throw RestoreTest.StepError(step: "内核链",
+                                    detail: "hotd0g 和内核链都没打通。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+                                        + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+                }
+                report["exploit"] = "ok"
+            } else {
+                throw RestoreTest.StepError(step: "漏洞通道",
+                                detail: "hotd0g 通道没打通，本机也不在 DarkSword 内核链范围内（17.0–18.7.1）。"
                                     + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
             }
-            report["exploit"] = "ok"
         }
 
         // 4. 找壁纸库（逃逸后直接扫）

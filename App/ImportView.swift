@@ -1029,7 +1029,7 @@ private struct ImportDetailView: View {
                 : "\n还没读到配对文件：先在状态页导入配对文件，再走隧道。"
             return "隧道：走配对隧道写盘，先开好回环 VPN 配对。\n支持：iOS 18.0–27.2 beta 2（26.0–26.1、26.7.3 起除外）" + ready
         case .kernel:
-            return "内核：内核链直写。\n支持：iOS 17.0–17.7.x、18.0–18.7.1"
+            return "内核：hotd0g 用户态通道，DarkSword 内核链兜底。\n支持：iOS 15.0–27.3（上游声明，26/27 未实测；17.0–18.7.1 另有内核链兜底）"
         }
     }
 
