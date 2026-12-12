@@ -48,12 +48,12 @@ enum Hotd0gChannel {
         return dict
     }
 
-    /// 把桥接层攒的 hotd0g 日志取走，接到安装日志里。
+    /// 把桥接层攒的日志取走，接到安装日志里（外层 log 已带档位前缀）。
     private static func drainLogs(into log: ((String) -> Void)?) {
         let text = String(cString: hd0_drain_logs())
         guard !text.isEmpty else { return }
         guard let log else { return }
-        for line in text.split(separator: "\n") { log("[hotd0g] \(line)") }
+        for line in text.split(separator: "\n") { log("\(line)") }
     }
 
     // MARK: - 打通访问
@@ -64,36 +64,36 @@ enum Hotd0gChannel {
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
         // 1. 连 siriactionsd（XPC，用户态；8 秒没回音算失败）
-        log("hotd0g：连接 VoiceShortcuts 服务…")
+        log("连接 VoiceShortcuts 服务…")
         let conn = call(hd0_connect())
         drainLogs(into: log)
         guard conn["ok"] as? Bool == true else {
-            log("hotd0g：连接没成（\(conn["error"] ?? "无回音")）。")
+            log("连接没成（\(conn["error"] ?? "无回音")）。")
             return false
         }
-        log("hotd0g：连接成功（\(conn["control"] ?? "?")）。")
+        log("连接成功（\(conn["control"] ?? "?")）。")
 
         // 2. 给应用容器目录领扩展（Photos 路线，Containers 子树全覆盖）
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
-        log("hotd0g：给应用容器目录领访问权…")
+        log("给应用容器目录领访问权…")
         let grant = call(hd0_photos_grant(containersRoot))
         drainLogs(into: log)
         guard grant["ok"] as? Bool == true else {
-            log("hotd0g：容器目录没打通（\(grant["error"] ?? grant["state"] ?? "未知原因")）。")
+            log("容器目录没打通（\(grant["error"] ?? grant["state"] ?? "未知原因")）。")
             return false
         }
         let tokenClass = grant["tokenClass"] as? String ?? "unknown"
-        log("hotd0g：访问权到手（令牌 \(tokenClass)）。")
+        log("访问权到手（令牌 \(tokenClass)）。")
 
         // 3. 验一验：真能列目录才算通（不写任何东西）
         let status = call(hd0_status(containersRoot))
         drainLogs(into: log)
         let listable = status["listable"] as? Bool ?? false
         guard listable else {
-            log("hotd0g：令牌发了，但目录还是列不动，通道不算通。")
+            log("令牌发了，但目录还是列不动，通道不算通。")
             return false
         }
-        log("hotd0g：验读写通过，容器目录可列可写。")
+        log("验读写通过，容器目录可列可写。")
         return true
     }
 }

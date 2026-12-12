@@ -1,14 +1,19 @@
 // KernelDirectInstaller.swift
-// 内核直刷安装通道：漏洞通道打通后整机文件可读写，直接把描述符
-// 写进 PosterBoard 商店目录——不用配对、不用 VPN、不用 App Group。
+// 直刷安装通道：权限打通后整机文件可读写，直接把描述符写进
+// PosterBoard 商店目录——不用配对、不用 VPN、不用 App Group。
+//
+// V3.0 起分两档（调用方必选，不设默认）：
+//   .universal  = 通用档：只走沙盒逃逸新通道（用户态，无内核、无竞态）；
+//   .kernelOnly = 内核档：只走内核链（kexploit_opa334 → 沙盒逃逸，
+//                 最多两试，失败可能闪退）。
+// 两档互不兜底；沙盒已经开了（越狱、之前逃逸成功）都直接跳过漏洞环节。
 //
 // 流程（对齐内核直写器 + 本仓 restoreNoPairing 的规矩）：
-//   1. 版本白名单：hotd0g（15.0–27.3，上游声明）∪ DarkSword（17.0–18.7.1）；
+//   1. 版本白名单：通用 17.0–27.3（上游声明 15.0–27.3，部署目标 17.0），
+//      内核 17.0–17.7.x、18.0–18.7.1；
 //   2. 自动备份：写盘前把壁纸库（数据库 + WAL）和现有描述符树整份
 //      拷进 App 沙盒 kernel-backups/，留最近 3 份，失败可回滚；
-//   3. 打通访问：首选 hotd0g 用户态通道（无内核、无竞态、失败优雅），
-//      没成再退 DarkSword 内核链（kexploit_opa334 → 沙盒逃逸，最多两试，
-//      失败可能闪退）；
+//   3. 拿权限：按档位走，失败抛错分清环节（拿权限/找容器/写盘）；
 //   4. 找壁纸库：访问打通后直接扫应用容器目录（LaunchServices 指路优先）；
 //   5. 备料 + 直写：复用 RestoreTest 的备料与「暂存校验 + 原子改名」，
 //      写失败老版本原地不动；
@@ -19,9 +24,21 @@ import Foundation
 
 enum KernelDirectInstaller {
 
+    /// 直刷通道：通用（沙盒逃逸新通道）或内核（内核链）。
+    enum Channel {
+        case universal   // 只走通用通道，失败就抛错，不兜底到内核
+        case kernelOnly  // 只走内核通道，不先试通用
+    }
+
     /// 自动备份保留份数（参照做法：留最近几份）。
     private static let backupKeepCount = 3
     private static let backupDirName = "kernel-backups"
+
+    /// 通用通道支持判定（给 UI 版本门用）：上游声明 iOS 15.0–27.3，
+    /// 本 App 部署目标 17.0，实际生效 17.0–27.3。
+    static func isUniversalSupported() -> Bool {
+        Hotd0gChannel.isSupported()
+    }
 
     /// 沙盒是不是已经开了：试着读系统目录（在 App 沙盒外边）。
     /// 能读到就是开了——越狱的、之前逃逸成功的都算，直接写，不用再跑链。
@@ -36,23 +53,32 @@ enum KernelDirectInstaller {
 
     // MARK: - 入口
 
-    /// 内核直刷安装。调用方先确认 isDeviceSupported()，UI 上要有风险提示。
+    /// 直刷安装。调用方先按档位确认支持范围，UI 上要有风险提示。
     static func install(
         packageData: Data,
         displayName: String? = nil,
+        channel: Channel,
         onProgress: ((String, Double) -> Void)? = nil
     ) async throws -> String {
         let fm = FileManager.default
         var report: [String: Any] = [:]
-        func log(_ s: String) { InstallLog.shared.append(s) }
+        let tag = channel == .universal ? "通用" : "内核"
+        func log(_ s: String) { InstallLog.shared.append("\(tag)：\(s)") }
         func progress(_ s: String, _ p: Double) { onProgress?(s, p) }
 
-        // 1. 白名单
-        guard KernelExploit.isDeviceSupported() else {
-            throw RestoreTest.StepError(step: "支持检查", detail: KernelExploit.supportNote)
+        // 1. 白名单（按档位判，两档各认各的范围）
+        let supported = channel == .universal
+            ? Hotd0gChannel.isSupported()
+            : KernelExploit.isDarkSwordSupported()
+        guard supported else {
+            let range = channel == .universal
+                ? "iOS 17.0–27.3"
+                : "iOS 17.0–17.7.x、18.0–18.7.1"
+            throw RestoreTest.StepError(step: "支持检查",
+                            detail: "\(tag)：本机系统版本不在\(tag)档范围内（\(range)）。")
         }
 
-        // 2. 自动备份（跑链前做：链失败可能闪退，备份先落袋）
+        // 2. 自动备份（跑链前做：内核档失败可能闪退，备份先落袋）
         progress("正在备份壁纸库…", 0.05)
         let backupURL: URL
         do {
@@ -68,48 +94,47 @@ enum KernelDirectInstaller {
             }
         }
 
-        // 3. 打通访问（通道顺序：沙盒已开 → hotd0g 用户态 → DarkSword 内核链）
+        // 3. 拿权限（按档位走，互不兜底）
         // 沙盒已经开了就跳过：越狱的、之前逃逸成功的都算，后面写文件直接用
         // 普通文件操作就行。漏洞代码本身一个字没动。
         if isSandboxOpen() {
-            log("沙盒已经是开的，跳过漏洞通道，直接写。")
+            log("沙盒已经是开的，跳过漏洞环节，直接写。")
             report["exploit"] = "skipped-sandbox-open"
         } else {
-            // 首选 hotd0g：用户态 XPC 漏洞，无内核、无竞态、失败优雅不闪退。
-            progress("正在走 hotd0g 通道（用户态，几秒钟）…", 0.15)
-            let hdOK = await Task.detached(priority: .userInitiated) { () -> Bool in
-                Hotd0gChannel.establishAccess(log: log)
-            }.value
-            if hdOK {
-                report["exploit"] = "hotd0g"
-                log("hotd0g 通道打通，可以直写了。")
-            } else if KernelExploit.isDarkSwordSupported() {
-                // 备选 DarkSword：内核竞态链，17/18 专属，失败可能闪退。
-                log("hotd0g 没成，退回 DarkSword 内核链（竞态漏洞，抢空正常）。")
+            switch channel {
+            case .universal:
+                progress("正在拿写权限（用户态，几秒钟）…", 0.15)
+                let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                    Hotd0gChannel.establishAccess(log: log)
+                }.value
+                guard ok else {
+                    throw RestoreTest.StepError(step: "拿权限",
+                                    detail: "\(tag)：权限没拿到。把日志发回来排查；"
+                                        + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他档位。")
+                }
+                report["exploit"] = "universal"
+                log("权限到手，可以直写了。")
+            case .kernelOnly:
                 progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
                 let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
                     if KernelExploit.run(log: log) { return true }
-                    log("第一遍没成，再试一次（DarkSword 是竞态漏洞，抢空正常）。")
+                    log("第一遍没成，再试一次（内核链是竞态漏洞，抢空正常）。")
                     return KernelExploit.run(log: log)
                 }.value
                 guard ok else {
-                    throw RestoreTest.StepError(step: "内核链",
-                                    detail: "hotd0g 和内核链都没打通。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
-                                        + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+                    throw RestoreTest.StepError(step: "拿权限",
+                                    detail: "\(tag)：内核链没跑通。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+                                        + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他档位。")
                 }
-                report["exploit"] = "ok"
-            } else {
-                throw RestoreTest.StepError(step: "漏洞通道",
-                                detail: "hotd0g 通道没打通，本机也不在 DarkSword 内核链范围内（17.0–18.7.1）。"
-                                    + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他通道。")
+                report["exploit"] = "kernel"
             }
         }
 
-        // 4. 找壁纸库（逃逸后直接扫）
+        // 4. 找壁纸库（权限打通后直接扫）
         progress("正在找壁纸库…", 0.35)
         guard let container = findContainer(log: log) else {
-            throw RestoreTest.StepError(step: "找壁纸库",
-                            detail: "逃逸成功了，但应用容器目录里没翻到壁纸库。把日志发回来排查。")
+            throw RestoreTest.StepError(step: "找容器",
+                            detail: "\(tag)：权限拿到了，但应用容器目录里没翻到壁纸库。把日志发回来排查。")
         }
         report["container"] = container
         RestoreTest.saveContainerPath(container)
@@ -131,7 +156,8 @@ enum KernelDirectInstaller {
                                            log: { log($0) })
         } catch {
             rollbackDescriptor(targetDir: targetDir, backupURL: backupURL, log: log)
-            throw RestoreTest.StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+            throw RestoreTest.StepError(step: "写盘",
+                            detail: "\(tag)：描述符直写没成：\(error.localizedDescription)")
         }
         report["descriptors"] = [["target": targetDir, "ok": true]]
 
@@ -153,10 +179,14 @@ enum KernelDirectInstaller {
             packageName: displayName, buildNumber: RestoreTest.systemBuildNumber()))
 
         progress("写完了", 1.0)
+        // 实际走的通道：沙盒本来就开的算「沙盒已开」，其余按档位。
+        let channelName = (report["exploit"] as? String) == "skipped-sandbox-open"
+            ? "沙盒已开"
+            : tag
         let summary = verified
-            ? "内核直刷完成：已核验，\(landedStats.fileCount) 个文件都在图库目录里。"
+            ? "\(channelName)直刷完成：已核验，\(landedStats.fileCount) 个文件都在图库目录里。"
                 + "表和偏好一个字没碰。上滑关掉弹出的海报应用（或刷新桌面）后，锁屏长按进图库看。"
-            : "内核直刷已写入、未确认显示：描述符送进了图库目录，但没确认收录。先去锁屏图库看一眼。"
+            : "\(channelName)直刷已写入、未确认显示：描述符送进了图库目录，但没确认收录。先去锁屏图库看一眼。"
         log(summary)
         return summary
     }
