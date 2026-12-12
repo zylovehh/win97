@@ -1,0 +1,44 @@
+# 原版 poc 对照测试：编译 poc-hotd0g 未签名 IPA（用户自己签名安装到 27.0 跑）。
+# 产物：hotd0g-poc-unsigned-ipa，不含任何证书/签名步骤。
+
+name: 编译原版 poc
+
+on:
+  push:
+    branches: [hotd0g-poc]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build poc (unsigned)
+        run: >
+          xcodebuild build
+          -project poc-hotd0g/poc/hotd0g.xcodeproj
+          -target hotd0g
+          -configuration Release
+          -sdk iphoneos
+          CODE_SIGNING_ALLOWED=NO
+          SYMROOT=${{ github.workspace }}/build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/Release-iphoneos/hotd0g.app"
+          ls -la "$APP_PATH"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr hotd0g-poc-unsigned.ipa Payload
+          ls -la hotd0g-poc-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotd0g-poc-unsigned-ipa
+          path: hotd0g-poc-unsigned.ipa
