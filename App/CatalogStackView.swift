@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 目录列表模式的多列堆叠轮播（用户在 Muse 应用“目录堆叠轮播”里确认的设计）。
-/// iPhone 竖屏两列，iPad 六列；每列是一竖列堆叠：正中间那张卡最大，
+/// iPhone 竖屏两列，iPad 横屏六列、竖屏三列；每列是一竖列堆叠：正中间那张卡最大，
 /// 带标题、副标题和下载按钮；往上下离中间越远卡片一级一级变小变窄，
 /// 最后收成只露首字的细条，不是都一样小。
 /// 滚动的手感：卡片层盖在 ScrollView 上面（ScrollView 收不到手势），
@@ -62,7 +62,11 @@ struct CatalogStackView: View {
     }
 
     private var columnCount: Int {
-        UIDevice.current.userInterfaceIdiom == .pad ? 6 : 2
+        // iPad 横屏 6 列、竖屏 3 列（V3.0 用户定）；iPhone 2 列。
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return UIScreen.main.bounds.width > UIScreen.main.bounds.height ? 6 : 3
+        }
+        return 2
     }
     private func dir(_ column: Int) -> Double { column % 2 == 0 ? 1 : -1 }
     private func phase(_ column: Int) -> Double { Double(column * 2) }

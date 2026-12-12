@@ -647,7 +647,7 @@ struct CatalogView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             } else if state.listMode {
-                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 六列）。
+                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
                 // V2.9.7：堆叠通到底边——卡片一直延到屏幕底边，底栏上面不留黑空。
                 CatalogStackView(
                     items: filteredItems,
@@ -845,7 +845,7 @@ struct CatalogView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             } else if state.listMode {
-                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 六列）。
+                // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
                 // V2.9.7：堆叠通到底边——卡片一直延到屏幕底边，底栏上面不留黑空。
                 CatalogStackView(
                     items: ipadItems,
