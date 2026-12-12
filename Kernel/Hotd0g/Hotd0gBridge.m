@@ -94,8 +94,12 @@ static const char *HDJSONPath(NSDictionary *(*fn)(NSString *), const char *path)
 
 #pragma mark - C 接口
 
+// 每个入口先确保 logger 已接上：否则首次 connect 期间产生的诊断行
+// （dlopen 结果、连接建立、断开、代理错误）只进 stdout，进不了日志缓冲，
+// Swift 侧 drainLogs 永远取不到——上一轮真机日志全黑就是这个原因。
 __attribute__((visibility("default"), used))
 const char *hd0_connect(void) {
+    HDLogEnsure();
     @try {
         return HDJSONOut(hd_connect());
     } @catch (NSException *e) {
@@ -105,22 +109,26 @@ const char *hd0_connect(void) {
 
 __attribute__((visibility("default"), used))
 const char *hd0_reset_connection(void) {
+    HDLogEnsure();
     hd_reset_connection();
     return HDJSONOut(@{ @"ok": @YES });
 }
 
 __attribute__((visibility("default"), used))
 const char *hd0_grant(const char *path) {
+    HDLogEnsure();
     return HDJSONPath(hd_grant, path);
 }
 
 __attribute__((visibility("default"), used))
 const char *hd0_photos_grant(const char *path) {
+    HDLogEnsure();
     return HDJSONPath(hd_photos_grant, path);
 }
 
 __attribute__((visibility("default"), used))
 const char *hd0_fid_grant(const char *path) {
+    HDLogEnsure();
     return HDJSONPath(hd_fid_grant, path);
 }
 

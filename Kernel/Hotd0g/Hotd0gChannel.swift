@@ -65,33 +65,36 @@ enum Hotd0gChannel {
     /// 后面找库、写描述符都用普通文件操作。
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
-        // 1. 连 siriactionsd（XPC，用户态；首连可能赶上服务冷启动，没回音就重置连接再敲一次）
+        // 1. 连 siriactionsd（XPC，用户态）。连通性探测只是上游的活体检查，
+        //    它没回音不代表漏洞方法也不回——探测失败不拦路，让领权自己试。
         log("连接 VoiceShortcuts 服务…")
-        var conn = call(hd0_connect())
+        let conn = call(hd0_connect())
         drainLogs(into: log)
-        if conn["ok"] as? Bool != true {
-            log("第一遍没回音（\(conn["error"] ?? "无回音")），重置连接再敲一次…")
+        if conn["ok"] as? Bool == true {
+            log("连接成功（\(conn["control"] ?? "?")）。")
+        } else {
+            let proto = (conn["protocolReal"] as? Bool == true) ? "真实协议" : "本地声明协议"
+            log("探测没回音（\(conn["error"] ?? "无回音")，接口走的\(proto)），重置连接后直接试领权。")
+            // 探测失败可能伴随连接被作废，重置让领权拿到干净的新连接。
             hd0_reset_connection()
             drainLogs(into: log)
-            Thread.sleep(forTimeInterval: 2)
-            conn = call(hd0_connect())
-            drainLogs(into: log)
+            log("提示：若设备上 Siri 与听写被关（设置 → Siri 与搜索，或屏幕使用时间有限制），这个服务可能没在跑，开一下再试更稳。")
         }
-        guard conn["ok"] as? Bool == true else {
-            let proto = (conn["protocolReal"] as? Bool == true) ? "真实协议" : "本地声明协议"
-            log("连接没成（\(conn["error"] ?? "无回音")，接口走的\(proto)）。")
-            log("排查提示：两遍都没回音多半是服务没在跑——确认设备上 Siri 与听写是开着的（设置 → Siri 与搜索，屏幕使用时间没限制 Siri），开完重装 App 再试。")
-            return false
-        }
-        log("连接成功（\(conn["control"] ?? "?")）。")
 
-        // 2. 给应用容器目录领扩展（Photos 路线，Containers 子树全覆盖）
+        // 2. 给应用容器目录领扩展（Photos 路线，Containers 子树全覆盖）。
+        //    这一步才是真章：探测挂了但漏洞方法能回，照样能拿到令牌。
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
         log("给应用容器目录领访问权…")
         let grant = call(hd0_photos_grant(containersRoot))
         drainLogs(into: log)
         guard grant["ok"] as? Bool == true else {
-            log("容器目录没打通（\(grant["error"] ?? grant["state"] ?? "未知原因")）。")
+            let why = grant["error"] as? String ?? grant["state"] as? String ?? "未知原因"
+            log("容器目录没打通（\(why)）。")
+            if why.contains("no reply") || (grant["state"] as? String) == "timeout" {
+                log("领权也没回音，服务大概率没在跑：确认 Siri 与听写开着，或这台系统对它动了手脚。")
+            } else if why.contains("no carrier") {
+                log("缺书签载体：这条路要借 iCloud 云盘的文件当跳板，确认设备登录了 iCloud 且云盘已开启。")
+            }
             return false
         }
         let tokenClass = grant["tokenClass"] as? String ?? "unknown"
