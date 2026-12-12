@@ -13,6 +13,11 @@
 #import "Hotd0gShim.h"
 #import <Foundation/Foundation.h>
 
+// Swift 侧提供的直写入口（Hotd0gChannel.swift 里 @_cdecl 导出）：
+// hotd0g 的日志行不经缓冲直接进安装日志文件，进程崩在领权里时
+// 已打的行也还在文件里，能定位崩在哪一句。
+extern void win97_install_log_append(const char *line);
+
 #pragma mark - 日志缓冲
 
 // hotd0g 的 logger block 可能在 XPC 线程回调，加锁攒进静态串，
@@ -29,6 +34,8 @@ static void HDLogEnsure(void) {
             [gLogLock lock];
             [gLogBuf appendFormat:@"%@\n", line ?: @""];
             [gLogLock unlock];
+            win97_install_log_append(
+                [NSString stringWithFormat:@"hotd0g: %@", line ?: @""].UTF8String);
         });
     });
 }
@@ -104,6 +111,24 @@ const char *hd0_connect(void) {
         return HDJSONOut(hd_connect());
     } @catch (NSException *e) {
         return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"bridge exception: %@", e.reason] });
+    }
+}
+
+__attribute__((visibility("default"), used))
+const char *hd0_canary(void) {
+    HDLogEnsure();
+    @try {
+        // 堆体检：现造几个对象按 %@ 格式化一遍。领权崩溃是格式化堆对象时
+        // isa 校验失败（PAC trap）；如果这里也崩，说明堆在进通道前就坏了
+        // （嫌疑落在备料/导入段）；这里活着而领权崩，嫌疑收敛到领权的
+        // XPC 回复对象本身。
+        NSArray *a = @[@"canary-a", @"canary-b"];
+        NSString *s = [NSString stringWithFormat:@"%@|%@|%lu|%@",
+                       @"canary", a, (unsigned long)a.count, [NSDate date]];
+        NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+        return HDJSONOut(@{ @"ok": @YES, @"echoLen": @(d.length) });
+    } @catch (NSException *e) {
+        return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"canary: %@", e.reason] });
     }
 }
 

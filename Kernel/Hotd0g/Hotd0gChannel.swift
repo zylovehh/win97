@@ -25,6 +25,15 @@ import Intents
 @_silgen_name("hd0_status") func hd0_status(_ path: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 @_silgen_name("hd0_drain_logs") func hd0_drain_logs() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_reset_connection") func hd0_reset_connection()
+@_silgen_name("hd0_canary") func hd0_canary() -> UnsafePointer<CChar>?
+
+/// 桥接层直写安装日志的入口：hotd0g 的日志行不经缓冲直接落盘，
+/// 进程崩在领权里时已打的行也还在文件里，能定位崩在哪一句。
+@_cdecl("win97_install_log_append")
+func win97InstallLogAppend(_ cstr: UnsafePointer<CChar>?) {
+    guard let cstr else { return }
+    InstallLog.shared.append(String(cString: cstr))
+}
 
 enum Hotd0gChannel {
 
@@ -50,13 +59,20 @@ enum Hotd0gChannel {
         return dict
     }
 
-    /// 把桥接层攒的日志取走，接到安装日志里（外层 log 已带档位前缀）。
+    /// hotd0g 的日志行由桥接层直写安装日志（崩溃也不丢），这里只清缓冲防积压。
     private static func drainLogs(into log: ((String) -> Void)?) {
-        guard let raw = hd0_drain_logs() else { return }
-        let text = String(cString: raw)
-        guard !text.isEmpty else { return }
-        guard let log else { return }
-        for line in text.split(separator: "\n") { log("\(line)") }
+        _ = hd0_drain_logs()
+        _ = log
+    }
+
+    /// 堆体检：现造对象按 %@ 格式化一遍，探堆有没有在进通道前就坏掉。
+    private static func canary(log: (String) -> Void, label: String) {
+        let r = call(hd0_canary())
+        if r["ok"] as? Bool == true {
+            log("\(label)：堆体检正常。")
+        } else {
+            log("\(label)：堆体检异常（\(r["error"] as? String ?? "未知")）。")
+        }
     }
 
     // MARK: - 打通访问
@@ -92,6 +108,7 @@ enum Hotd0gChannel {
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
         // 0. 先做对照实验：分清「服务死了」还是「服务活着但拒绝我们的连接」。
+        canary(log: log, label: "进通道")
         log("对照测试：系统快捷指令中心（同一服务的官方入口）…")
         systemCenterProbe(log: log)
 
@@ -112,10 +129,13 @@ enum Hotd0gChannel {
         }
 
         // 2. 给应用容器目录领扩展。先走 hd_grant 直路（对容器总目录直接建
-        //    书签领权）——原版 poc 在 iPad 27.2.1 上全通的就是这条路；
-        //    photos 路（FPCarrier 借云盘书签）在这台机上两次把进程崩在
-        //    领权日志格式化里（PAC trap，见 2026-12-13 崩溃报告），降为兜底。
+        //    书签领权），失败再兜底 photos 路（FPCarrier 借云盘书签）。
+        //    更正：poc 验证工程里 containers 按钮走的其实也是 photos 路
+        //    （hd_photos_grant），直路从未在真机验证过；而 photos 路在
+        //    poc 进程里通、在 App 进程里崩——崩溃跟着进程状态走，不跟
+        //    路走，两条路都保留，靠堆体检和直写日志定位。
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
+        canary(log: log, label: "领权前")
         log("给应用容器目录领访问权（直路）…")
         var grant = call(hd0_grant(containersRoot))
         drainLogs(into: log)
