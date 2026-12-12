@@ -14,8 +14,8 @@
 		D0000000000000000000029 /* vnode.m in Sources */ = {isa = PBXBuildFile; fileRef = D0000000000000000000028 /* vnode.m */; };
 		D000000000000000000002D /* KernelExploit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D000000000000000000002C /* KernelExploit.swift */; };
 		D000000000000000000002F /* KernelDirectInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = D000000000000000000002E /* KernelDirectInstaller.swift */; };
-		F0D0000000000000000000B1 /* Hotd0gShim.m in Sources */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A1 /* Hotd0gShim.m */; };
-		F0D0000000000000000000B3 /* Hotd0gBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A3 /* Hotd0gBridge.m */; };
+		F0D0000000000000000000B1 /* Hotd0gShim.m in Sources */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A1 /* Hotd0gShim.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		F0D0000000000000000000B3 /* Hotd0gBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A3 /* Hotd0gBridge.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		F0D0000000000000000000B4 /* Hotd0gChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A4 /* Hotd0gChannel.swift */; };
 		F0D0000000000000000000B5 /* FileProvider.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0D0000000000000000000A5 /* FileProvider.framework */; };
 		0901DC9B66BDE7C3E8A595A4 /* ZyLoveCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 494FDD9B834CB34FD4775839 /* ZyLoveCrypto.swift */; };
