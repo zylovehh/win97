@@ -1,16 +1,16 @@
 {
   "editor": {
-    "ipa": "https://zylovehh.github.io/win97/TendiesEditor-V1.12.10-unsigned.ipa",
-    "number": 1.1210,
-    "tag": "V1.12.10"
+    "ipa": "https://zylovehh.github.io/win97/TendiesEditor-V1.12.15-unsigned.ipa",
+    "number": 1.1215,
+    "tag": "V1.12.15"
   },
   "installer": {
-    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.18-unsigned.ipa",
-    "number": 2.918,
-    "tag": "V2.9.18"
+    "ipa": "https://zylovehh.github.io/win97/Win97-V2.9.19-unsigned.ipa",
+    "number": 2.919,
+    "tag": "V2.9.19"
   },
-  "number": 2.918,
-  "tag": "V2.9.18",
+  "number": 2.919,
+  "tag": "V2.9.19",
   "url": "https://zylovehh.github.io/win97/",
   "viewer": {
     "number": 1.4,
