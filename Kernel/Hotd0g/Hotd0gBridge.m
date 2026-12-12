@@ -104,6 +104,12 @@ const char *hd0_connect(void) {
 }
 
 __attribute__((visibility("default"), used))
+const char *hd0_reset_connection(void) {
+    hd_reset_connection();
+    return HDJSONOut(@{ @"ok": @YES });
+}
+
+__attribute__((visibility("default"), used))
 const char *hd0_grant(const char *path) {
     return HDJSONPath(hd_grant, path);
 }

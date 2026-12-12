@@ -23,6 +23,7 @@ import Foundation
 @_silgen_name("hd0_fid_grant") func hd0_fid_grant(_ path: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 @_silgen_name("hd0_status") func hd0_status(_ path: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 @_silgen_name("hd0_drain_logs") func hd0_drain_logs() -> UnsafePointer<CChar>?
+@_silgen_name("hd0_reset_connection") func hd0_reset_connection()
 
 enum Hotd0gChannel {
 
@@ -64,12 +65,22 @@ enum Hotd0gChannel {
     /// 后面找库、写描述符都用普通文件操作。
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
-        // 1. 连 siriactionsd（XPC，用户态；8 秒没回音算失败）
+        // 1. 连 siriactionsd（XPC，用户态；首连可能赶上服务冷启动，没回音就重置连接再敲一次）
         log("连接 VoiceShortcuts 服务…")
-        let conn = call(hd0_connect())
+        var conn = call(hd0_connect())
         drainLogs(into: log)
+        if conn["ok"] as? Bool != true {
+            log("第一遍没回音（\(conn["error"] ?? "无回音")），重置连接再敲一次…")
+            hd0_reset_connection()
+            drainLogs(into: log)
+            Thread.sleep(forTimeInterval: 2)
+            conn = call(hd0_connect())
+            drainLogs(into: log)
+        }
         guard conn["ok"] as? Bool == true else {
-            log("连接没成（\(conn["error"] ?? "无回音")）。")
+            let proto = (conn["protocolReal"] as? Bool == true) ? "真实协议" : "本地声明协议"
+            log("连接没成（\(conn["error"] ?? "无回音")，接口走的\(proto)）。")
+            log("排查提示：两遍都没回音多半是服务没在跑——确认设备上 Siri 与听写是开着的（设置 → Siri 与搜索，屏幕使用时间没限制 Siri），开完重装 App 再试。")
             return false
         }
         log("连接成功（\(conn["control"] ?? "?")）。")

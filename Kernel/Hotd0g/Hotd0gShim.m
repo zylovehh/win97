@@ -366,6 +366,18 @@ NSDictionary *hd_connect(void) {
               @"shortcutCount": count ?: @(-1) };
 }
 
+// 本仓新增（非上游）：丢弃现有连接，让下一次 hd_connect 从头重建。
+// 用途：harness control 超时后，复用路径会把死连接当健康连接报 ok，
+// 必须先重置再重试才有意义。漏洞逻辑一行未动。
+void hd_reset_connection(void) {
+    NSLock *lock = ConnectLock();
+    [lock lock];
+    gProxy = nil;
+    gConn = nil;
+    [lock unlock];
+    L(@"connection reset by request");
+}
+
 NSDictionary *hd_grant(NSString *path) {
     if (!gProxy) {
         NSDictionary *c = hd_connect();
