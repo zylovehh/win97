@@ -500,8 +500,10 @@ private struct StatusHistoryPage: View {
 private struct StatusLogPage: View {
     @EnvironmentObject private var state: AppState
 
-    /// 要分享的日志内容：跟页面上显示的是同一份（最近 60 行）。
+    /// 页面上显示的日志（最近 60 行）；分享文件生成失败时也退回分享这份文本。
     private var logText: String { InstallLog.shared.tail(60) }
+    /// 分享出去的 .txt 日志文件（完整日志）；进页面时生成，生成不了为 nil。
+    @State private var logFileURL: URL?
 
     var body: some View {
         ScrollView {
@@ -519,13 +521,24 @@ private struct StatusLogPage: View {
             }
             .padding()
             .navigationTitle("应用失败异常诊断日志")
-            // 右上角一键分享：点一下弹出分享单，把这份日志发出去（发给妹妹看也行）。
+            .onAppear {
+                logFileURL = InstallLog.shared.makeShareableLogFile()
+            }
+            // 右上角一键分享：以 .txt 文件形式把完整日志发出去（发给妹妹看也行）；
+            // 文件生成不了时退回分享页面上显示的文本，不让按钮变哑巴。
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: logText) {
-                        Label("分享日志", systemImage: "square.and.arrow.up")
+                    if let logFileURL {
+                        ShareLink(item: logFileURL) {
+                            Label("分享日志", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(logText.isEmpty)
+                    } else {
+                        ShareLink(item: logText) {
+                            Label("分享日志", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(logText.isEmpty)
                     }
-                    .disabled(logText.isEmpty)
                 }
             }
         }

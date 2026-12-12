@@ -124,6 +124,28 @@ final class InstallLog: @unchecked Sendable {
                 .joined(separator: "\n")
         }
     }
+
+    /// 分享用：把完整日志文件复制一份带时间戳的名字到临时目录，返回文件地址。
+    /// 分享出去的是 .txt 文件（完整日志，不只是页面上显示的最近几十行），
+    /// 对方收到能直接打开看。文件不存在或复制失败返回 nil，
+    /// 调用方退回分享页面上显示的文本。
+    func makeShareableLogFile() -> URL? {
+        lock.withLock {
+            let source = Self.logFileURL
+            guard FileManager.default.fileExists(atPath: source.path) else { return nil }
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let name = "壁纸匣日志-\(formatter.string(from: Date())).txt"
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: dest)
+            do {
+                try FileManager.default.copyItem(at: source, to: dest)
+                return dest
+            } catch {
+                return nil
+            }
+        }
+    }
 }
 
 /// FFI 日志回调：顶层函数，可直接当 C 函数指针传（不捕获任何变量）。
