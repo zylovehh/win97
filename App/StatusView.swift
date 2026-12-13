@@ -89,6 +89,8 @@ struct StatusView: View {
     /// 查完没新版时显示“已经是最新版了。”。
     @State private var updateCheckMessage: String?
     // QQ 卡渐变文字：细体，从左往右流动循环。
+    /// 导入令牌卡片副标题：进状态页和从二级页回来时刷新。
+    @State private var tokenStored = false
 
     var body: some View {
         NavigationStack {
@@ -135,6 +137,22 @@ struct StatusView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("配对记录").font(.headline)
                                 Text(state.pairingLoaded ? "已导入" : "未导入").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                        }
+                        .padding()
+                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    // 导入令牌：状态页入口，装包时优先用导入令牌写容器目录。
+                    NavigationLink(destination: StatusTokenPage()) {
+                        HStack {
+                            Image(systemName: "square.and.arrow.down.on.square").foregroundStyle(.blue).font(.title3)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("导入令牌").font(.headline)
+                                Text(tokenStored ? "已存令牌，装包时优先用" : "未导入").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -233,6 +251,7 @@ struct StatusView: View {
                 .navigationTitle("状态")
                 .onAppear {
                     state.refreshPairingStatus()
+                    tokenStored = UniversalChannel.importedToken != nil
                     // 进状态页不再自动连内置 VPN：需要时去“回环 VPN”页手动点“开启内置 VPN”。
                 }
             }
@@ -473,6 +492,75 @@ struct StatusPairingPage: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// 导入令牌页：粘贴令牌助手复制来的令牌，存好后装包时优先用。
+private struct StatusTokenPage: View {
+    @State private var tokenText = ""
+    @State private var message = ""
+    @State private var stored = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("怎么拿令牌").font(.headline)
+                    Text("打开「令牌助手」App → 点「拿令牌」→ 点「复制」，回到这里点「从剪贴板粘贴」再「保存」。装包时优先用导入令牌写容器目录；令牌失效或没导入时，自动走原有领权。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding()
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("令牌").font(.headline)
+                    Text(stored ? "已存令牌（装包时优先用）。" : "还没导入令牌。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("从剪贴板粘贴") {
+                        tokenText = UIPasteboard.general.string ?? ""
+                        if tokenText.isEmpty { message = "剪贴板是空的，先去令牌助手点「复制」。" }
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                    TextField("粘贴令牌", text: $tokenText)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    HStack(spacing: 12) {
+                        Button("保存") { save() }.buttonStyle(GlassButtonStyle())
+                        Button("清除令牌") {
+                            UniversalChannel.clearImportedToken()
+                            stored = false
+                            message = "令牌已清除，装包会走原有领权。"
+                        }
+                        .buttonStyle(GlassButtonStyle())
+                        .disabled(!stored)
+                    }
+                    if !message.isEmpty {
+                        Text(message).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding()
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+            }
+            .padding()
+            .navigationTitle("导入令牌")
+            .onAppear { stored = UniversalChannel.importedToken != nil }
+        }
+    }
+
+    private func save() {
+        if let err = UniversalChannel.saveImportedToken(tokenText) {
+            message = err
+        } else {
+            tokenText = ""
+            stored = true
+            message = "令牌已存好，下次装包优先用它。"
         }
     }
 }

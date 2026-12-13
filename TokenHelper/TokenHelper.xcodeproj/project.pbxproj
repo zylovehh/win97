@@ -1,0 +1,241 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA11A001 /* TokenHelperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11B001 /* TokenHelperApp.swift */; };
+		AA11A002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11B002 /* ContentView.swift */; };
+		AA11A003 /* UniversalShim.m in Sources */ = {isa = PBXBuildFile; fileRef = AA11B003 /* UniversalShim.m */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AA11B001 /* TokenHelperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenHelperApp.swift; sourceTree = "<group>"; };
+		AA11B002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AA11B003 /* UniversalShim.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = UniversalShim.m; sourceTree = "<group>"; };
+		AA11B004 /* UniversalShim.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = UniversalShim.h; sourceTree = "<group>"; };
+		AA11B005 /* HelperBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HelperBridge.h; sourceTree = "<group>"; };
+		AA11B006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA11B010 /* TokenHelper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TokenHelper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA11C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA11D001 = {
+			isa = PBXGroup;
+			children = (
+				AA11D002 /* TokenHelper */,
+				AA11D003 /* Universal */,
+				AA11D004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AA11D002 /* TokenHelper */ = {
+			isa = PBXGroup;
+			children = (
+				AA11B001 /* TokenHelperApp.swift */,
+				AA11B002 /* ContentView.swift */,
+				AA11B005 /* HelperBridge.h */,
+				AA11B006 /* Info.plist */,
+			);
+			path = TokenHelper;
+			sourceTree = "<group>";
+		};
+		AA11D003 /* Universal */ = {
+			isa = PBXGroup;
+			children = (
+				AA11B004 /* UniversalShim.h */,
+				AA11B003 /* UniversalShim.m */,
+			);
+			path = ../Kernel/Universal;
+			sourceTree = "<group>";
+		};
+		AA11D004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AA11B010 /* TokenHelper.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA11E001 /* TokenHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA11G002 /* Build configuration list for PBXNativeTarget "TokenHelper" */;
+			buildPhases = (
+				AA11C002 /* Sources */,
+				AA11C001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TokenHelper;
+			productName = TokenHelper;
+			productReference = AA11B010 /* TokenHelper.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA11F001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					AA11E001 = {
+						CreatedOnToolsOfSwift = Xcode;
+					};
+				};
+			};
+			buildConfigurationList = AA11G001 /* Build configuration list for PBXProject "TokenHelper" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				Base,
+			);
+			mainGroup = AA11D001;
+			productRefGroup = AA11D004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AA11E001 /* TokenHelper */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA11C002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA11A001 /* TokenHelperApp.swift in Sources */,
+				AA11A002 /* ContentView.swift in Sources */,
+				AA11A003 /* UniversalShim.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AA11H001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		AA11H002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		AA11H003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/../Kernel/Universal";
+				INFOPLIST_FILE = TokenHelper/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tg.tgqq6046.tool4;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "TokenHelper/HelperBridge.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AA11H004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/../Kernel/Universal";
+				INFOPLIST_FILE = TokenHelper/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tg.tgqq6046.tool4;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "TokenHelper/HelperBridge.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA11G001 /* Build configuration list for PBXProject "TokenHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA11H001 /* Debug */,
+				AA11H002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA11G002 /* Build configuration list for PBXNativeTarget "TokenHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA11H003 /* Debug */,
+				AA11H004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AA11F001 /* Project object */;
+}

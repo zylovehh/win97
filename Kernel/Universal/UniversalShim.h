@@ -45,4 +45,9 @@ NSDictionary *hd_identity(void);
 NSDictionary *hd_fid_grant(NSString *path);     // LocalStorage route, fid=<inode>
 NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, relative traversal
 
+// 本仓新增：令牌导出/导入（令牌助手 ↔ 壁纸匣互通）。
+// export_token 只解析拿令牌、不消费；import_token 把外部令牌吃进本进程并验读写。
+NSDictionary *hd_export_token(NSString *path);
+NSDictionary *hd_import_token(NSString *path, NSString *token);
+
 #endif /* UniversalShim_h */

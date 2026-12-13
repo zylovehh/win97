@@ -27,6 +27,7 @@ import Intents
 @_silgen_name("hd0_reset_connection") func hd0_reset_connection()
 @_silgen_name("hd0_canary") func hd0_canary() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_signing_info") func hd0_signing_info() -> UnsafePointer<CChar>?
+@_silgen_name("hd0_import_token") func hd0_import_token(_ path: UnsafePointer<CChar>?, _ token: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 
 /// 桥接层直写安装日志的入口：桥接层的日志行不经缓冲直接落盘，
 /// 进程崩在领权里时已打的行也还在文件里，能定位崩在哪一句。
@@ -40,6 +41,31 @@ enum UniversalChannel {
 
     /// 上游声明的支持范围（不猜兼容：27.3 RC 之后修了）。
     static let supportedRangeNote = "iOS 15.0–27.3（上游声明，26/27 未实测）"
+
+    /// 导入令牌的存取（状态页「导入令牌」保存，装包时优先用）。
+    private static let importedTokenKey = "win97.importedToken"
+
+    /// 状态页存的导入令牌（令牌助手复制来的原始令牌串）；没存过或为空返回 nil。
+    static var importedToken: String? {
+        let s = UserDefaults.standard.string(forKey: importedTokenKey) ?? ""
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    /// 保存从剪贴板粘贴的令牌；返回 nil 表示存好了，否则是给界面看的错误说明。
+    @discardableResult
+    static func saveImportedToken(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return "令牌是空的，先去令牌助手点「复制」再回来粘。" }
+        guard t.data(using: .ascii) != nil else { return "令牌里混进了奇怪字符，回令牌助手重新复制一次。" }
+        UserDefaults.standard.set(t, forKey: importedTokenKey)
+        return nil
+    }
+
+    /// 清掉存的导入令牌（下次装包走原有领权）。
+    static func clearImportedToken() {
+        UserDefaults.standard.removeObject(forKey: importedTokenKey)
+    }
 
     /// 本机是否在通用通道范围内。
     static func isSupported() -> Bool {
@@ -117,7 +143,24 @@ enum UniversalChannel {
     /// 后面找库、写描述符都用普通文件操作。
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
-        // 0. 先查本 App 实际签名里有没有 Siri 权限：27.0.x 的 siriactionsd
+        let containersRoot = "/private/var/mobile/Containers/Data/Application"
+
+        // 0. 有导入令牌就先吃它：不用连服务、不跑领权，吃进去能读写就直接收工。
+        //    令牌来自令牌助手（状态页「导入令牌」粘贴保存）；失效或没存就走原有领权。
+        if let tok = importedToken {
+            log("发现导入令牌，先试它…")
+            let imp = call(hd0_import_token(containersRoot, tok))
+            drainLogs(into: log)
+            if imp["ok"] as? Bool == true {
+                log("导入令牌生效，容器目录可读写。")
+                return true
+            }
+            log("导入令牌没生效（\(whyOf(imp))），走原有领权。")
+        } else {
+            log("没有导入令牌，走原有领权（要令牌可打开令牌助手拿一个）。")
+        }
+
+        // 0b. 先查本 App 实际签名里有没有 Siri 权限：27.0.x 的 siriactionsd
         //    按客户端签名核权限，没有 Siri 权限时 gated 控制调用直接被拒
         //    （4097/INTERRUPTED），还会把连接打断。全能签等重签工具会把
         //    证书全部权限塞进来，entitlements 删了也没用，必须查真实签名。
@@ -164,7 +207,6 @@ enum UniversalChannel {
         //    27.0.x 同条件实证可通；直路必被拒）；匹配时直路优先
         //    （iPad 27.2.1 实证）。photos 路始终殿后。每换一路重置连接，
         //    死连接上的调用只会无回音。
-        let containersRoot = "/private/var/mobile/Containers/Data/Application"
         canary(log: log, label: "领权前")
         let fidFirst = bundleMismatch
         log("给应用容器目录领访问权（\(fidFirst ? "fid 路优先" : "直路优先")）…")
@@ -224,6 +266,7 @@ enum UniversalChannel {
             } else if why.contains("no carrier") {
                 log("缺书签载体：这条路要借 iCloud 云盘的文件当跳板，确认设备登录了 iCloud 且云盘已开启。")
             }
+            log("兜底办法：打开令牌助手，点「拿令牌」再点「复制」，回状态页「导入令牌」粘贴保存，然后重装一次。")
             return false
         }
         let tokenClass = grant["tokenClass"] as? String ?? "unknown"

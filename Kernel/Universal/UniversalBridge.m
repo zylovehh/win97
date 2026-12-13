@@ -171,3 +171,19 @@ __attribute__((visibility("default"), used))
 const char *hd0_status(const char *path) {
     return HDJSONPath(hd_status, path);
 }
+
+__attribute__((visibility("default"), used))
+const char *hd0_export_token(const char *path) {
+    HDLogEnsure();
+    return HDJSONPath(hd_export_token, path);
+}
+
+__attribute__((visibility("default"), used))
+const char *hd0_import_token(const char *path, const char *token) {
+    HDLogEnsure();
+    @try {
+        return HDJSONOut(hd_import_token(@(path ?: ""), @(token ?: "")));
+    } @catch (NSException *e) {
+        return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"bridge exception: %@", e.reason] });
+    }
+}

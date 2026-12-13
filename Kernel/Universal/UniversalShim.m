@@ -685,6 +685,75 @@ static NSData *BookmarkFor(NSString *path, NSString **outErr) {
     return bm;
 }
 
+#pragma mark - token export / import
+
+NSDictionary *hd_export_token(NSString *path) {
+    // 令牌助手用：只解析拿令牌，不消费——消费这一步留给壁纸匣那边做。
+    ReconnectIfLost();
+    if (!gProxy) {
+        NSDictionary *c = hd_connect();
+        if (![c[@"ok"] boolValue])
+            return @{ @"ok": @NO, @"stage": @"connect",
+                      @"error": c[@"error"] ?: @"connect failed" };
+    }
+
+    NSDictionary *before = hd_status(path);
+    L(@"export_token %@", path);
+    L(@"  BEFORE exists=%@ readable=%@ writable=%@ listable=%@ entries=%@ errno=%@",
+      before[@"exists"], before[@"readable"], before[@"writable"],
+      before[@"listable"], before[@"entryCount"], before[@"errnoValue"]);
+    if (![before[@"exists"] boolValue]) {
+        L(@"  cannot lstat (errno=%@) -> bookmark cannot be built", before[@"errnoValue"]);
+        return @{ @"ok": @NO, @"stage": @"lstat",
+                  @"error": [NSString stringWithFormat:@"lstat failed, errno=%@", before[@"errnoValue"]] };
+    }
+
+    NSString *bmErr = nil;
+    NSData *bm = BookmarkFor(path, &bmErr);
+    if (!bm.length) {
+        L(@"  bookmarkDataWithOptions failed: %@", bmErr ?: @"unknown");
+        return @{ @"ok": @NO, @"stage": @"bookmark", @"error": bmErr ?: @"bookmark failed" };
+    }
+    L(@"  bookmark built: %lu B", (unsigned long)bm.length);
+
+    __block NSString *resolved = nil, *xerr = nil;
+    __block NSData *scope = nil;
+    ResolveOnceTimeout(bm, &resolved, &scope, &xerr, 8);
+    if (!scope.length) {
+        L(@"  resolveBookmarkData -> %@", xerr ?: @"no reply within 8s");
+        return @{ @"ok": @NO, @"stage": @"timeout", @"error": xerr ?: @"no reply within 8s" };
+    }
+
+    NSString *cls = TokenClass(scope);
+    NSString *tok = [[NSString alloc] initWithData:scope encoding:NSASCIIStringEncoding];
+    L(@"  token class=%@ (%lu B) — 不消费，原样导出", cls, (unsigned long)scope.length);
+    return @{ @"ok": @YES, @"stage": @"done", @"resolvedPath": resolved ?: path,
+              @"token": tok ?: @"", @"tokenClass": cls, @"tokenBytes": @(scope.length),
+              @"tokenPreview": TokenPreview(scope) };
+}
+
+NSDictionary *hd_import_token(NSString *path, NSString *token) {
+    // 壁纸匣用：把外部导入的令牌吃进本进程，再验目录能不能真读写。
+    L(@"import_token -> %@", path);
+    if (token.length == 0) {
+        L(@"  token is empty");
+        return @{ @"ok": @NO, @"stage": @"empty", @"error": @"令牌是空的" };
+    }
+    NSData *scope = [token dataUsingEncoding:NSASCIIStringEncoding];
+    if (!scope.length) {
+        L(@"  token is not ASCII text");
+        return @{ @"ok": @NO, @"stage": @"encode", @"error": @"令牌不是 ASCII 文本" };
+    }
+    int64_t handle = ConsumeScope(scope);
+    L(@"  sandbox_extension_consume -> %lld", handle);
+    NSDictionary *after = hd_status(path);
+    L(@"  AFTER  readable=%@ writable=%@ listable=%@ entries=%@",
+      after[@"readable"], after[@"writable"], after[@"listable"], after[@"entryCount"]);
+    BOOL ok = (handle > 0) && ([after[@"listable"] boolValue] || [after[@"readable"] boolValue]);
+    return @{ @"ok": @(ok), @"stage": @"done", @"handle": @(handle), @"after": after,
+              @"error": ok ? @"" : @"令牌没吃进去，或目录仍然不可读写" };
+}
+
 #pragma mark - bookmark blob structure
 
 static uint32_t BMRead32(NSData *d, NSUInteger off, BOOL *ok) {
