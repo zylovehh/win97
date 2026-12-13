@@ -301,6 +301,85 @@ static NSLock *ConnectLock(void) {
     return l;
 }
 
+// 本仓新增（写法照抄 Facet，GPL-3.0 同源）：读运行进程的实际签名权限。
+// 全能签等重签工具会把证书的全部权限塞进 App，entitlements 文件里删了
+// 也没用，所以必须在运行时查真实签名。iOS 27.0.x 的 siriactionsd 按客户端
+// 签名核权限：没有 com.apple.developer.siri 时 gated 控制调用直接被拒
+// （4097/INTERRUPTED），还会把连接打断，连累后面的 resolveBookmarkData。
+NSDictionary *hd_signing_info(void) {
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+
+    void *security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
+    CFTypeRef (*createFromSelf)(CFAllocatorRef) =
+        security ? (CFTypeRef (*)(CFAllocatorRef))dlsym(security, "SecTaskCreateFromSelf") : NULL;
+    CFTypeRef (*copyValue)(CFTypeRef, CFStringRef, CFTypeRef *) =
+        security ? (CFTypeRef (*)(CFTypeRef, CFStringRef, CFTypeRef *))dlsym(security,
+            "SecTaskCopyValueForEntitlement") : NULL;
+
+    NSString *siri = @"unknown";
+    NSString *team = @"";
+    NSString *appID = @"";
+    if (createFromSelf && copyValue) {
+        CFTypeRef task = createFromSelf(kCFAllocatorDefault);
+        if (task) {
+            CFTypeRef siriValue = copyValue(task, CFSTR("com.apple.developer.siri"), NULL);
+            if (!siriValue) {
+                siri = @"absent";
+            } else {
+                BOOL enabled = YES;
+                if ([(__bridge id)siriValue isKindOfClass:[NSNumber class]])
+                    enabled = [(__bridge id)siriValue boolValue];
+                siri = enabled ? @"present" : @"absent";
+                CFRelease(siriValue);
+            }
+
+            CFTypeRef teamValue = copyValue(task, CFSTR("com.apple.developer.team-identifier"), NULL);
+            if (teamValue) {
+                if ([(__bridge id)teamValue isKindOfClass:[NSString class]])
+                    team = [NSString stringWithString:(__bridge NSString *)teamValue];
+                CFRelease(teamValue);
+            }
+
+            CFTypeRef appValue = copyValue(task, CFSTR("application-identifier"), NULL);
+            if (appValue) {
+                if ([(__bridge id)appValue isKindOfClass:[NSString class]])
+                    appID = [NSString stringWithString:(__bridge NSString *)appValue];
+                CFRelease(appValue);
+            }
+            CFRelease(task);
+        }
+    }
+
+    // 描述文件是 CMS 包，里面的 plist 载荷是明文，字节搜索足以判断有没有 Siri 权限。
+    NSString *profilePath = [[[NSBundle mainBundle] bundlePath]
+        stringByAppendingPathComponent:@"embedded.mobileprovision"];
+    NSData *profile = [NSData dataWithContentsOfFile:profilePath];
+    BOOL profileHasSiri = NO;
+    if (profile.length) {
+        NSData *needle = [@"com.apple.developer.siri" dataUsingEncoding:NSUTF8StringEncoding];
+        profileHasSiri = [profile rangeOfData:needle options:0
+                                       range:NSMakeRange(0, profile.length)].location != NSNotFound;
+    }
+
+    // siriactionsd 还会核客户端的 application-identifier：签名里的 app id
+    // 属于别的 App 时，第一条消息就被拒（4097），看起来像权限问题。
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"";
+    BOOL bundleMismatch = appID.length > 0 && bundleID.length > 0 &&
+        ![appID hasSuffix:[@"." stringByAppendingString:bundleID]];
+
+    info[@"siriEntitlement"] = siri;
+    info[@"teamIdentifier"] = team;
+    info[@"applicationIdentifier"] = appID;
+    info[@"bundleMismatch"] = @(bundleMismatch);
+    info[@"profilePresent"] = @(profile.length > 0);
+    info[@"profileHasSiri"] = @(profileHasSiri);
+    info[@"summary"] = [NSString stringWithFormat:@"siri=%@ team=%@ appid=%@ bundleMatch=%@ profile=%@ siriInProfile=%@",
+        siri, team.length ? team : @"-", appID.length ? appID : @"-",
+        bundleMismatch ? @"NO" : @"yes",
+        profile.length ? @"yes" : @"no", profileHasSiri ? @"yes" : @"no"];
+    return info;
+}
+
 NSDictionary *hd_connect(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     NSLock *lock = ConnectLock();
@@ -341,6 +420,19 @@ NSDictionary *hd_connect(void) {
     gProxy = [gConn remoteObjectProxyWithErrorHandler:^(NSError *e) {
         L(@"proxy error: %@ %ld %@", e.domain, (long)e.code, e.localizedDescription);
     }];
+
+    // 本仓新增：签名里没有 Siri 权限时，CONTROL getVoiceShortcuts 这类 gated
+    // 调用会被 siriactionsd 直接拒（4097/INTERRUPTED），还会把连接打断，
+    // 连累后面 ungated 的 resolveBookmarkData。照 Facet/WCLab 的路子跳过
+    // 控制调用，让第一条真正的 resolve 决定连接是否可用。
+    NSDictionary *signing = hd_signing_info();
+    L(@"signing: %@", signing[@"summary"]);
+    if ([signing[@"siriEntitlement"] isEqualToString:@"absent"]) {
+        [lock unlock];
+        return @{ @"ok": @YES, @"protocolReal": @(real != nil),
+                  @"control": @"skipped (siri absent)",
+                  @"shortcutCount": @(-1) };
+    }
 
     // Harness control first. If this does not reply, nothing below it means anything.
     __block NSNumber *count = nil;

@@ -140,6 +140,16 @@ const char *hd0_reset_connection(void) {
 }
 
 __attribute__((visibility("default"), used))
+const char *hd0_signing_info(void) {
+    HDLogEnsure();
+    @try {
+        return HDJSONOut(hd_signing_info());
+    } @catch (NSException *e) {
+        return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"bridge exception: %@", e.reason] });
+    }
+}
+
+__attribute__((visibility("default"), used))
 const char *hd0_grant(const char *path) {
     HDLogEnsure();
     return HDJSONPath(hd_grant, path);

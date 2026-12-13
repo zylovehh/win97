@@ -26,6 +26,7 @@ import Intents
 @_silgen_name("hd0_drain_logs") func hd0_drain_logs() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_reset_connection") func hd0_reset_connection()
 @_silgen_name("hd0_canary") func hd0_canary() -> UnsafePointer<CChar>?
+@_silgen_name("hd0_signing_info") func hd0_signing_info() -> UnsafePointer<CChar>?
 
 /// 桥接层直写安装日志的入口：hotd0g 的日志行不经缓冲直接落盘，
 /// 进程崩在领权里时已打的行也还在文件里，能定位崩在哪一句。
@@ -107,10 +108,23 @@ enum Hotd0gChannel {
     /// 后面找库、写描述符都用普通文件操作。
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
-        // 0. 先做对照实验：分清「服务死了」还是「服务活着但拒绝我们的连接」。
+        // 0. 先查本 App 实际签名里有没有 Siri 权限：27.0.x 的 siriactionsd
+        //    按客户端签名核权限，没有 Siri 权限时 gated 控制调用直接被拒
+        //    （4097/INTERRUPTED），还会把连接打断。全能签等重签工具会把
+        //    证书全部权限塞进来，entitlements 删了也没用，必须查真实签名。
+        //    照 Facet/WCLab 的路子：没有 Siri 权限就跳过 CONTROL 核对和
+        //    对照测试，直接走 ungated 的 resolveBookmarkData 领权。
         canary(log: log, label: "进通道")
-        log("对照测试：系统快捷指令中心（同一服务的官方入口）…")
-        systemCenterProbe(log: log)
+        let signing = call(hd0_signing_info())
+        drainLogs(into: log)
+        let siriState = signing["siriEntitlement"] as? String ?? "unknown"
+        log("签名核对：\(signing["summary"] as? String ?? "未知")。")
+        if siriState == "absent" {
+            log("签名里没有 Siri 权限，跳过 CONTROL 核对和对照测试，直接领权（照 Facet/WCLab 的路子）。")
+        } else {
+            log("对照测试：系统快捷指令中心（同一服务的官方入口）…")
+            systemCenterProbe(log: log)
+        }
 
         // 1. 连 siriactionsd（XPC，用户态）。连通性探测只是上游的活体检查，
         //    它没回音不代表漏洞方法也不回——探测失败不拦路，让领权自己试。

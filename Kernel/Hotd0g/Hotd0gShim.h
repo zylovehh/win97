@@ -34,6 +34,8 @@ NSDictionary *hd_connect(void);
 void hd_reset_connection(void);                 // 本仓新增：超时后丢弃连接以便重试
 NSDictionary *hd_grant(NSString *path);         // the bug: resolve a caller bookmark -> scope
 
+NSDictionary *hd_signing_info(void);            // 本仓新增：读本进程实际签名权限（照 Facet 的写法）
+
 NSDictionary *hd_status(NSString *path);
 NSDictionary *hd_list(NSString *path);
 NSDictionary *hd_read(NSString *path, unsigned long long offset, unsigned long long maxBytes);
