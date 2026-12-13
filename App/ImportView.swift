@@ -1461,20 +1461,6 @@ private struct ImportDetailView: View {
         let version = UIDevice.current.systemVersion
         let uuid = state.packageInfo?.descriptorUUID ?? "未知"
         let size = state.packageData?.count ?? 0
-        // 通用档 27.0.x：签名带 Siri 权限且包名跟证书对不上，身份核对必拒（4097）。
-        // 权限签名时写死、App 改不了，提前说清怎么重签，不白等失败。
-        if mode == .universal, Self.siriEntitlementMismatch() {
-            // 27.0.x 已实锤必拒，直接拦；其他系统先提醒、照常试，失败时结果里带上这条。
-            if Self.isIOS270x() {
-                let msg = "通用通道装不了：这台是 iOS 27.0.x，签名时带了 Siri 权限、包名又跟证书对不上，系统会拒。重新签名时在「证书权限配置」里关掉 Siri 权限，覆盖安装后再试。"
-                InstallLog.shared.append("通用：\(msg)")
-                installResult = msg
-                installFailedReason = msg
-                installLogText = InstallLog.shared.tail(160)
-                return
-            }
-            InstallLog.shared.append("通用：提醒：签名带 Siri 权限且包名跟证书对不上，个别系统会拒；装不上就重新签名关掉 Siri 权限再试。")
-        }
         InstallLog.shared.append("—— \(modeName)通道安装开始 ——")
         InstallLog.shared.append("\(modeName)：系统 iOS \(version)，包 \(uuid)，大小 \(size) 字节。")
         do {
@@ -1535,11 +1521,6 @@ private struct ImportDetailView: View {
         installLogText = InstallLog.shared.tail(160)
     }
 
-
-    private static func isIOS270x() -> Bool {
-        let v = ProcessInfo.processInfo.operatingSystemVersion
-        return v.majorVersion == 27 && v.minorVersion == 0
-    }
 
     /// 签名带 Siri 权限 + 包名与证书描述文件对不上（27.0.x 必被拒，其他系统个别会拒）。
     private static func siriEntitlementMismatch() -> Bool {
