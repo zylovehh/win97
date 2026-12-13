@@ -27,6 +27,7 @@
 #import <FileProvider/FileProvider.h>
 #import <dlfcn.h>
 #import <dirent.h>
+#import <stdatomic.h>
 #import <sys/stat.h>
 #import <unistd.h>
 #import <errno.h>
@@ -71,8 +72,16 @@ extern int sandbox_extension_release(int64_t handle);
 static void (^gLog)(NSString *) = nil;
 static id gConn = nil;
 static id<HDVoiceShortcuts> gProxy = nil;
+// 本仓新增（照 Facet 的写法）：连接被打断/作废后不能再复用，必须重建。
+// 27.0.x 上直路书签被拒时连接会当场打断，死连接上的后续调用只会无回音。
+static _Atomic(bool) gInterrupted = false;
+static _Atomic(bool) gInvalidated = false;
 
 void hd_set_logger(void (^log)(NSString *line)) { gLog = [log copy]; }
+
+static BOOL ConnectionLost(void) {
+    return atomic_load(&gInterrupted) || atomic_load(&gInvalidated);
+}
 
 static void L(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -412,13 +421,23 @@ NSDictionary *hd_connect(void) {
     L(real ? @"interface built from REAL VCVoiceShortcutManagerXPCInterface"
            : @"WARNING: real protocol absent, using local declaration");
     [gConn setRemoteObjectInterface:iface];
-    [gConn setInterruptionHandler:^{ L(@"!! INTERRUPTED"); }];
-    [gConn setInvalidationHandler:^{ L(@"!! INVALIDATED"); }];
+    [gConn setInterruptionHandler:^{
+        atomic_store(&gInterrupted, true);
+        L(@"!! INTERRUPTED");
+    }];
+    [gConn setInvalidationHandler:^{
+        atomic_store(&gInvalidated, true);
+        L(@"!! INVALIDATED");
+    }];
     [gConn resume];
+    atomic_store(&gInterrupted, false);
+    atomic_store(&gInvalidated, false);
     L(@"xpc_connect com.apple.siri.VoiceShortcuts.xpc -> resumed");
 
     gProxy = [gConn remoteObjectProxyWithErrorHandler:^(NSError *e) {
         L(@"proxy error: %@ %ld %@", e.domain, (long)e.code, e.localizedDescription);
+        // 消息没送达，连接不可信：标记作废，让下一次调用重建而不是复用。
+        atomic_store(&gInvalidated, true);
     }];
 
     // 本仓新增：签名里没有 Siri 权限时，CONTROL getVoiceShortcuts 这类 gated
@@ -466,11 +485,23 @@ void hd_reset_connection(void) {
     [lock lock];
     gProxy = nil;
     gConn = nil;
+    atomic_store(&gInterrupted, false);
+    atomic_store(&gInvalidated, false);
     [lock unlock];
     L(@"connection reset by request");
 }
 
+// 本仓新增（照 Facet 的写法）：连接断亡后先重建，再发下一条消息。
+static void ReconnectIfLost(void) {
+    if (!ConnectionLost()) return;
+    L(@"connection was interrupted/invalidated — rebuilding before the next call");
+    hd_reset_connection();
+    hd_connect();
+}
+
 NSDictionary *hd_grant(NSString *path) {
+    // 照 Facet：死连接不复用，先重建再发消息。
+    ReconnectIfLost();
     if (!gProxy) {
         NSDictionary *c = hd_connect();
         if (![c[@"ok"] boolValue])
@@ -992,9 +1023,16 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
     static NSData *bm; static NSString *blob, *dom;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        hd_grant(@"/private/var/mobile/Library/Mobile Documents");
+        // 照 Facet：先直接给 CloudDocs 造书签，失败才先领父目录权限再重试。
+        // 旧顺序无条件先领父目录，多一次可能被拒的领权调用。
         NSString *e = nil;
-        NSData *b = BookmarkFor(@"/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs", &e);
+        NSString *cloudDocs = @"/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs";
+        NSData *b = BookmarkFor(cloudDocs, &e);
+        if (!b.length) {
+            L(@"carrier: bookmark failed (%@), granting the parent first", e ?: @"unknown");
+            hd_grant(@"/private/var/mobile/Library/Mobile Documents");
+            b = BookmarkFor(cloudDocs, &e);
+        }
         NSData *rec = BMRecordFor(b, 0x2070, NULL);
         NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
         NSArray *p = [fpid componentsSeparatedByString:@"/"];
@@ -1010,6 +1048,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
 
 static NSDictionary *ProbeProviderDomainTimeout(NSString *prov, NSString *domOverride,
                                                 NSString *item, NSTimeInterval timeout) {
+    ReconnectIfLost();
     NSData *bm; NSString *blob, *dom;
     if (!FPCarrier(&bm, &blob, &dom))
         return @{ @"provider": prov, @"state": @"error", @"error": @"no carrier bookmark" };
@@ -1089,20 +1128,23 @@ static NSDictionary<NSString *, NSNumber *> *BuildInoMap(void) {
 static unsigned long long ResolveInodeByWalk(NSString *path);
 
 NSDictionary *hd_fid_grant(NSString *path) {
+    ReconnectIfLost();
     if (!gProxy) hd_connect();
-    NSDictionary<NSString *, NSNumber *> *map = BuildInoMap();
-    NSNumber *ino = map[path];
-    if (!ino) {
-        struct stat st;
-        if (lstat(path.fileSystemRepresentation, &st) == 0) ino = @(st.st_ino);
+    // 照 Facet：lstat 优先（快且准），拿不到才查 inode 表，最后按目录逐级走。
+    // 旧顺序先 BuildInoMap()，首次会触发最长 10 秒的全盘扫描，白白拖慢常规路径。
+    unsigned long long inode = 0;
+    struct stat st;
+    if (lstat(path.fileSystemRepresentation, &st) == 0) {
+        inode = st.st_ino;
+    } else {
+        NSNumber *known = BuildInoMap()[path];
+        if (known) inode = known.unsignedLongLongValue;
     }
-    if (!ino) {
-        unsigned long long walked = ResolveInodeByWalk(path);
-        if (walked) ino = @(walked);
-    }
-    if (!ino)
+    if (!inode) inode = ResolveInodeByWalk(path);
+    if (!inode)
         return @{ @"ok": @NO, @"path": path, @"stage": @"no-inode",
                   @"detail": @"the sweep never named this path, so its inode is unknown" };
+    NSNumber *ino = @(inode);
     NSDictionary *r = ProbeProviderDomain(@"com.apple.FileProvider.LocalStorage", @"",
                                           [NSString stringWithFormat:@"fid=%@", ino]);
     BOOL ok = [r[@"state"] isEqualToString:@"granted"];

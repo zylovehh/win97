@@ -66,6 +66,15 @@ enum Hotd0gChannel {
         _ = log
     }
 
+    /// 各路失败原因的统一取法：直路/photos 路失败给 error，fid 路失败
+    /// 给 detail，兜底看 state，都空才算未知。
+    private static func whyOf(_ r: [String: Any]) -> String {
+        (r["error"] as? String)
+            ?? (r["detail"] as? String)
+            ?? (r["state"] as? String)
+            ?? "未知原因"
+    }
+
     /// 堆体检：现造对象按 %@ 格式化一遍，探堆有没有在进通道前就坏掉。
     private static func canary(log: (String) -> Void, label: String) {
         let r = call(hd0_canary())
@@ -142,20 +151,26 @@ enum Hotd0gChannel {
             log("提示：若设备上 Siri 与听写被关（设置 → Siri 与搜索，或屏幕使用时间有限制），这个服务可能没在跑，开一下再试更稳。")
         }
 
-        // 2. 给应用容器目录领扩展。先走 hd_grant 直路（对容器总目录直接建
-        //    书签领权），失败再兜底 photos 路（FPCarrier 借云盘书签）。
-        //    更正：poc 验证工程里 containers 按钮走的其实也是 photos 路
-        //    （hd_photos_grant），直路从未在真机验证过；而 photos 路在
-        //    poc 进程里通、在 App 进程里崩——崩溃跟着进程状态走，不跟
-        //    路走，两条路都保留，靠堆体检和直写日志定位。
+        // 2. 给应用容器目录领扩展。三路依次试：直路（对容器总目录直接建
+        //    书签领权）→ fid 路（LocalStorage 的 fid=<inode> 载体书签，
+        //    Facet 在 27.0.x 同条件实证可通）→ photos 路（FPCarrier 借云盘
+        //    书签）。每换一路都重置连接，死连接上的调用只会无回音。
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
         canary(log: log, label: "领权前")
         log("给应用容器目录领访问权（直路）…")
         var grant = call(hd0_grant(containersRoot))
         drainLogs(into: log)
         if grant["ok"] as? Bool != true {
-            let why = grant["error"] as? String ?? grant["state"] as? String ?? "未知原因"
-            log("直路没通（\(why)），换 photos 路（借云盘书签）再试一次…")
+            log("直路没通（\(whyOf(grant))），换 fid 路（LocalStorage inode 载体，Facet 实证可通）…")
+            hd0_reset_connection()
+            drainLogs(into: log)
+            grant = call(hd0_fid_grant(containersRoot))
+            drainLogs(into: log)
+        }
+        if grant["ok"] as? Bool != true {
+            log("fid 路没通（\(whyOf(grant))），换 photos 路（借云盘书签）再试一次…")
+            hd0_reset_connection()
+            drainLogs(into: log)
             grant = call(hd0_photos_grant(containersRoot))
             drainLogs(into: log)
         }
@@ -171,17 +186,25 @@ enum Hotd0gChannel {
             let conn2OK = conn2["ok"] as? Bool == true
             let conn2Detail = (conn2["control"] ?? conn2["error"] ?? "无") as? String ?? "无"
             log(conn2OK ? "重试连接：成功（\(conn2Detail)）。" : "重试连接：仍无回音（\(conn2Detail)）。")
-            log("重试领权（直路优先，photos 路兜底）…")
+            log("重试领权（直路 → fid 路 → photos 路）…")
             grant = call(hd0_grant(containersRoot))
             drainLogs(into: log)
             if grant["ok"] as? Bool != true {
+                hd0_reset_connection()
+                drainLogs(into: log)
+                grant = call(hd0_fid_grant(containersRoot))
+                drainLogs(into: log)
+            }
+            if grant["ok"] as? Bool != true {
+                hd0_reset_connection()
+                drainLogs(into: log)
                 grant = call(hd0_photos_grant(containersRoot))
                 drainLogs(into: log)
             }
         }
 
         guard grant["ok"] as? Bool == true else {
-            let why = grant["error"] as? String ?? grant["state"] as? String ?? "未知原因"
+            let why = whyOf(grant)
             log("容器目录没打通（\(why)）。")
             if why.contains("no reply") || (grant["state"] as? String) == "timeout" {
                 log("领权也没回音，服务大概率没在跑：确认 Siri 与听写开着，或这台系统对它动了手脚。")
