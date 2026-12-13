@@ -128,6 +128,13 @@ enum Hotd0gChannel {
         drainLogs(into: log)
         let siriState = signing["siriEntitlement"] as? String ?? "unknown"
         log("签名核对：\(signing["summary"] as? String ?? "未知")。")
+        // 包名与签名不一致时，daemon 对直路书签一律拒（4097/INTERRUPTED）：
+        // blobswap 改对包名后令牌到手，是直接证据。fid 路不查身份（Facet 同样
+        // 不匹配也通），所以不匹配时 fid 路优先，省掉注定失败的直路尝试。
+        let bundleMismatch = signing["bundleMismatch"] as? Bool ?? false
+        if bundleMismatch {
+            log("注意：包名与签名不一致（签名 app id 是 \(signing["applicationIdentifier"] ?? "?")，实际包名不是它的后缀）。直路书签会被服务直接拒，先走 fid 路；若 fid 路也不通，把包名改成签名 app id 的后缀再签一次。")
+        }
         if siriState == "absent" {
             log("签名里没有 Siri 权限，跳过 CONTROL 核对和对照测试，直接领权（照 Facet/WCLab 的路子）。")
         } else {
@@ -151,24 +158,26 @@ enum Hotd0gChannel {
             log("提示：若设备上 Siri 与听写被关（设置 → Siri 与搜索，或屏幕使用时间有限制），这个服务可能没在跑，开一下再试更稳。")
         }
 
-        // 2. 给应用容器目录领扩展。三路依次试：直路（对容器总目录直接建
-        //    书签领权）→ fid 路（LocalStorage 的 fid=<inode> 载体书签，
-        //    Facet 在 27.0.x 同条件实证可通）→ photos 路（FPCarrier 借云盘
-        //    书签）。每换一路都重置连接，死连接上的调用只会无回音。
+        // 2. 给应用容器目录领扩展。顺序按包名核对结果定：包名不匹配时 fid 路
+        //    优先（LocalStorage 的 fid=<inode> 载体书签，daemon 不查客户端身份，
+        //    Facet 在 27.0.x 同条件实证可通；直路必被拒）；匹配时直路优先
+        //    （iPad 27.2.1 实证）。photos 路始终殿后。每换一路重置连接，
+        //    死连接上的调用只会无回音。
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
         canary(log: log, label: "领权前")
-        log("给应用容器目录领访问权（直路）…")
-        var grant = call(hd0_grant(containersRoot))
+        let fidFirst = bundleMismatch
+        log("给应用容器目录领访问权（\(fidFirst ? "fid 路优先" : "直路优先")）…")
+        var grant = fidFirst ? call(hd0_fid_grant(containersRoot)) : call(hd0_grant(containersRoot))
         drainLogs(into: log)
         if grant["ok"] as? Bool != true {
-            log("直路没通（\(whyOf(grant))），换 fid 路（LocalStorage inode 载体，Facet 实证可通）…")
+            log("\(fidFirst ? "fid 路" : "直路")没通（\(whyOf(grant))），换\(fidFirst ? "直路" : "fid 路")…")
             hd0_reset_connection()
             drainLogs(into: log)
-            grant = call(hd0_fid_grant(containersRoot))
+            grant = fidFirst ? call(hd0_grant(containersRoot)) : call(hd0_fid_grant(containersRoot))
             drainLogs(into: log)
         }
         if grant["ok"] as? Bool != true {
-            log("fid 路没通（\(whyOf(grant))），换 photos 路（借云盘书签）再试一次…")
+            log("再换 photos 路（借云盘书签）…")
             hd0_reset_connection()
             drainLogs(into: log)
             grant = call(hd0_photos_grant(containersRoot))
@@ -186,13 +195,13 @@ enum Hotd0gChannel {
             let conn2OK = conn2["ok"] as? Bool == true
             let conn2Detail = (conn2["control"] ?? conn2["error"] ?? "无") as? String ?? "无"
             log(conn2OK ? "重试连接：成功（\(conn2Detail)）。" : "重试连接：仍无回音（\(conn2Detail)）。")
-            log("重试领权（直路 → fid 路 → photos 路）…")
-            grant = call(hd0_grant(containersRoot))
+            log("重试领权（\(fidFirst ? "fid 路 → 直路 → photos 路" : "直路 → fid 路 → photos 路")）…")
+            grant = fidFirst ? call(hd0_fid_grant(containersRoot)) : call(hd0_grant(containersRoot))
             drainLogs(into: log)
             if grant["ok"] as? Bool != true {
                 hd0_reset_connection()
                 drainLogs(into: log)
-                grant = call(hd0_fid_grant(containersRoot))
+                grant = fidFirst ? call(hd0_grant(containersRoot)) : call(hd0_fid_grant(containersRoot))
                 drainLogs(into: log)
             }
             if grant["ok"] as? Bool != true {
@@ -206,6 +215,9 @@ enum Hotd0gChannel {
         guard grant["ok"] as? Bool == true else {
             let why = whyOf(grant)
             log("容器目录没打通（\(why)）。")
+            if bundleMismatch {
+                log("包名与签名不一致时，直路和需要 daemon 的兜底路都会被拒：把包名改成签名 app id 的后缀（\(signing["applicationIdentifier"] ?? "?") 去掉团队号前缀）重签，是最直接的修法。")
+            }
             if why.contains("no reply") || (grant["state"] as? String) == "timeout" {
                 log("领权也没回音，服务大概率没在跑：确认 Siri 与听写开着，或这台系统对它动了手脚。")
             } else if why.contains("no carrier") {

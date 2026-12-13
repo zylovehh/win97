@@ -1023,20 +1023,82 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
     static NSData *bm; static NSString *blob, *dom;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        // 照 Facet：先直接给 CloudDocs 造书签，失败才先领父目录权限再重试。
-        // 旧顺序无条件先领父目录，多一次可能被拒的领权调用。
+        NSString *mobileDocs = @"/private/var/mobile/Library/Mobile Documents";
+        NSString *cloudDocs = [mobileDocs stringByAppendingString:@"/com~apple~CloudDocs"];
         NSString *e = nil;
-        NSString *cloudDocs = @"/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs";
+
+        // 候选一（照 Facet）：直接给 CloudDocs 造书签，解析 0x2070。
         NSData *b = BookmarkFor(cloudDocs, &e);
-        if (!b.length) {
-            L(@"carrier: bookmark failed (%@), granting the parent first", e ?: @"unknown");
-            hd_grant(@"/private/var/mobile/Library/Mobile Documents");
-            b = BookmarkFor(cloudDocs, &e);
-        }
-        NSData *rec = BMRecordFor(b, 0x2070, NULL);
+        NSData *rec = b.length ? BMRecordFor(b, 0x2070, NULL) : nil;
         NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
         NSArray *p = [fpid componentsSeparatedByString:@"/"];
-        if (p.count >= 4) { bm = b; blob = p[1]; dom = p[3]; }
+        if (p.count >= 4) {
+            bm = b; blob = p[1]; dom = p[3];
+            L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
+              (unsigned long)b.length, (unsigned long)blob.length);
+        } else if (b.length) {
+            L(@"carrier: CloudDocs bookmark built but no usable 0x2070");
+        }
+
+        // 候选二（本仓新增，纯本地、不经 daemon）：父目录 Mobile Documents 本身就是
+        // 云盘 FileProvider 的挂载根，27.0.x 上它在沙盒里可见、书签本地就能造
+        // （真机日志 1204 B），解析 0x2070 也是本地操作。daemon 拒直路不影响这步。
+        if (!bm) {
+            e = nil;
+            NSData *pb = BookmarkFor(mobileDocs, &e);
+            NSData *prec = pb.length ? BMRecordFor(pb, 0x2070, NULL) : nil;
+            NSString *pfpid = prec ? [[NSString alloc] initWithData:prec encoding:NSUTF8StringEncoding] : nil;
+            NSArray *pp = [pfpid componentsSeparatedByString:@"/"];
+            if (pp.count >= 4) {
+                bm = pb; blob = pp[1]; dom = pp[3];
+                L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
+                  (unsigned long)pb.length, (unsigned long)blob.length);
+            } else {
+                L(@"carrier: Mobile Documents bookmark %@, 0x2070 %@",
+                  pb.length ? @"built" : @"failed", prec ? @"present but unusable" : @"absent");
+            }
+        }
+
+        // 候选三（照 Facet 兜底）：领父目录权限后再试 CloudDocs。这一步要过 daemon，
+        // 包名与签名不符时第一条消息就被拒（4097/INTERRUPTED），仅作兜底。
+        if (!bm) {
+            L(@"carrier: no local bookmark, granting the parent first (needs the daemon)");
+            hd_grant(mobileDocs);
+            e = nil;
+            NSData *b2 = BookmarkFor(cloudDocs, &e);
+            NSData *rec2 = b2.length ? BMRecordFor(b2, 0x2070, NULL) : nil;
+            NSString *fpid2 = rec2 ? [[NSString alloc] initWithData:rec2 encoding:NSUTF8StringEncoding] : nil;
+            NSArray *p2 = [fpid2 componentsSeparatedByString:@"/"];
+            if (p2.count >= 4) { bm = b2; blob = p2[1]; dom = p2[3]; }
+        }
+
+        // 候选四（本仓新增，最后手段）：完全不用真实 FileProvider 载体。拿本地造的
+        // 书签当结构底子，硬塞一条 0x2070：blob 按上游分析 daemon 不验（结构上必须
+        // 有），domain 用本 App 自己的数据容器 UUID（LocalStorage 的真实 domain）。
+        // 伪造书签的 provider/item 由 ProbeProviderDomain 再改，所以这里只搭骨架。
+        if (!bm) {
+            NSString *home = NSHomeDirectory();
+            NSString *ownDomain = home.lastPathComponent;
+            NSData *base = BookmarkFor(mobileDocs, nil) ?: BookmarkFor(home, nil);
+            if (base.length && ownDomain.length == 36) {
+                NSString *fakeBlob = @"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+                NSString *fakeFpid = [NSString stringWithFormat:@"fp:/%@/%@/%@/%@",
+                                      fakeBlob, @"com.apple.FileProvider.LocalStorage",
+                                      ownDomain, @"carrier"];
+                NSString *er = nil;
+                NSData *forged = RebuildWithKey(base, 0x2070,
+                                                [fakeFpid dataUsingEncoding:NSUTF8StringEncoding],
+                                                0x0101, NO, &er);
+                if (forged) {
+                    bm = forged; blob = fakeBlob; dom = ownDomain;
+                    L(@"carrier: forged from a local bookmark (domain %@, no real carrier)", ownDomain);
+                } else {
+                    L(@"carrier: forge failed: %@", er ?: @"?");
+                }
+            } else {
+                L(@"carrier: no base bookmark / own domain (home %@)", home);
+            }
+        }
     });
     if (!bm) return NO;
     if (outBM) *outBM = bm;
