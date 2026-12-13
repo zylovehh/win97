@@ -1135,18 +1135,22 @@ private struct ImportDetailView: View {
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Text("安装方式").font(.headline)
-                        Picker("安装方式", selection: $method) {
-                            Text("直刷").tag(Method.direct)
-                                .disabled(!availability(of: .direct).ok)
-                            Text("隧道").tag(Method.tunnel)
-                                .disabled(!availability(of: .tunnel).ok)
-                            Text("通用").tag(Method.universal)
-                                .disabled(!availability(of: .universal).ok)
-                            Text("内核").tag(Method.kernel)
-                                .disabled(!availability(of: .kernel).ok)
+                        HStack(spacing: 0) {
+                            ForEach([(Method.direct, "直刷"), (.tunnel, "隧道"), (.universal, "通用"), (.kernel, "内核")], id: \.0) { item in
+                                let ok = availability(of: item.0).ok
+                                Button(item.1) { method = item.0 }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(ok ? Color.green : Color.gray)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(method == item.0 ? Color.white.opacity(0.18) : Color.clear)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .disabled(!ok)
+                            }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
+                        .padding(3)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
