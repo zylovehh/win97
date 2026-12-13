@@ -91,6 +91,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 时长先写实测值（Listening for the Weather 208 秒），启动后从文件里再读一遍校对。
     @Published private(set) var builtInTracks: [PlaylistTrack] = [
         PlaylistTrack(id: "builtin-listening-weather", title: "Listening for the Weather", artist: "Bic Runga", duration: 208, fileName: "Listening for the Weather-Bic Runga.m4a", isBuiltIn: true, sha256: ""),
+        PlaylistTrack(id: "builtin-bmf", title: "BMF", artist: "SZA", duration: 180, fileName: "BMF-SZA.mp3", isBuiltIn: true, sha256: ""),
     ]
     /// 用户加的本地歌（Documents/LocalMusic/ 里）。
     @Published private(set) var localTracks: [PlaylistTrack] = []
