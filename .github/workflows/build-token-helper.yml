@@ -24,7 +24,7 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH="build/Release-iphoneos/TokenHelper.app"
+          APP_PATH="TokenHelper/build/Release-iphoneos/TokenHelper.app"
           rm -rf Payload
           mkdir Payload
           cp -R "$APP_PATH" Payload/
