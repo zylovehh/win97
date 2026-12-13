@@ -1463,13 +1463,17 @@ private struct ImportDetailView: View {
         let size = state.packageData?.count ?? 0
         // 通用档 27.0.x：签名带 Siri 权限且包名跟证书对不上，身份核对必拒（4097）。
         // 权限签名时写死、App 改不了，提前说清怎么重签，不白等失败。
-        if mode == .universal, Self.siriEntitlementBlocksUniversal() {
-            let msg = "通用通道装不了：这台是 iOS 27.0.x，签名时带了 Siri 权限、包名又跟证书对不上，系统会拒。重新签名时在「证书权限配置」里关掉 Siri 权限，覆盖安装后再试。"
-            InstallLog.shared.append("通用：\(msg)")
-            installResult = msg
-            installFailedReason = msg
-            installLogText = InstallLog.shared.tail(160)
-            return
+        if mode == .universal, Self.siriEntitlementMismatch() {
+            // 27.0.x 已实锤必拒，直接拦；其他系统先提醒、照常试，失败时结果里带上这条。
+            if Self.isIOS270x() {
+                let msg = "通用通道装不了：这台是 iOS 27.0.x，签名时带了 Siri 权限、包名又跟证书对不上，系统会拒。重新签名时在「证书权限配置」里关掉 Siri 权限，覆盖安装后再试。"
+                InstallLog.shared.append("通用：\(msg)")
+                installResult = msg
+                installFailedReason = msg
+                installLogText = InstallLog.shared.tail(160)
+                return
+            }
+            InstallLog.shared.append("通用：提醒：签名带 Siri 权限且包名跟证书对不上，个别系统会拒；装不上就重新签名关掉 Siri 权限再试。")
         }
         InstallLog.shared.append("—— \(modeName)通道安装开始 ——")
         InstallLog.shared.append("\(modeName)：系统 iOS \(version)，包 \(uuid)，大小 \(size) 字节。")
@@ -1521,17 +1525,24 @@ private struct ImportDetailView: View {
                 InstallLog.shared.append("\(modeName)：失败阶段详情：\(detail)")
             }
             InstallLog.shared.append("\(modeName)：错误域 \(nsError.domain)，错误码 \(nsError.code)：\(error.localizedDescription)")
-            installResult = "\(modeName)通道没成：\(detail ?? error.localizedDescription)（详情看下面日志）"
+            var resultText = "\(modeName)通道没成：\(detail ?? error.localizedDescription)（详情看下面日志）"
+            if mode == .universal, Self.siriEntitlementMismatch() {
+                resultText += "\n签名带 Siri 权限且包名跟证书对不上，个别系统会拒；重新签名时在「证书权限配置」里关掉 Siri 权限再试。"
+            }
+            installResult = resultText
             installFailedReason = detail ?? error.localizedDescription
         }
         installLogText = InstallLog.shared.tail(160)
     }
 
 
-    /// 27.0.x + 签名带 Siri 权限 + 包名与证书描述文件对不上 → 通用通道必被拒。
-    private static func siriEntitlementBlocksUniversal() -> Bool {
+    private static func isIOS270x() -> Bool {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        guard v.majorVersion == 27, v.minorVersion == 0 else { return false }
+        return v.majorVersion == 27 && v.minorVersion == 0
+    }
+
+    /// 签名带 Siri 权限 + 包名与证书描述文件对不上（27.0.x 必被拒，其他系统个别会拒）。
+    private static func siriEntitlementMismatch() -> Bool {
         guard let task = SecTaskCreateFromSelf(nil),
               let siri = SecTaskCopyValueForEntitlement(task, "com.apple.developer.siri" as CFString, nil),
               (siri as? Bool) == true else { return false }
