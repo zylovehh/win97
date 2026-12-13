@@ -91,6 +91,9 @@ struct StatusView: View {
     // QQ 卡渐变文字：细体，从左往右流动循环。
     /// 导入令牌卡片副标题：进状态页和从二级页回来时刷新。
     @State private var tokenStored = false
+    /// 下载令牌助手：下载中标记和结果提示。
+    @State private var helperDownloading = false
+    @State private var helperMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -162,6 +165,29 @@ struct StatusView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    // 下载令牌助手：一键下助手包，弹分享用签名软件安装（证书包名签）。
+                    Button {
+                        downloadHelper()
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.down.app").foregroundStyle(.blue).font(.title3)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("下载令牌助手").font(.headline)
+                                Text(helperMessage ?? "下好弹分享，用签名软件改证书包名安装").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if helperDownloading {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "square.and.arrow.up").foregroundStyle(.secondary).font(.caption)
+                            }
+                        }
+                        .padding()
+                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(helperDownloading)
                     NavigationLink(destination: StatusHistoryPage()) {
                         HStack {
                             Image(systemName: "archivebox").foregroundStyle(.blue).font(.title3)
@@ -259,6 +285,37 @@ struct StatusView: View {
                 if showUpdateSheet, let remote = updateSheetRemote {
                     CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
                 }
+            }
+        }
+    }
+
+    /// 下载令牌助手包到临时目录，弹系统分享，用签名软件打开安装。
+    /// 地址走国内镜像，跟下载页同一条路。
+    private func downloadHelper() {
+        guard !helperDownloading else { return }
+        helperDownloading = true
+        helperMessage = "正在下载…"
+        Task {
+            defer { helperDownloading = false }
+            let urlText = "https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TokenHelper-unsigned.ipa"
+            guard let url = URL(string: urlText) else {
+                helperMessage = "下载地址不对。"
+                return
+            }
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("TokenHelper-unsigned.ipa")
+                try data.write(to: file, options: .atomic)
+                helperMessage = "下好了，选签名软件打开安装（改证书包名）。"
+                let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }
+                    .first { $0.isKeyWindow }?
+                    .rootViewController?
+                    .present(sheet, animated: true)
+            } catch {
+                helperMessage = "下载失败，检查网络再试。"
             }
         }
     }

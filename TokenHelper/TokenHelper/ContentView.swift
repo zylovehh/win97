@@ -60,7 +60,7 @@ struct ContentView: View {
         appendLog("===== 拿令牌开始 =====")
         // 通道日志（dlopen、连接、书签、令牌）逐行接进页面。
         hd_set_logger { line in
-            DispatchQueue.main.async { appendLog(line as String) }
+            DispatchQueue.main.async { appendLog(line ?? "") }
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let path = "/private/var/mobile/Containers/Data/Application"
