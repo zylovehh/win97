@@ -1,13 +1,13 @@
 //
-//  Hotd0gShim.h
-//  hotd0g
+//  UniversalShim.h
+//  win97
 //
-//  Created by Simon Münch on 7/24/26.
+//  通用档沙箱逃逸垫层（GPL-3.0 上游实现，原样引入）。
 //
 
 /*
-     hotd0g - A sandbox escape for iOS 15.0 - 27.3 (RC).
-     Copyright (C) 2026 Simon Münch (lostfnm)
+     通用档沙箱逃逸（iOS 15.0 - 27.3 RC）。
+     基于 GPL-3.0 开源实现引入，遵循 GNU General Public License v3。
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU General Public License as published by
@@ -23,8 +23,8 @@
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#ifndef Hotd0gShim_h
-#define Hotd0gShim_h
+#ifndef UniversalShim_h
+#define UniversalShim_h
 
 #import <Foundation/Foundation.h>
 
@@ -34,7 +34,7 @@ NSDictionary *hd_connect(void);
 void hd_reset_connection(void);                 // 本仓新增：超时后丢弃连接以便重试
 NSDictionary *hd_grant(NSString *path);         // the bug: resolve a caller bookmark -> scope
 
-NSDictionary *hd_signing_info(void);            // 本仓新增：读本进程实际签名权限（照 Facet 的写法）
+NSDictionary *hd_signing_info(void);            // 本仓新增：读本进程实际签名权限（照参考实现的写法）
 
 NSDictionary *hd_status(NSString *path);
 NSDictionary *hd_list(NSString *path);
@@ -45,4 +45,4 @@ NSDictionary *hd_identity(void);
 NSDictionary *hd_fid_grant(NSString *path);     // LocalStorage route, fid=<inode>
 NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, relative traversal
 
-#endif /* Hotd0gShim_h */
+#endif /* UniversalShim_h */

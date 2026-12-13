@@ -1,26 +1,26 @@
 //
-//  Hotd0gBridge.m
+//  UniversalBridge.m
 //  Win97
 //
-//  纯 C 小包装：把 hotd0g 的 ObjC 接口包成 JSON 字符串进出，Swift 侧用
+//  纯 C 小包装：把通用档的 ObjC 接口包成 JSON 字符串进出，Swift 侧用
 //  @_silgen_name 直接调（照 WorseQueryShim 的规矩，不进桥接头）。
-//  hotd0g 本体在 Hotd0gShim.m/.h（GPL-3.0，原样未改）。
+//  通用档本体在 UniversalShim.m/.h（GPL-3.0，原样未改）。
 //
 //  约定：所有返回值指向静态缓冲，**下次调用前有效**；本通道只在
 //  单个后台任务里顺序调用，不做跨线程并发。
 //
 
-#import "Hotd0gShim.h"
+#import "UniversalShim.h"
 #import <Foundation/Foundation.h>
 
-// Swift 侧提供的直写入口（Hotd0gChannel.swift 里 @_cdecl 导出）：
-// hotd0g 的日志行不经缓冲直接进安装日志文件，进程崩在领权里时
+// Swift 侧提供的直写入口（UniversalChannel.swift 里 @_cdecl 导出）：
+// 通用档的日志行不经缓冲直接进安装日志文件，进程崩在领权里时
 // 已打的行也还在文件里，能定位崩在哪一句。
 extern void win97_install_log_append(const char *line);
 
 #pragma mark - 日志缓冲
 
-// hotd0g 的 logger block 可能在 XPC 线程回调，加锁攒进静态串，
+// 通用档的 logger block 可能在 XPC 线程回调，加锁攒进静态串，
 // Swift 侧用 hd0_drain_logs 取走新行（取走即清空）。
 static NSMutableString *gLogBuf = nil;
 static NSLock *gLogLock = nil;
@@ -35,7 +35,7 @@ static void HDLogEnsure(void) {
             [gLogBuf appendFormat:@"%@\n", line ?: @""];
             [gLogLock unlock];
             win97_install_log_append(
-                [NSString stringWithFormat:@"hotd0g: %@", line ?: @""].UTF8String);
+                [NSString stringWithFormat:@"win97: %@", line ?: @""].UTF8String);
         });
     });
 }

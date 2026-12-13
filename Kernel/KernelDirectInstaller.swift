@@ -37,7 +37,7 @@ enum KernelDirectInstaller {
     /// 通用通道支持判定（给 UI 版本门用）：上游声明 iOS 15.0–27.3，
     /// 本 App 部署目标 17.0，实际生效 17.0–27.3。
     static func isUniversalSupported() -> Bool {
-        Hotd0gChannel.isSupported()
+        UniversalChannel.isSupported()
     }
 
     /// 沙盒是不是已经开了：试着读系统目录（在 App 沙盒外边）。
@@ -68,8 +68,8 @@ enum KernelDirectInstaller {
 
         // 1. 白名单（按档位判，两档各认各的范围）
         let supported = channel == .universal
-            ? Hotd0gChannel.isSupported()
-            : KernelExploit.isDarkSwordSupported()
+            ? UniversalChannel.isSupported()
+            : KernelExploit.isKernelChainSupported()
         guard supported else {
             let range = channel == .universal
                 ? "iOS 17.0–27.3"
@@ -105,7 +105,7 @@ enum KernelDirectInstaller {
             case .universal:
                 progress("正在拿写权限（用户态，几秒钟）…", 0.15)
                 let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                    Hotd0gChannel.establishAccess(log: log)
+                    UniversalChannel.establishAccess(log: log)
                 }.value
                 guard ok else {
                     throw RestoreTest.StepError(step: "拿权限",

@@ -1,6 +1,6 @@
 //
 //  krw.m
-//  darksword-kexploit-fun
+//  内核利用实现
 //
 //  Created by seo on 3/24/26.
 //

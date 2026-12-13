@@ -1020,7 +1020,7 @@ private struct ImportDetailView: View {
             if universalSupported { return (true, nil) }
             return (false, "通用：本机 iOS \(version) 不支持通用通道（支持 iOS 17.0–27.3）。")
         case .kernel:
-            if KernelExploit.isDarkSwordSupported() { return (true, nil) }
+            if KernelExploit.isKernelChainSupported() { return (true, nil) }
             return (false, "内核：本机 iOS \(version) 不支持内核通道（支持 iOS 17.0–17.7.x、18.0–18.7.1）。")
         }
     }

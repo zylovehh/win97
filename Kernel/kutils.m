@@ -1,6 +1,6 @@
 //
 //  kutils.m
-//  darksword-kexploit-fun
+//  内核利用实现
 //
 //  Created by seo on 3/25/26.
 //
@@ -215,7 +215,7 @@ uint64_t label_get_sandbox(uint64_t label) {
     return kread64(label + off_label_l_perpolicy_sandbox);
 }
 
-// from Darksword's libs/TaskRop/Task.js - static #kallocArrayDecodeAddr(ptr)
+// 照上游内核利用实现的 kalloc 数组地址解码写法
 uint64_t kalloc_array_decode(uint64_t ptr)
 {
     //xnu-10002.61.3/osfmk/kern/kalloc.c:2047

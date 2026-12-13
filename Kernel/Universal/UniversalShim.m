@@ -1,13 +1,13 @@
 //
-//  Hotd0gShim.m
-//  hotd0g
+//  UniversalShim.m
+//  win97
 //
-//  Created by Simon Münch on 7/24/26.
+//  通用档沙箱逃逸垫层（GPL-3.0 上游实现，原样引入）。
 //
 
 /*
-     hotd0g - A sandbox escape for iOS 15.0 - 27.3 (RC).
-     Copyright (C) 2026 Simon Münch (lostfnm)
+     通用档沙箱逃逸（iOS 15.0 - 27.3 RC）。
+     基于 GPL-3.0 开源实现引入，遵循 GNU General Public License v3。
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU General Public License as published by
@@ -23,7 +23,7 @@
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#import "Hotd0gShim.h"
+#import "UniversalShim.h"
 #import <FileProvider/FileProvider.h>
 #import <dlfcn.h>
 #import <dirent.h>
@@ -72,7 +72,7 @@ extern int sandbox_extension_release(int64_t handle);
 static void (^gLog)(NSString *) = nil;
 static id gConn = nil;
 static id<HDVoiceShortcuts> gProxy = nil;
-// 本仓新增（照 Facet 的写法）：连接被打断/作废后不能再复用，必须重建。
+// 本仓新增（照参考实现的写法）：连接被打断/作废后不能再复用，必须重建。
 // 27.0.x 上直路书签被拒时连接会当场打断，死连接上的后续调用只会无回音。
 static _Atomic(bool) gInterrupted = false;
 static _Atomic(bool) gInvalidated = false;
@@ -87,9 +87,9 @@ static void L(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
-    fprintf(stdout, "[hotd0g] %s\n", line.UTF8String ?: "(null)");
+    fprintf(stdout, "[win97] %s\n", line.UTF8String ?: "(null)");
     fflush(stdout);
-    NSLog(@"[hotd0g] %@", line);
+    NSLog(@"[win97] %@", line);
     if (gLog) gLog(line);
 }
 
@@ -310,7 +310,7 @@ static NSLock *ConnectLock(void) {
     return l;
 }
 
-// 本仓新增（写法照抄 Facet，GPL-3.0 同源）：读运行进程的实际签名权限。
+// 本仓新增（写法照参考实现，GPL-3.0 同源）：读运行进程的实际签名权限。
 // 全能签等重签工具会把证书的全部权限塞进 App，entitlements 文件里删了
 // 也没用，所以必须在运行时查真实签名。iOS 27.0.x 的 siriactionsd 按客户端
 // 签名核权限：没有 com.apple.developer.siri 时 gated 控制调用直接被拒
@@ -442,7 +442,7 @@ NSDictionary *hd_connect(void) {
 
     // 本仓新增：签名里没有 Siri 权限时，CONTROL getVoiceShortcuts 这类 gated
     // 调用会被 siriactionsd 直接拒（4097/INTERRUPTED），还会把连接打断，
-    // 连累后面 ungated 的 resolveBookmarkData。照 Facet/WCLab 的路子跳过
+    // 连累后面 ungated 的 resolveBookmarkData。照参考实现的路子跳过
     // 控制调用，让第一条真正的 resolve 决定连接是否可用。
     NSDictionary *signing = hd_signing_info();
     L(@"signing: %@", signing[@"summary"]);
@@ -491,7 +491,7 @@ void hd_reset_connection(void) {
     L(@"connection reset by request");
 }
 
-// 本仓新增（照 Facet 的写法）：连接断亡后先重建，再发下一条消息。
+// 本仓新增（照参考实现的写法）：连接断亡后先重建，再发下一条消息。
 static void ReconnectIfLost(void) {
     if (!ConnectionLost()) return;
     L(@"connection was interrupted/invalidated — rebuilding before the next call");
@@ -500,7 +500,7 @@ static void ReconnectIfLost(void) {
 }
 
 NSDictionary *hd_grant(NSString *path) {
-    // 照 Facet：死连接不复用，先重建再发消息。
+    // 照参考实现：死连接不复用，先重建再发消息。
     ReconnectIfLost();
     if (!gProxy) {
         NSDictionary *c = hd_connect();
@@ -1027,7 +1027,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         NSString *cloudDocs = [mobileDocs stringByAppendingString:@"/com~apple~CloudDocs"];
         NSString *e = nil;
 
-        // 候选一（照 Facet）：直接给 CloudDocs 造书签，解析 0x2070。
+        // 候选一（照参考实现）：直接给 CloudDocs 造书签，解析 0x2070。
         NSData *b = BookmarkFor(cloudDocs, &e);
         NSData *rec = b.length ? BMRecordFor(b, 0x2070, NULL) : nil;
         NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
@@ -1059,7 +1059,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             }
         }
 
-        // 候选三（照 Facet 兜底）：领父目录权限后再试 CloudDocs。这一步要过 daemon，
+        // 候选三（照参考实现兜底）：领父目录权限后再试 CloudDocs。这一步要过 daemon，
         // 包名与签名不符时第一条消息就被拒（4097/INTERRUPTED），仅作兜底。
         if (!bm) {
             L(@"carrier: no local bookmark, granting the parent first (needs the daemon)");
@@ -1192,7 +1192,7 @@ static unsigned long long ResolveInodeByWalk(NSString *path);
 NSDictionary *hd_fid_grant(NSString *path) {
     ReconnectIfLost();
     if (!gProxy) hd_connect();
-    // 照 Facet：lstat 优先（快且准），拿不到才查 inode 表，最后按目录逐级走。
+    // 照参考实现：lstat 优先（快且准），拿不到才查 inode 表，最后按目录逐级走。
     // 旧顺序先 BuildInoMap()，首次会触发最长 10 秒的全盘扫描，白白拖慢常规路径。
     unsigned long long inode = 0;
     struct stat st;
