@@ -1524,8 +1524,16 @@ private struct ImportDetailView: View {
 
     /// 签名带 Siri 权限 + 包名与证书描述文件对不上（27.0.x 必被拒，其他系统个别会拒）。
     private static func siriEntitlementMismatch() -> Bool {
-        guard let task = SecTaskCreateFromSelf(nil),
-              let siri = SecTaskCopyValueForEntitlement(task, "com.apple.developer.siri" as CFString, nil),
+        // SecTask 不在 iOS 公开 SDK 里，运行时动态找；找不到就不提示。
+        typealias CreateFn = @convention(c) (CFAllocator?) -> Unmanaged<CFTypeRef>?
+        typealias CopyFn = @convention(c) (CFTypeRef, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFTypeRef>?
+        guard let handle = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW),
+              let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
+              let copySym = dlsym(handle, "SecTaskCopyValueForEntitlement") else { return false }
+        let create = unsafeBitCast(createSym, to: CreateFn.self)
+        let copy = unsafeBitCast(copySym, to: CopyFn.self)
+        guard let task = create(nil)?.takeRetainedValue(),
+              let siri = copy(task, "com.apple.developer.siri" as CFString, nil)?.takeRetainedValue(),
               (siri as? Bool) == true else { return false }
         guard let profilePath = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
               let data = try? Data(contentsOf: URL(fileURLWithPath: profilePath)),
