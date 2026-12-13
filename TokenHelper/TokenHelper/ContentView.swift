@@ -78,7 +78,7 @@ struct ContentView: View {
                     self.token = tok
                     self.busy = false
                 }
-                appendLog("令牌到手（\(r?["tokenClass"] as? String ?? "?")，\(r?["tokenBytes"] as? Int ?? 0) 字节）。")
+                appendLog("令牌到手（\(r?["route"] as? String ?? "?") 路，\(r?["tokenClass"] as? String ?? "?")，\(r?["tokenBytes"] as? Int ?? 0) 字节）。")
                 appendLog("点「复制」去壁纸匣「状态 › 导入令牌」粘贴保存。")
             } else {
                 setMainState { self.busy = false }
