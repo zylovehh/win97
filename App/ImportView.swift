@@ -1143,13 +1143,13 @@ private struct ImportDetailView: View {
                                     .foregroundStyle(ok ? Color.green : Color.gray)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
-                                    .background(method == item.0 ? Color.white.opacity(0.18) : Color.clear)
+                                    .background(method == item.0 ? Color.white.opacity(0.10) : Color.clear)
                                     .clipShape(Capsule())
                                     .disabled(!ok)
                             }
                         }
                         .padding(3)
-                        .background(Color.white.opacity(0.08))
+                        .background(Color.white.opacity(0.04))
                         .clipShape(Capsule())
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
