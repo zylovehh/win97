@@ -1144,13 +1144,13 @@ private struct ImportDetailView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
                                     .background(method == item.0 ? Color.white.opacity(0.18) : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .clipShape(Capsule())
                                     .disabled(!ok)
                             }
                         }
                         .padding(3)
                         .background(Color.white.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(Capsule())
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
