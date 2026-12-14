@@ -881,8 +881,8 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
     if (route.length == 0) route = @"direct";
     BOOL needBookmark = ![route isEqualToString:@"photos"];
     NSData *bm = nil; BOOL siriPresent = NO;
-    NSDictionary *err = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent);
-    if (err) return err;
+    NSDictionary *pre = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent);
+    if (pre) return pre;
     NSMutableArray<NSString *> *fails = [NSMutableArray array];
     NSDictionary *r = nil;
     if ([route isEqualToString:@"direct"]) {
