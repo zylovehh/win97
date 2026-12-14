@@ -1,53 +1,54 @@
 // ContentView.swift
-// 令牌助手界面：三条拿令牌的路各一个按钮 + 复制按钮 + 详细日志。
-// 每条路独立触发，日志分环节记录（连接 → 书签/载体 → 解析 → 令牌导出），
+// 令牌助手界面：一个按钮三条路一起拿 + 复制按钮 + 详细日志。
+// 点一次依次跑容器路、照片路、索引路，各自独立成败：
+// 哪条拿不到就少一条，绝不因某条失败整份失败。
+// 复制格式（每行一条，壁纸匣「导入令牌」按行解析）：
+//   container=<容器路令牌>
+//   media=<照片路令牌>
+//   fid=<索引路令牌>
+// 日志分环节记录（连接 → 书签/载体 → 解析 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
-// 拿到的令牌原样导出（不消费、不包装），复制格式与壁纸匣「导入令牌」直接互通。
 
 import SwiftUI
 import UIKit
 
 struct ContentView: View {
-    /// 页面日志（最近 300 行）。
+    /// 页面日志（最近 400 行）。
     @State private var logs: [String] = []
-    /// 拿到的令牌（原始串，未消费）。
-    @State private var token: String?
-    /// 正在跑的路（nil = 空闲）。
-    @State private var busyRoute: String?
+    /// 拿到的令牌（路线标识 → 原始串，未消费）。
+    @State private var tokens: [String: String] = [:]
+    /// 是否正在跑。
+    @State private var busy = false
 
-    /// 三条路：界面名 / 目标路径 / 路线标识。
-    private let routes: [(label: String, path: String, route: String)] = [
-        ("容器路", "/private/var/mobile/Containers/Data/Application", "direct"),
-        ("照片路", "/private/var/mobile/Media", "photos"),
-        ("索引路", "/private/var/mobile/Containers/Data/Application", "fid"),
+    /// 三条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
+    private let routes: [(label: String, path: String, route: String, prefix: String)] = [
+        ("容器路", "/private/var/mobile/Containers/Data/Application", "direct", "container"),
+        ("照片路", "/private/var/mobile/Media", "photos", "media"),
+        ("索引路", "/private/var/mobile/Containers/Data/Application", "fid", "fid"),
     ]
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                // 三条路各一个按钮，互不影响。
-                HStack(spacing: 10) {
-                    ForEach(routes, id: \.route) { r in
-                        Button {
-                            fetchToken(label: r.label, path: r.path, route: r.route)
-                        } label: {
-                            Text(busyRoute == r.route ? "\(r.label)中…" : r.label)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .disabled(busyRoute != nil)
-                        .buttonStyle(HelperButtonStyle())
-                    }
-                }
                 Button {
-                    copyToken()
+                    fetchAll()
+                } label: {
+                    Text(busy ? "拿令牌中…" : "拿令牌")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(busy)
+                .buttonStyle(HelperButtonStyle())
+
+                Button {
+                    copyTokens()
                 } label: {
                     Text("复制").frame(maxWidth: .infinity)
                 }
-                .disabled(token == nil)
+                .disabled(tokens.isEmpty)
                 .buttonStyle(HelperButtonStyle())
 
-                if let token {
-                    Text("令牌已到手（\(token.utf8.count) 字符），点「复制」去壁纸匣粘贴。")
+                if !tokens.isEmpty {
+                    Text("拿到 \(tokens.count)/3 条令牌，点「复制」去壁纸匣粘贴一次全导入。")
                         .font(.caption)
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
@@ -66,11 +67,12 @@ struct ContentView: View {
         }
     }
 
-    /// 按路拿令牌：后台跑指定的一条路，日志逐行上屏。
-    private func fetchToken(label: String, path: String, route: String) {
-        guard busyRoute == nil else { return }
-        busyRoute = route
-        appendLog("===== \(label)开始（目标 \(path)）=====")
+    /// 一键三条路：连接一次，三条路依次各拿一遍，逐条独立记账。
+    private func fetchAll() {
+        guard !busy else { return }
+        busy = true
+        tokens = [:]
+        appendLog("===== 一键拿令牌开始（三条路依次跑）=====")
         // 垫层日志（连接、书签/载体、解析、令牌）逐行接进页面。
         hd_set_logger { line in
             DispatchQueue.main.async { appendLog(line ?? "") }
@@ -78,37 +80,50 @@ struct ContentView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let conn = hd_connect()
             if (conn?["ok"] as? Bool) != true {
-                setMainState { self.token = nil; self.busyRoute = nil }
                 appendLog("【连接】失败：\(conn?["error"] as? String ?? "无回音")")
+                setMainState { self.busy = false }
                 return
             }
-            appendLog("【连接】成功，开始解析书签拿令牌…")
-            let r = hd_export_token_route(path, route)
-            if (r?["ok"] as? Bool) == true, let tok = r?["token"] as? String, !tok.isEmpty {
-                setMainState {
-                    self.token = tok
-                    self.busyRoute = nil
+            appendLog("【连接】成功，三条路依次开跑。")
+
+            for r in routes {
+                appendLog("----- \(r.label)开始（目标 \(r.path)）-----")
+                let res = hd_export_token_route(r.path, r.route)
+                if (res?["ok"] as? Bool) == true,
+                   let tok = res?["token"] as? String, !tok.isEmpty {
+                    setMainState { self.tokens[r.prefix] = tok }
+                    appendLog("【令牌】\(r.label)到手（\(res?["tokenClass"] as? String ?? "?")，\(res?["tokenBytes"] as? Int ?? 0) 字节）。")
+                } else {
+                    appendLog("【失败】\(r.label)：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")")
                 }
-                appendLog("【令牌】到手（\(r?["route"] as? String ?? route) 路，\(r?["tokenClass"] as? String ?? "?")，\(r?["tokenBytes"] as? Int ?? 0) 字节）。")
-                appendLog("点「复制」去壁纸匣「状态 › 导入令牌」粘贴保存。")
+            }
+
+            setMainState { self.busy = false }
+            appendLog("===== 结束：三条中拿到 \(self.tokens.count) 条 =====")
+            if self.tokens.count > 0 {
+                appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，三条全导入。")
             } else {
-                setMainState { self.busyRoute = nil }
-                appendLog("【结果】\(label)失败：\(r?["error"] as? String ?? "未知原因")")
+                appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
             }
         }
     }
 
-    /// 复制：令牌原样进剪贴板（跟通道格式一致，壁纸匣直接吃）。
-    private func copyToken() {
-        guard let token else { return }
-        UIPasteboard.general.string = token
-        appendLog("令牌已复制到剪贴板（\(token.utf8.count) 字符）。")
+    /// 复制：三条令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
+    private func copyTokens() {
+        guard !tokens.isEmpty else { return }
+        var lines: [String] = []
+        for r in routes where tokens[r.prefix] != nil {
+            lines.append("\(r.prefix)=\(tokens[r.prefix]!)")
+        }
+        let merged = lines.joined(separator: "\n")
+        UIPasteboard.general.string = merged
+        appendLog("已复制 \(tokens.count) 条令牌到剪贴板（\(merged.utf8.count) 字符，每行一条带前缀）。")
     }
 
     private func appendLog(_ line: String) {
         DispatchQueue.main.async {
             logs.append(line)
-            if logs.count > 300 { logs.removeFirst(logs.count - 300) }
+            if logs.count > 400 { logs.removeFirst(logs.count - 400) }
         }
     }
 

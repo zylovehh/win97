@@ -43,28 +43,80 @@ enum UniversalChannel {
     static let supportedRangeNote = "iOS 15.0–27.3（上游声明，26/27 未实测）"
 
     /// 导入令牌的存取（状态页「导入令牌」保存，装包时优先用）。
+    /// 三条路各存一条：容器路（主用）、照片路、索引路（后备）。
     private static let importedTokenKey = "win97.importedToken"
+    private static let importedMediaTokenKey = "win97.importedToken.media"
+    private static let importedFidTokenKey = "win97.importedToken.fid"
 
     /// 状态页存的导入令牌（令牌助手复制来的原始令牌串）；没存过或为空返回 nil。
     static var importedToken: String? {
-        let s = UserDefaults.standard.string(forKey: importedTokenKey) ?? ""
+        storedToken(importedTokenKey)
+    }
+
+    /// 照片路令牌（令牌助手合并复制里的 media= 行）。
+    static var importedMediaToken: String? {
+        storedToken(importedMediaTokenKey)
+    }
+
+    /// 索引路令牌（令牌助手合并复制里的 fid= 行）。
+    static var importedFidToken: String? {
+        storedToken(importedFidTokenKey)
+    }
+
+    private static func storedToken(_ key: String) -> String? {
+        let s = UserDefaults.standard.string(forKey: key) ?? ""
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t
     }
 
     /// 保存从剪贴板粘贴的令牌；返回 nil 表示存好了，否则是给界面看的错误说明。
+    /// 支持两种格式：
+    /// - 合并格式（令牌助手一键复制）：每行一条带前缀 container=/media=/fid=，
+    ///   按行解析、分开存，哪条没有就少存一条；
+    /// - 旧格式（单个原始令牌串）：整段当容器路令牌存，老粘贴照常用。
     @discardableResult
     static func saveImportedToken(_ raw: String) -> String? {
-        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return "令牌是空的，先去令牌助手点「复制」再回来粘。" }
-        guard t.data(using: .ascii) != nil else { return "令牌里混进了奇怪字符，回令牌助手重新复制一次。" }
-        UserDefaults.standard.set(t, forKey: importedTokenKey)
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "令牌是空的，先去令牌助手点「复制」再回来粘。" }
+        guard text.data(using: .ascii) != nil else { return "令牌里混进了奇怪字符，回令牌助手重新复制一次。" }
+
+        let prefixes = ["container", "media", "fid"]
+        var parsed: [String: String] = [:]
+        var sawPrefix = false
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            if let eq = line.firstIndex(of: "="),
+               prefixes.contains(String(line[line.startIndex..<eq])) {
+                sawPrefix = true
+                let name = String(line[line.startIndex..<eq])
+                let value = String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
+                if !value.isEmpty { parsed[name] = value }
+            }
+        }
+        if sawPrefix {
+            guard !parsed.isEmpty else {
+                return "粘贴的内容里只有空令牌，回令牌助手重新复制一次。"
+            }
+        } else {
+            parsed["container"] = text
+        }
+        if let t = parsed["container"] { UserDefaults.standard.set(t, forKey: importedTokenKey) }
+        if let t = parsed["media"] { UserDefaults.standard.set(t, forKey: importedMediaTokenKey) }
+        if let t = parsed["fid"] { UserDefaults.standard.set(t, forKey: importedFidTokenKey) }
         return nil
     }
 
-    /// 清掉存的导入令牌（下次装包走原有领权）。
+    /// 各条导入令牌的有无（导入页展示用）：容器路 / 照片路 / 索引路。
+    static var importedTokenPresence: (container: Bool, media: Bool, fid: Bool) {
+        (importedToken != nil, importedMediaToken != nil, importedFidToken != nil)
+    }
+
+    /// 清掉存的导入令牌（三条全清，下次装包走原有领权）。
     static func clearImportedToken() {
         UserDefaults.standard.removeObject(forKey: importedTokenKey)
+        UserDefaults.standard.removeObject(forKey: importedMediaTokenKey)
+        UserDefaults.standard.removeObject(forKey: importedFidTokenKey)
     }
 
     /// 本机是否在通用通道范围内。
@@ -146,16 +198,30 @@ enum UniversalChannel {
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
 
         // 0. 有导入令牌就先吃它：不用连服务、不跑领权，吃进去能读写就直接收工。
-        //    令牌来自令牌助手（状态页「导入令牌」粘贴保存）；失效或没存就走原有领权。
-        if let tok = importedToken {
-            log("发现导入令牌，先试它…")
-            let imp = call(hd0_import_token(containersRoot, tok))
-            drainLogs(into: log)
-            if imp["ok"] as? Bool == true {
-                log("导入令牌生效，容器目录可读写。")
-                return true
+        //    令牌来自令牌助手（状态页「导入令牌」粘贴保存）。优先级：容器路 →
+        //    照片路 → 索引路，前一条没生效依次退下一条；全没存或全失效走原有领权。
+        let importedCandidates: [(String, String?)] = [
+            ("容器路", importedToken),
+            ("照片路", importedMediaToken),
+            ("索引路", importedFidToken),
+        ]
+        let haveAny = importedCandidates.contains { $0.1 != nil }
+        if haveAny {
+            for (name, tok) in importedCandidates {
+                guard let tok else {
+                    log("没有\(name)令牌，跳过。")
+                    continue
+                }
+                log("发现\(name)导入令牌，先试它…")
+                let imp = call(hd0_import_token(containersRoot, tok))
+                drainLogs(into: log)
+                if imp["ok"] as? Bool == true {
+                    log("\(name)导入令牌生效，容器目录可读写。")
+                    return true
+                }
+                log("\(name)导入令牌没生效（\(whyOf(imp))），试下一条。")
             }
-            log("导入令牌没生效（\(whyOf(imp))），走原有领权。")
+            log("导入令牌都没打通，走原有领权。")
         } else {
             log("没有导入令牌，走原有领权（要令牌可打开令牌助手拿一个）。")
         }
