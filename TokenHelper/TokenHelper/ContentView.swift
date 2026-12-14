@@ -166,7 +166,10 @@ struct ContentView: View {
     /// UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace，「文件」App 可见）。
     /// 书签字节来自 hd_export_carrier（垫层新增的纯导出口，不消费、不解析）。
     static func writeSharedCarrier() -> Bool {
-        guard let b64 = hd_export_carrier_b64() else { return false }
+        // 垫层返回 malloc 的 C 串，Swift 侧转 String 后立刻释放。
+        guard let c = hd_export_carrier_b64() else { return false }
+        let b64 = String(cString: c)
+        free(UnsafeMutablePointer(mutating: c))
         guard let data = Data(base64Encoded: b64), !data.isEmpty else { return false }
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         else { return false }
