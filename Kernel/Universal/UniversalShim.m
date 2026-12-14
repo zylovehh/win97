@@ -864,7 +864,8 @@ NSDictionary *hd_export_token(NSString *path) {
     // 三条路照通用档的顺序：直路 → fid 路（载体书签）→ photos 路（穿越书签）。
     // 直路被拒不代表载体路也被拒：27.0.x 上载体路不查客户端身份，同机实证可通。
     NSData *bm = nil; BOOL siriPresent = NO;
-    if (NSDictionary *err = ExportPreamble(path, &bm, &siriPresent)) return err;
+    NSDictionary *err = ExportPreamble(path, &bm, &siriPresent);
+    if (err) return err;
     NSMutableArray<NSString *> *fails = [NSMutableArray array];
     NSDictionary *r = nil;
     if ((r = ExportViaDirect(path, bm, fails))) return r;
@@ -880,7 +881,8 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
     if (route.length == 0) route = @"direct";
     BOOL needBookmark = ![route isEqualToString:@"photos"];
     NSData *bm = nil; BOOL siriPresent = NO;
-    if (NSDictionary *err = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent)) return err;
+    NSDictionary *err = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent);
+    if (err) return err;
     NSMutableArray<NSString *> *fails = [NSMutableArray array];
     NSDictionary *r = nil;
     if ([route isEqualToString:@"direct"]) {
