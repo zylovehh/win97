@@ -464,7 +464,19 @@ public enum TendiesPackage {
     /// 标准包（descriptors 在开头）不算——它走 inspect() 的老路。
     /// 返回 nil 表示这条路径不是容器格式的描述符 plist。
     private static func containerDescriptorPlistPath(_ path: String) -> (uuid: String, wallpaperDirectory: String)? {
-        guard path.hasSuffix(".wallpaper/Wallpaper.plist") else { return nil }
+        // 系统动态壁纸（如天文）没有 .wallpaper 目录，只有描述符配置；
+        // 认 descriptors/<UUID>/versions/<n>/contents/ 下任意文件即可。
+        if !path.hasSuffix(".wallpaper/Wallpaper.plist") {
+            let parts = path.split(separator: "/").map(String.init)
+            guard parts.count >= 7, parts[0] != "descriptors",
+                  let d = parts.firstIndex(of: "descriptors"),
+                  d + 4 < parts.count,
+                  parts[d + 1].count == 36,
+                  parts[d + 2] == "versions",
+                  Int(parts[d + 3]) != nil,
+                  parts[d + 4] == "contents" else { return nil }
+            return (uuid: parts[d + 1], wallpaperDirectory: "系统动态壁纸")
+        }
         let parts = path.split(separator: "/").map(String.init)
         guard parts.count >= 8 else { return nil }
         let n = parts.count
@@ -627,6 +639,18 @@ public enum TendiesPackage {
     public static func inspectPlaintextZip(_ zipData: Data, zip: ZipEditing) throws -> TendiesPackageInfo {
         let entries = try zip.listEntries(in: zipData)
         guard let plistPath = entries.first(where: { $0.hasSuffix(".wallpaper/Wallpaper.plist") }) else {
+            // 系统动态壁纸包：descriptors/<UUID>/versions/1/contents/ 下只有配置，没有 .wallpaper。
+            if let any = entries.first(where: { $0.hasPrefix("descriptors/") && $0.contains("/versions/") && $0.contains("/contents/") }) {
+                let parts = any.split(separator: "/").map(String.init)
+                if parts.count >= 2 {
+                    return TendiesPackageInfo(
+                        descriptorUUID: parts[1],
+                        wallpaperDirectory: "系统动态壁纸",
+                        backgroundFile: nil, floatingFile: nil, foregroundFile: nil,
+                        layerFiles: [], hasRenderingConfiguration: false,
+                        floatingHasClownfishPrefix: false)
+                }
+            }
             throw Error.missingWallpaperPlist
         }
         // 路径形如 descriptors/<UUID>/versions/1/contents/<名>.wallpaper/Wallpaper.plist
