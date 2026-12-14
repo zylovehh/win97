@@ -49,5 +49,8 @@ NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, rel
 // export_token 只解析拿令牌、不消费；import_token 把外部令牌吃进本进程并验读写。
 NSDictionary *hd_export_token(NSString *path);
 NSDictionary *hd_import_token(NSString *path, NSString *token);
+// 本仓新增：分路导出。route 取 @"direct"（直路）/ @"fid"（索引路）/ @"photos"（照片路），
+// 只跑指定的一条路，令牌格式与 hd_export_token 完全一致。
+NSDictionary *hd_export_token_route(NSString *path, NSString *route);
 
 #endif /* UniversalShim_h */

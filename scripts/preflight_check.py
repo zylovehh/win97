@@ -19,8 +19,8 @@ errors = []
 # 已知有意按 MRC 跑的老文件（内核利用/隧道代码，一直如此且已验证可用）。
 # 新文件要么开 ARC，要么确属手工内存管理；加进这个名单要慎重。
 KNOWN_MRC = {
-    "worse_query.m",
-    "WorseQueryShim.m",
+    "DirectWrite.m",
+    "DirectWriteShim.m",
     "krw.m",
     "kutils.m",
     "offsets.m",

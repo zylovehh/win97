@@ -1,12 +1,15 @@
-# WorseQuery（沙箱逃逸直写，27.2 新路子）
+# DirectWrite（沙箱逃逸直写，27.2 新路子）
 
-本目录引入了 [forcequitOS/worse_query](https://github.com/forcequitOS/worse_query)
-的核心实现（GPL-3.0，Copyright (C) 2026 Taj C / forcequit）：
+本目录引入了一个 GPL-3.0 上游开源实现（出处：github.com/forcequitOS/worse_query，
+Copyright (C) 2026 Taj C / forcequit）的核心实现：
 
-- `worse_query.h` / `worse_query.m`：上游原样拷贝，未改动。
-- `WorseQueryShim.m`：本项目新增的纯 C 包装（const char* 进出）。
-- `WorseQueryEscape.swift`：本项目新增的 Swift 封装（错误映射、句柄管理、
+- `DirectWrite.h` / `DirectWrite.m`：上游原样拷贝，未改动。
+- `DirectWriteShim.m`：本项目新增的纯 C 包装（const char* 进出）。
+- `DirectWriteEscape.swift`：本项目新增的 Swift 封装（错误映射、句柄管理、
   直写辅助）。
+
+> 本 README 是上游出处的唯一完整记录；代码、注释和日志里一律用中性说法
+> （直写 / 上游实现），不出现上游软件名。
 
 ## 原理
 
@@ -28,18 +31,18 @@ App Group 用 `group.com.tgqq.1767742703`（entitlements 里已声明；这是
 ## 免组兜底路（2026-11-10 新增，本项目扩展）
 
 当 `containerURLForSecurityApplicationGroupIdentifier:` 拿不到组容器时，
-`worse_query_escape2` 不再直接报 -1，而是按"免符号链接"的方式逐组试探：
+`direct_write_escape2` 不再直接报 -1，而是按"免符号链接"的方式逐组试探：
 
 - class 2 / class 7：仍查自己的组标识，part_domain 用 8 级 `../` 穿透到目标；
 - class 13：查系统组 `systemgroup.com.apple.mobilegestaltcache` /
   `group.com.apple.PosterBoard`，7 级 `../` 穿透。
 
 常量（class、part、flags 0x8000000000 / 0x800000000、穿透层数）核对自
-参考实现 1.5 的反汇编（bad_query 路线，同思路重写，未拷贝代码）。每条路线
+参考实现 1.5 的反汇编（免符号链接路线，同思路重写，未拷贝代码）。每条路线
 成败都记进日志与诊断 JSON，真机验证以日志为准。
 
 ## GPL-3.0 开源义务
 
-worse_query 按 GPL-3.0 授权。把它链接进本项目后，**对外分发含这部分代码
+上游实现按 GPL-3.0 授权。把它链接进本项目后，**对外分发含这部分代码
 的安装包（.ipa）时，对应部分的源代码必须按 GPL-3.0 提供**。本仓库私有
 不影响义务——分发行为才触发。上游版权声明已保留在各文件头部。

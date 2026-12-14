@@ -211,7 +211,7 @@ static inline BOOL WQRecoverCacheSwapAtPath(NSString *libraryPath)
 
 // Manual repair (the startup check's Reset Access Cache): puts Library/Caches
 // back to a plain folder whatever state it is in, e.g. a symbolic link left
-// by another worse_query app sharing the App Group (issue #42). Nothing is
+// by another direct-write app sharing the App Group (issue #42). Nothing is
 // deleted: anything in the way is renamed to .wq-caches-reset-<id>. `done`
 // gets a short description of the steps, for the Log.
 static inline BOOL WQCacheSwapReset(int library, NSMutableArray<NSString *> *done)
@@ -471,13 +471,13 @@ static inline NSString *WQGroupRootFromTokenPath(NSString *path)
     return root;
 }
 
-// Apple patched worse_query in iOS 27.3 beta 2 (build 24C5049d; beta 1 was
+// Apple patched the technique in iOS 27.3 beta 2 (build 24C5049d; beta 1 was
 // 24C5037i and still works). `build` is kern.osversion, e.g. "24C5049d":
 // iOS major - 3 as a number, a letter per minor-release train, then the build
 // (betas 5xxx, releases below 1000). Patched: every later train and iOS, and
 // in the 24C train every build except betas before 24C5049. NO for an
 // unreadable build.
-static inline BOOL WQWorseQueryPatchedBuild(NSString *build)
+static inline BOOL WQPatchedBuildCheck(NSString *build)
 {
     const char *s = build.UTF8String;
     if (!s) return NO;

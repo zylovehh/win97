@@ -652,8 +652,8 @@
 "Delete Backup…" = "删除备份…";
 "No App Group" = "缺少应用组";
 "WQ Files by kolbicz" = "WQ Files，作者 kolbicz";
-"Sandbox escape: worse_query by @forcequitOS" = "沙盒逃逸：worse_query，作者 @forcequitOS";
-"On iOS 26, System Data and System Groups can't be reached (worse_query covers them on iOS 27 only), and Internal Daemons need a scan of every file id: the first one can take most of an hour on a well-used device, later ones only check new files." = "在 iOS 26 上无法访问系统数据和系统组（worse_query 仅在 iOS 27 上覆盖它们），而内部守护进程需要扫描每个文件 ID：在频繁使用的设备上，首次扫描可能耗时将近一小时；后续扫描只检查新文件。";
+"Sandbox escape: direct-write (GPL-3.0 upstream implementation)" = "沙盒逃逸：直写（GPL-3.0 上游实现）";
+"On iOS 26, System Data and System Groups can't be reached (the direct-write route covers them on iOS 27 only), and Internal Daemons need a scan of every file id: the first one can take most of an hour on a well-used device, later ones only check new files." = "在 iOS 26 上无法访问系统数据和系统组（直写仅在 iOS 27 上覆盖它们），而内部守护进程需要扫描每个文件 ID：在频繁使用的设备上，首次扫描可能耗时将近一小时；后续扫描只检查新文件。";
 "Overwritten and deleted files are copied to Backups first (also visible in the Files app). Long-press a backup to restore it." = "被覆盖或删除的文件会先复制到“备份”（也可在“文件”App 中查看）。长按备份可将其还原。";
 "Go to Path" = "前往路径";
 "Cannot list this folder" = "无法列出此文件夹";
@@ -1071,8 +1071,8 @@
 "There are no files or folders in here." = "这里没有文件或文件夹。";
 "Empty" = "空";
 "None of %lu sampled app folders could be opened, even after repairing the access cache. Another app that shares WQ Files' App Group (for example in LiveContainer) can get in the way: close it, then tap Reset Access Cache and Try Again. If it stays like this, send the Log." = "抽查的 %lu 个应用文件夹都无法打开，即使已修复访问缓存。与 WQ Files 共用 App Group 的其他应用（例如 LiveContainer 中的应用）可能造成干扰：请关闭它，然后轻点“重置访问缓存”和“重试”。如果仍然如此，请发送日志。";
-"None of %lu sampled app folders could be opened. Apple patched worse_query, the sandbox escape WQ Files is built on, in iOS 27.3 beta 2, so it can't work on this build (%@). It works up to iOS 27.3 beta 1 and on iOS 26." = "抽查的 %lu 个应用文件夹都无法打开。Apple 已在 iOS 27.3 beta 2 中修补了 WQ Files 所依赖的沙盒逃逸 worse_query，因此它无法在此版本（%@）上工作。它可在 iOS 27.3 beta 1 及更早版本和 iOS 26 上工作。";
-"iOS %@ (%@): Apple patched worse_query in iOS 27.3 beta 2. Folders that still open here may stop opening." = "iOS %@（%@）：Apple 已在 iOS 27.3 beta 2 中修补了 worse_query。这里目前还能打开的文件夹之后可能无法打开。";
+"None of %lu sampled app folders could be opened. Apple patched the direct-write sandbox escape this app is built on in iOS 27.3 beta 2, so it can't work on this build (%@). It works up to iOS 27.3 beta 1 and on iOS 26." = "抽查的 %lu 个应用文件夹都无法打开。Apple 已在 iOS 27.3 beta 2 中修补了 WQ Files 所依赖的沙盒逃逸直写，因此它无法在此版本（%@）上工作。它可在 iOS 27.3 beta 1 及更早版本和 iOS 26 上工作。";
+"iOS %@ (%@): Apple patched the direct-write sandbox escape in iOS 27.3 beta 2. Folders that still open here may stop opening." = "iOS %@（%@）：Apple 已在 iOS 27.3 beta 2 中修补了直写。这里目前还能打开的文件夹之后可能无法打开。";
 "Invert Selection" = "反选";
 "%@ is not a regular file, so the restored database could open with other data. Remove it and restore again." = "%@ 不是普通文件，恢复后的数据库可能会打开其他数据。请移除它，然后重新恢复。";
 "%@ could not be reset: %@" = "无法重置 %@：%@";
@@ -1138,7 +1138,7 @@
 "Select Automatically" = "自动选择";
 "Always Select: it's selected after every scan and by Select All, like caches. Select by Hand: you pick it each time. You can change this later by touching and holding it in the Cache Cleaner.\n\nOnly add what the app can do without: anything it keeps there (drafts, downloads, logins) is gone once cleaned." = "始终选择：像缓存一样，在每次扫描后以及“全选”时被选中。手动选择：每次由你自己选择。之后可在缓存清理中按住它来更改。\n\n只添加 App 可以舍弃的内容：它保存在那里的东西（草稿、下载、登录）清理后将会丢失。";
 "App Store Icons" = "App Store 图标";
-"App Store Icons: other apps' icons can't be read with worse_query. When on, WQ Files asks Apple's App Store for them, which sends the ids of your apps and your region to Apple. Sideloaded apps keep the placeholder." = "App Store 图标：worse_query 无法读取其他 App 的图标。开启后，WQ Files 会向 Apple 的 App Store 获取图标，这会把你的 App 的 ID 和你所在的地区发送给 Apple。侧载的 App 仍显示占位图标。";
+"App Store Icons: other apps' icons can't be read with the direct-write route. When on, WQ Files asks Apple's App Store for them, which sends the ids of your apps and your region to Apple. Sideloaded apps keep the placeholder." = "App Store 图标：直写无法读取其他 App 的图标。开启后，WQ Files 会向 Apple 的 App Store 获取图标，这会把你的 App 的 ID 和你所在的地区发送给 Apple。侧载的 App 仍显示占位图标。";
 "Another app is using this file and has locked it. Quit that app and try again." = "另一个 App 正在使用此文件并已将其锁定。请退出该 App 后重试。";
 "Not changed: %@ belongs to the same SQLite database and another app is using it. Its files are only changed together. Quit that app and try again." = "未更改：%@ 属于同一个 SQLite 数据库，且另一个 App 正在使用它。数据库的文件只会一起更改。请退出该 App 后重试。";
 "Not changed: %@ of the same SQLite database failed, and its files are only changed together." = "未更改：同一个 SQLite 数据库中的 %@ 失败，数据库的文件只会一起更改。";

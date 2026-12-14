@@ -266,12 +266,12 @@ enum DirectStoreExporter {
             return (nil, "定位不到壁纸库容器。")
         }
         // 对容器整体吃只读扩展：进得去商店目录，才能翻 descriptors。
-        let escape = WorseQueryEscape.consume(target: container, requireWrite: false, log: log)
+        let escape = DirectWriteEscape.consume(target: container, requireWrite: false, log: log)
         guard let handle = escape.handle else {
             log("直读导出：\(escape.failReason ?? "拿不到只读通行证")。")
             return (nil, escape.failReason ?? "拿不到只读通行证")
         }
-        defer { WorseQueryEscape.release(handle) }
+        defer { DirectWriteEscape.release(handle) }
         let storeRoot = container + PosterBoard.storeRoot
         var results: [DirectDescriptor] = []
         // 版本目录（61、62……）挨个翻；每个版本下再翻 Extensions。
@@ -312,11 +312,11 @@ enum DirectStoreExporter {
         // 扩展目录：…/Extensions/<ext>（描述符目录往上两级），通行证吃这里，
         // 描述符目录和同名 .wallpaper 文件夹都在它下面，都盖得住。
         let extDir = ((entry.fullPath as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
-        let escape = WorseQueryEscape.consume(target: extDir, requireWrite: false, log: log)
+        let escape = DirectWriteEscape.consume(target: extDir, requireWrite: false, log: log)
         guard let handle = escape.handle else {
             throw BackupError("直读导出没拿到通行证（\(escape.failReason ?? "原因见日志")）。")
         }
-        defer { WorseQueryEscape.release(handle) }
+        defer { DirectWriteEscape.release(handle) }
 
         guard let enumerator = fm.enumerator(atPath: entry.fullPath) else {
             throw BackupError("直读导出：打不开这个描述符目录。")
@@ -376,9 +376,9 @@ enum DirectStoreExporter {
         let fm = FileManager.default
         // 扩展目录：…/Extensions/<ext>（描述符目录往上两级），通行证吃这里。
         let extDir = ((entry.fullPath as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
-        let escape = WorseQueryEscape.consume(target: extDir, requireWrite: false, log: log)
+        let escape = DirectWriteEscape.consume(target: extDir, requireWrite: false, log: log)
         guard let handle = escape.handle else { return nil }
-        defer { WorseQueryEscape.release(handle) }
+        defer { DirectWriteEscape.release(handle) }
 
         // 收集图片：优先路径里带 background 的背景图，没有就挑文件最大的。
         let imageExts = ["png", "jpg", "jpeg", "heic", "heif", "webp"]

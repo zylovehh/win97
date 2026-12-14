@@ -1,22 +1,22 @@
 import Foundation
 
-/// worse_query 沙箱逃逸的 Swift 封装（27.2 新路子）。
+/// 直写沙箱逃逸的 Swift 封装（27.2 新路子）。
 ///
 /// 原理：对目标路径吃一个沙箱扩展（containermanagerd 查询 +
 /// App Group 容器内符号链接），句柄 > 0 期间，本进程可以用普通
 /// FileManager 直接读写目标路径——27.2 上不再依赖配对隧道的
 /// AirTraffic 写通道。
 ///
-/// 加强版（worse_query_escape2）：
-///  - class 7 一次试 3 组 flags（第一组 0x8100000000 是上游 worse_query 没有的）；
+/// 加强版（direct_write_escape2）：
+///  - class 7 一次试 3 组 flags（第一组 0x8100000000 是上游版本没有的）；
 ///  - 全挂后按用户开关再试 class 2 的 4 组 flags（兜 iOS 27.3，带熔断）；
 ///  - 拿到扩展先探测可写，不行就把扩展还回去，不留半开着的门；
 ///  - 启动时自检：上次崩溃留下的假 Caches 符号链接自动收拾干净。
 ///
-/// 上游：github.com/forcequitOS/worse_query（GPL-3.0，Taj C / forcequit）。
-/// 本目录的 worse_query.h/.m 在上游拷贝上做了本项目扩展（escape2/多组 flags），
+/// 上游：GPL-3.0 开源实现（完整出处见 DirectWrite/README.md）。
+/// 本目录的 DirectWrite.h/.m 在上游拷贝上做了本项目扩展（escape2/多组 flags），
 /// 扩展全部沿用 GPL-3.0。分发含本代码的安装包即触发 GPL-3.0 开源义务，
-/// 见 WorseQuery/README.md。
+/// 见 DirectWrite/README.md。
 @_silgen_name("wq_escape")
 private func wq_escape(_ target: UnsafePointer<CChar>?,
                        _ group: UnsafePointer<CChar>?,
@@ -35,7 +35,7 @@ private func wq_escape2(_ target: UnsafePointer<CChar>?,
 @_silgen_name("wq_release")
 private func wq_release(_ handle: Int64)
 
-enum WorseQueryEscape {
+enum DirectWriteEscape {
 
     /// 写死兜底组：2026-11-10 用户手机（27.0.1）实测可用的组。
     /// V1.17 起不再依赖它——签名工具/描述文件发什么组，App 就用什么组

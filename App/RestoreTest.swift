@@ -915,7 +915,7 @@ enum RestoreTest {
 
         // V1.16：先体检共享抽屉，把组容器在不在、路径是什么直接写出来——
         //    逃逸被拒时不用再猜是不是签名没配组。
-        let health = WorseQueryEscape.groupHealth()
+        let health = DirectWriteEscape.groupHealth()
         InstallLog.shared.append("共享抽屉体检：\(health.note)")
 
         // 1. 逃逸 + 找壁纸库：总目录直翻（头一回也直读），翻到的容器读一次表
@@ -925,12 +925,12 @@ enum RestoreTest {
         // 侧门开着时（找库和写描述符都沿路标走），装完/失败都要把真
         // Caches 换回来；普通逃逸路 restore 为 nil，不用管。
         var sideDoorRestore: (() -> Void)? = nil
-        defer { sideDoorRestore?(); WorseQueryEscape.release(escapeHandle) }
+        defer { sideDoorRestore?(); DirectWriteEscape.release(escapeHandle) }
         var container: String? = nil
         // 已知路径先行（参照做法）：上次记下的容器路径先核对身份——
         // 商店目录还在、还是目录才算数；核不过就清掉缓存重新找。
         if let cached = cachedContainerPath() {
-            let esc = WorseQueryEscape.consume(target: cached, requireWrite: false, quiet: true)
+            let esc = DirectWriteEscape.consume(target: cached, requireWrite: false, quiet: true)
             if let h = esc.handle {
                 var isStoreDir: ObjCBool = false
                 let storeRootPath = cached + PosterBoard.storeRoot
@@ -940,7 +940,7 @@ enum RestoreTest {
                     report["escape"] = ["ok": true, "detail": esc.detail ?? "已知路径身份核对通过"]
                     InstallLog.shared.append("已知容器路径：\(cached)（商店目录在，身份核对通过，不用再扫）。")
                 } else {
-                    WorseQueryEscape.release(h)
+                    DirectWriteEscape.release(h)
                     InstallLog.shared.append("缓存路径不再属于壁纸库（商店目录不存在或不是目录）——清掉缓存，重新扫描。")
                     clearContainerCache()
                 }
@@ -1301,7 +1301,7 @@ enum RestoreTest {
     /// V1.22：换签名后候选组顺序会变，所以几套组都翻一遍，别只认第一个。
     static func cachedContainerPath() -> String? {
         var stored: [String] = []
-        for group in WorseQueryEscape.candidateGroups {
+        for group in DirectWriteEscape.candidateGroups {
             if let p = UserDefaults(suiteName: group)?.string(forKey: cachedContainerKey) {
                 stored.append(p)
             }
@@ -1318,7 +1318,7 @@ enum RestoreTest {
     /// 记下这次用的容器路径，下次拿表走直读。几套组都存一份，
     /// 换签名后无论哪个组排第一都查得到。
     static func saveContainerPath(_ path: String) {
-        for group in WorseQueryEscape.candidateGroups {
+        for group in DirectWriteEscape.candidateGroups {
             UserDefaults(suiteName: group)?.set(path, forKey: cachedContainerKey)
         }
         UserDefaults.standard.set(path, forKey: cachedContainerKey)
@@ -1326,7 +1326,7 @@ enum RestoreTest {
 
     /// 清掉缓存的容器路径（参照做法：已知路径核对不过就清，下次重扫）。
     static func clearContainerCache() {
-        for group in WorseQueryEscape.candidateGroups {
+        for group in DirectWriteEscape.candidateGroups {
             UserDefaults(suiteName: group)?.removeObject(forKey: cachedContainerKey)
         }
         UserDefaults.standard.removeObject(forKey: cachedContainerKey)
@@ -1534,7 +1534,7 @@ enum RestoreTest {
         // 第 0 步：LaunchServices 直接指路（直读的第一条路，拿到就不用扫）。
         if let lsPath = posterBoardContainerViaLaunchServices() {
             InstallLog.shared.append("LaunchServices 指到壁纸库容器：\(lsPath)。")
-            let esc = WorseQueryEscape.consume(target: lsPath, requireWrite: false) {
+            let esc = DirectWriteEscape.consume(target: lsPath, requireWrite: false) {
                 InstallLog.shared.append("restore: \($0)")
             }
             if let h = esc.handle,
@@ -1542,7 +1542,7 @@ enum RestoreTest {
                 return (db: read.db, wal: read.wal, container: lsPath, handle: h, restore: nil)
             }
             // 指到了但拿不到通行证或读不了表：继续走扫描。
-            WorseQueryEscape.release(esc.handle)
+            DirectWriteEscape.release(esc.handle)
         }
 
         // 第 0.5 步：侧门直进（人家"直接进目录"的走法，不敲门）。
@@ -1560,7 +1560,7 @@ enum RestoreTest {
         // 放开——列一次名单、直接探头找库，不用给几百个容器逐个敲门。
         // 扩展被拒就往下走爆编号路。
         for root in roots {
-            let esc = WorseQueryEscape.consume(target: root, requireWrite: false) {
+            let esc = DirectWriteEscape.consume(target: root, requireWrite: false) {
                 InstallLog.shared.append("restore: \($0)")
             }
             guard let h = esc.handle else {
@@ -1585,7 +1585,7 @@ enum RestoreTest {
                 InstallLog.shared.append("根目录扩展给了但总目录列不了（\(error.localizedDescription)）。")
             }
             // 扩展给了但没翻到库：还回去，走爆编号路再试。
-            WorseQueryEscape.release(h)
+            DirectWriteEscape.release(h)
         }
         var pathleakWorked = false
         for root in roots {
@@ -1625,7 +1625,7 @@ enum RestoreTest {
                     break
                 }
                 let candidate = (root as NSString).appendingPathComponent(entry)
-                let esc = WorseQueryEscape.consume(target: candidate, requireWrite: false, quiet: true)
+                let esc = DirectWriteEscape.consume(target: candidate, requireWrite: false, quiet: true)
                 scanned += 1
                 guard let h = esc.handle else {
                     // 连续 20 个容器都拿不到通行证：这条路在这台系统上八成被封了，
@@ -1647,7 +1647,7 @@ enum RestoreTest {
                     return (db: read.db, wal: read.wal, container: candidate, handle: h, restore: nil)
                 }
                 // 不是这个容器（或表读不了）：把扩展还回去，看下一个。
-                WorseQueryEscape.release(h)
+                DirectWriteEscape.release(h)
             }
             InstallLog.shared.append("这 \(scanned) 个容器里都没翻到壁纸库。")
         }
@@ -2251,11 +2251,11 @@ enum RestoreTest {
         }
         // 保险二：逃逸拿写通行证。
         let parent = (receipt.targetPath as NSString).deletingLastPathComponent
-        let escape = WorseQueryEscape.consume(target: parent, log: { log($0) })
+        let escape = DirectWriteEscape.consume(target: parent, log: { log($0) })
         guard let escapeHandle = escape.handle else {
             return ("删除没成：沙箱逃逸没成（\(escape.failReason ?? "原因见日志")）。", false)
         }
-        defer { WorseQueryEscape.release(escapeHandle) }
+        defer { DirectWriteEscape.release(escapeHandle) }
         // 目录本来就不在了：清掉回执，如实记账。
         guard fm.fileExists(atPath: receipt.targetPath) else {
             InstallReceiptStore.removeAll(descriptorUUID: receipt.descriptorUUID)
@@ -2305,7 +2305,7 @@ enum RestoreTest {
                 if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                 try fm.copyItem(at: item, to: dest)
             }
-            log("写回表走 worse_query 直写（\(items.count) 个文件进 \(dst.path)）。")
+            log("写回表走直写（\(items.count) 个文件进 \(dst.path)）。")
         } catch {
             log("写回表直写没成（\(error.localizedDescription)）。")
             throw error

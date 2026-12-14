@@ -101,7 +101,7 @@ final class AppState: ObservableObject {
     init() {
         // 启动自愈：上次逃逸中途崩溃会把 App Group 的 Library/Caches 留成
         // 指向壁纸库的软链，不收拾会污染其他走 App Group 的读写。
-        WorseQueryEscape.recoverStaleSymlink()
+        DirectWriteEscape.recoverStaleSymlink()
         autoConvertOldFormat = UserDefaults.standard.object(forKey: "win97-auto-convert-old-format") as? Bool ?? true
         loadImportedPackages()
     }

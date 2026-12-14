@@ -6,7 +6,7 @@ App 里缓存清理页底部也有同一行署名，用户看得见。
 
 ## 原样拷过来的文件（一个字没改）
 
-- `WQAccess.h` / `WQAccess.m`：沙箱外文件访问（worse_query 手法）、枚举、测量、清理。
+- `WQAccess.h` / `WQAccess.m`：沙箱外文件访问（直写手法，出处见 DirectWrite/README.md）、枚举、测量、清理。
 - `WQLaunchServices.h` / `WQLaunchServices.m`：App 名字、图标信息、容器标识。
 - `WQScanTask.h` / `WQScanTask.m`：可续跑的扫描任务（进度、续跑、落盘）。
 - `WQScanJournal.h`：扫描落盘（只有头文件，全是 inline 函数）。

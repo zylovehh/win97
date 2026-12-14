@@ -146,7 +146,7 @@ int sandbox_access_is_active(void) {
         // sandbox permits writes there without any exploit, so the app
         // "detected" active access at launch, skipped the kernel exploit,
         // and every privileged feature then failed (MCM handed out no
-        // sandbox tokens, bad_query grants returned -1).
+        // sandbox tokens, the symlink-free grants returned -1).
         const char *probeDirectories[] = {
             "/private/var/mobile/Containers/Data/Application",
             "/private/var/mobile/Containers/Data/System",

@@ -799,7 +799,7 @@ static BOOL WQCacheValidateItem(WQCacheItem *item, NSString **reason)
         }
         if (cancellation.isCancelled) return;
         unsigned long long crash = 0;
-        // The first crash log folder that exists. worse_query reaches these on
+        // The first crash log folder that exists. direct write reaches these on
         // iOS 27; where none can be reached (iOS 26) or none exists, the
         // section is left out instead of reported as limited.
         NSString *crashPath = nil;
@@ -819,7 +819,7 @@ static BOOL WQCacheValidateItem(WQCacheItem *item, NSString **reason)
             safeCrashPath = WQCacheCrashPathIsSafe(crashPath);
         if (crashReachable && !safeCrashPath)
             wq_log(@"cache scan: Crash Logs path check failed: %@", WQCacheCrashPathProblem(crashPath));
-        // The folder must also open for reading. On iOS 27.0.1 worse_query
+        // The folder must also open for reading. On iOS 27.0.1 直写
         // doesn't reach mobile's Library/Logs (EPERM even with a token): then
         // WQ Files can neither measure nor clean it, and the section is left
         // out instead of showing as "can't be fully measured" on every scan.

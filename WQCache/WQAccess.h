@@ -2,9 +2,9 @@
 //  WQAccess.h
 //  WQ Files
 //
-//  File access outside the sandbox through the worse_query technique by
-//  Taj C (forcequit), https://github.com/forcequitOS/worse_query,
-//  GPL-3.0-or-later. This reimplementation is GPL-3.0-or-later as well.
+//  File access outside the sandbox through the direct-write technique
+//  (GPL-3.0-or-later upstream implementation; full attribution in
+//  DirectWrite/README.md). This reimplementation is GPL-3.0-or-later as well.
 //
 
 #import <Foundation/Foundation.h>
@@ -193,7 +193,8 @@ BOOL wq_stat(NSString *path, struct stat *st);
 @end
 
 // Discovers direct children of dir by brute-forcing inode numbers with
-// fsgetpath (not sandbox-gated), the way KAMUI/bad_query_list do. Needs no
+// fsgetpath (not sandbox-gated), the way the upstream symlink-free listing
+// does. Needs no
 // token on dir. maxInode bounds the scan (0 = up to the newest id on the
 // volume); progress is called off the main thread, from several threads.
 // Returns absolute child paths, sorted, or nil on failure/cancellation, including
@@ -207,7 +208,7 @@ BOOL wq_stat(NSString *path, struct stat *st);
 // so the next wq_enumerate of those scans the ids created since. Call on a
 // user's refresh.
 void wq_enumerate_invalidate(void);
-// NO on iOS 26: there worse_query can't reach System Data, the system groups
+// NO on iOS 26: the direct-write route can't reach System Data, the system groups
 // or the App Groups parent folder (only the individual containers).
 BOOL wq_system_areas_reachable(void);
 NSArray<NSString *> *_Nullable wq_enumerate(NSString *dir, int64_t maxInode,

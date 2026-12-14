@@ -2,8 +2,8 @@
 //  WQAccess.m
 //  WQ Files
 //
-//  Sandbox extension technique: worse_query by Taj C (forcequit),
-//  https://github.com/forcequitOS/worse_query, GPL-3.0-or-later.
+//  Sandbox extension technique: direct write (GPL-3.0-or-later upstream
+//  implementation; full attribution in DirectWrite/README.md).
 //
 //  Notes from testing on 27.0.1:
 //  - An extension covers the folder it was issued for. A container root
@@ -129,7 +129,7 @@ static NSString *wq_token_group_root(NSString *group)
 }
 
 // The group container's path as the container manager knows it: the one
-// worse_query's token is issued for. nil when it can't be asked.
+// the direct-write token is issued for. nil when it can't be asked.
 static NSString *wq_cm_group_path(NSString *group)
 {
     void *mgr = dlopen("/usr/lib/system/libsystem_containermanager.dylib", RTLD_NOW | RTLD_LOCAL);
@@ -255,7 +255,7 @@ NSString *wq_app_group(void)
     return group;
 }
 
-#pragma mark - worse_query
+#pragma mark - direct write
 
 typedef void *(*cq_create_fn)(void);
 typedef void (*cq_set_u64_fn)(void *, uint64_t);
@@ -351,7 +351,7 @@ static int64_t wq_query_token_ex(NSString *group, BOOL altFlags, BOOL consumeIt,
 
 BOOL wq_system_areas_reachable(void)
 {
-    // worse_query reaches System Data, the system groups and the App Groups
+    // Direct write reaches System Data, the system groups and the App Groups
     // parent only on iOS 27; on iOS 26 it reaches the individual app,
     // extension, daemon and app group containers.
     return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
@@ -422,13 +422,13 @@ static int64_t wq_query(NSString *target, BOOL altFlags)
     }
     int64_t handle = -4;
     @try {
-        // Keep the exact Caches swap point required by worse_query, but preserve
+        // Keep the exact Caches swap point required by the direct-write swap, but preserve
         // its original inode and nested contents. Next acquisition recovers an
         // interrupted swap from the durable marker, before doing another query.
         if (WQCacheSwapBegin(library, target)) handle = wq_query_token(group, altFlags);
         else {
             // Library/Caches isn't in a state a query can start from, e.g. a
-            // link another worse_query app sharing the App Group left behind
+            // link another direct-write app sharing the App Group left behind
             // (LiveContainer, issue #65). wq_grant repairs it and asks again.
             handle = -5;
             static NSString *lastState;
@@ -544,7 +544,7 @@ BOOL wq_grant(NSString *path)
     struct stat st;
     if (lstat(key.fileSystemRepresentation, &st) != 0) {
         [gGrantLock unlock];
-        return NO;  // worse_query needs an existing target
+        return NO;  // direct write needs an existing target
     }
     // iOS 26 needs the alternative query flags; try the likely ones first so
     // a grant costs one query, and the other set only when that fails. A
@@ -3947,7 +3947,7 @@ BOOL wq_copy_tree_new(NSString *srcDir, NSString *dstDir, BOOL (^cancelled)(void
 
 // Container-manager enumeration is a second, permission-independent way to
 // map a container path to its identifier. The enumeration pattern is the one
-// used by terminal_worse (GPL-3.0); no part-domain traversal is involved. The UUID xattr and the root-only
+// used by 上游实现 (GPL-3.0); no part-domain traversal is involved. The UUID xattr and the root-only
 // metadata plist are the fast paths; this query is the fallback for devices
 // or containers where either is unavailable. Paths and identifiers stay in a
 // short-lived cache because labels are requested for every row; it is

@@ -3,7 +3,7 @@
 //  Win97
 //
 //  纯 C 小包装：把通用档的 ObjC 接口包成 JSON 字符串进出，Swift 侧用
-//  @_silgen_name 直接调（照 WorseQueryShim 的规矩，不进桥接头）。
+//  @_silgen_name 直接调（照 DirectWriteShim 的规矩，不进桥接头）。
 //  通用档本体在 UniversalShim.m/.h（GPL-3.0，原样未改）。
 //
 //  约定：所有返回值指向静态缓冲，**下次调用前有效**；本通道只在
