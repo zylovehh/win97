@@ -863,10 +863,10 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved)
 // 服务端拒（EPERM）；容器路与照片路不动。
 static NSDictionary *ExportViaFid(NSString *path, NSMutableArray<NSString *> *fails) {
     ReconnectIfLost();
-    int64_t tried = 0, resolved = 0;
-    NSDictionary *swept = InodeSweep(&tried, &resolved);
+    int64_t sweepTried = 0, sweepResolved = 0;
+    NSDictionary *swept = InodeSweep(&sweepTried, &sweepResolved);
     L(@"  扫描完成：tried=%lld resolved=%lld paths=%lu",
-      tried, resolved, swept ? (unsigned long)swept.count : (unsigned long)0);
+      sweepTried, sweepResolved, swept ? (unsigned long)swept.count : (unsigned long)0);
     NSDictionary *g = hd_grant(@"/private/var/mobile/Library/Mobile Documents");
     L(@"  领 Mobile Documents 载体：%@",
       ([g[@"ok"] boolValue] ? @"ok" : [NSString stringWithFormat:@"失败（%@）",
