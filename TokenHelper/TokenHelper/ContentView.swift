@@ -162,7 +162,7 @@ struct ContentView: View {
 
 /// 单条路的结果盒子：后台线程写入，超时等待方读取。
 private final class RouteResultBox {
-    var value: [String: Any]?
+    var value: [AnyHashable: Any]?
 }
 
 /// 按钮样式：玻璃胶囊（iOS 26+），低版本回退半透明白胶囊。
