@@ -34,9 +34,11 @@
 #import <fcntl.h>
 #import <sys/utsname.h>
 #import <sys/sysctl.h>
+#import <sys/mount.h>
 
 extern int64_t sandbox_extension_consume(const char *token);
 extern int sandbox_extension_release(int64_t handle);
+extern ssize_t fsgetpath(char *buf, size_t buflen, fsid_t *fsid, uint64_t objid);
 
 @class FPSandboxingURLWrapper;
 
@@ -782,9 +784,93 @@ static NSDictionary *ExportViaDirect(NSString *path, NSData *bm, NSMutableArray<
     return nil;
 }
 
+// —— 扫文件编号（照参考实现顺序：连接后先扫，再领载体）——
+// 从对象号 1 到本卷最新对象号，逐个 fsgetpath 解析成路径，收出路径表。
+// 参考实现在同机实证：先扫再领，索引路才不被服务拒。扫描只读不写，
+// 解析出的路径表存内存，日志只报 tried/resolved/paths 三个数。
+static const int64_t kSweepInodeMargin = 100000;
+
+static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved)
+{
+    if (outTried) *outTried = 0;
+    if (outResolved) *outResolved = 0;
+    struct statfs sfs = {0};
+    if (statfs(NSTemporaryDirectory().fileSystemRepresentation, &sfs) != 0) {
+        L(@"  扫描：拿不到卷标识（errno=%d），跳过", errno);
+        return nil;
+    }
+    fsid_t volume = sfs.f_fsid;
+
+    // 探对象号上限：现造一个临时文件，它的对象号接近卷上最大值（APFS 递增发放）。
+    int64_t lastId = 0;
+    NSString *probe = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                       [NSString stringWithFormat:@"sweep-probe-%u", arc4random()]];
+    int fd = open(probe.fileSystemRepresentation, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    if (fd >= 0) {
+        struct stat st = {0};
+        if (fstat(fd, &st) == 0) lastId = (int64_t)st.st_ino + kSweepInodeMargin;
+        close(fd);
+        unlink(probe.fileSystemRepresentation);
+    }
+    if (lastId <= 0) {
+        L(@"  扫描：探不到对象号上限，跳过");
+        return nil;
+    }
+
+    NSMutableDictionary *found = [NSMutableDictionary new];
+    __block int64_t tried = 0, resolved = 0;
+    NSLock *lock = [NSLock new];
+    NSUInteger workers = MAX((NSUInteger)1, MIN((NSUInteger)4,
+        (NSUInteger)(NSProcessInfo.processInfo.activeProcessorCount / 2)));
+    const int64_t chunk = 32768;
+    int64_t chunks = (lastId + chunk - 1) / chunk;
+    __block int64_t nextChunk = 0;
+    dispatch_apply(workers, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t __unused w) {
+        char buf[1200];
+        fsid_t id = volume;
+        for (;;) {
+            [lock lock];
+            int64_t c = nextChunk++;
+            [lock unlock];
+            int64_t first = c * chunk + 1;
+            if (first > lastId) return;
+            int64_t last = MIN(first + chunk - 1, lastId);
+            int64_t localTried = 0, localResolved = 0;
+            NSMutableArray *localPaths = nil;
+            for (int64_t ino = first; ino <= last; ino++) {
+                localTried++;
+                ssize_t n = fsgetpath(buf, sizeof(buf), &id, (uint64_t)ino);
+                if (n <= 0) continue;
+                localResolved++;
+                if (!localPaths) localPaths = [NSMutableArray new];
+                [localPaths addObject:[NSString stringWithUTF8String:buf]];
+            }
+            [lock lock];
+            tried += localTried;
+            resolved += localResolved;
+            for (NSString *p in localPaths) found[p] = @YES;
+            [lock unlock];
+        }
+    });
+    if (outTried) *outTried = tried;
+    if (outResolved) *outResolved = resolved;
+    return found;
+}
+
 // —— fid 路：载体书签 + 目标 inode（不消费，令牌原样导出）——
+// 照参考实现同机实证的顺序补全：连接 → 扫文件编号 → 领 Mobile Documents
+// 载体（消费扩展，进程内生效）→ 再伪造 fid 书签解析。之前没扫没领直接拿，
+// 服务端拒（EPERM）；容器路与照片路不动。
 static NSDictionary *ExportViaFid(NSString *path, NSMutableArray<NSString *> *fails) {
     ReconnectIfLost();
+    int64_t tried = 0, resolved = 0;
+    NSDictionary *swept = InodeSweep(&tried, &resolved);
+    L(@"  扫描完成：tried=%lld resolved=%lld paths=%lu",
+      tried, resolved, swept ? (unsigned long)swept.count : (unsigned long)0);
+    NSDictionary *g = hd_grant(@"/private/var/mobile/Library/Mobile Documents");
+    L(@"  领 Mobile Documents 载体：%@",
+      ([g[@"ok"] boolValue] ? @"ok" : [NSString stringWithFormat:@"失败（%@）",
+                                       g[@"error"] ?: @"?"]));
     NSData *carrier = nil; NSString *blob = nil, *dom = nil;
     if (!FPCarrier(&carrier, &blob, &dom)) {
         L(@"  fid 路：没有载体书签，跳过");
