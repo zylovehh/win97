@@ -832,11 +832,24 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved, int64_t
     NSMutableDictionary *cats = [NSMutableDictionary dictionary];
     __block int64_t tried = 0, resolved = 0, hidden = 0;
     __block BOOL timeUp = NO;
+    __block BOOL sweepDone = NO;
     NSLock *lock = [NSLock new];
     NSUInteger workers = MAX((NSUInteger)1, MIN((NSUInteger)4,
         (NSUInteger)(NSProcessInfo.processInfo.activeProcessorCount / 2)));
     const int64_t chunk = 32768;
     __block int64_t nextChunk = 0;
+    L(@"inode sweep: start, cap %lld, budget %.0fs", lastId, kSweepSeconds);
+    // 看门狗：预算到点后即使某个工人卡在慢 lstat 上没走到计时检查，
+    // 也把停止标记立起来，工人最迟在下一次检查点退出，扫描不会无限跑。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kSweepSeconds + 5.0) * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0), ^{
+        [lock lock];
+        if (!sweepDone) {
+            timeUp = YES;
+            L(@"inode sweep: watchdog forced stop (over budget)");
+        }
+        [lock unlock];
+    });
     dispatch_apply(workers, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t __unused w) {
         char buf[1200];
         fsid_t id = volume;
@@ -896,10 +909,14 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved, int64_t
                 if ([p hasPrefix:@"/private"]) found[[p substringFromIndex:8]] = inoN;
                 else found[[@"/private" stringByAppendingString:p]] = inoN;
             }
+            // 每段一行进度：扫的过程页面能看到数字在走，不再是黑箱。
+            L(@"inode sweep: %lld tried, %lld resolved, %lld hidden, %.1fs",
+              tried, resolved, hidden, -[t0 timeIntervalSinceNow]);
             [lock unlock];
             if (timeUp) return;
         }
     });
+    [lock lock]; sweepDone = YES; [lock unlock];
     NSTimeInterval el = -[t0 timeIntervalSinceNow];
     L(@"inode sweep: %lld tried, %lld resolved, %lld hidden, %.2fs",
       tried, resolved, hidden, el);
