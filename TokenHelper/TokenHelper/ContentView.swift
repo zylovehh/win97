@@ -64,7 +64,19 @@ struct ContentView: View {
             }
             .padding()
             .navigationTitle("令牌助手")
+            .onAppear(perform: loadPreviousRun)
         }
+    }
+
+    /// 启动时把上次运行的落盘日志读回日志区（最近 100 行）。
+    /// 闪退后重开 App，从这里能看到上次卡在哪条路哪一步。
+    private func loadPreviousRun() {
+        guard logs.isEmpty else { return }
+        let prev = hd_read_log_file(100)
+        guard !prev.isEmpty else { return }
+        logs.append("----- 上次运行（落盘日志，最近 100 行）-----")
+        for line in prev { logs.append(line) }
+        logs.append("----- 上次运行结束，本次运行日志从下面继续 -----")
     }
 
     /// 一键三条路：连接一次，三条路依次各拿一遍，逐条独立记账。
@@ -97,7 +109,6 @@ struct ContentView: View {
                     appendLog("【失败】\(r.label)：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")")
                 }
             }
-
             setMainState { self.busy = false }
             appendLog("===== 结束：三条中拿到 \(self.tokens.count) 条 =====")
             if self.tokens.count > 0 {

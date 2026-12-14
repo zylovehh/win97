@@ -91,6 +91,28 @@ static void L(NSString *fmt, ...) {
     fflush(stdout);
     NSLog(@"[win97] %@", line);
     if (gLog) gLog(line);
+    // 落盘：每行同步追加到沙盒临时目录，串行写、尽力而为。
+    // 闪退后重开 App，界面从这份文件读回「上次运行」的日志。
+    static NSLock *fileLock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ fileLock = [NSLock new]; });
+    [fileLock lock];
+    @try {
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"helper-log.txt"];
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+        if (!fh) {
+            [line dataUsingEncoding:NSUTF8StringEncoding]
+                ? [line writeToFile:path atomically:YES] : nil;
+            fh = [NSFileHandle fileHandleForWritingAtPath:path];
+        }
+        if (fh) {
+            [fh seekToEndOfFile];
+            NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+            if (d) { [fh writeData:d]; [fh writeData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]]; }
+            [fh closeFile];
+        }
+    } @catch (NSException *ex) { /* 落盘失败不影响主流程 */ }
+    @finally { [fileLock unlock]; }
 }
 
 static NSString *NormalizedPrivatePath(NSString *path) {
@@ -778,6 +800,11 @@ static NSDictionary *ExportViaFid(NSString *path, NSMutableArray<NSString *> *fa
     NSString *fpid = FPIDMake(blob, @"com.apple.FileProvider.LocalStorage", @"",
                               [NSString stringWithFormat:@"fid=%llu",
                                (unsigned long long)st.st_ino]);
+    if (!fpid.length) {
+        L(@"  fid 路：载体成分缺失（blob/dom 为空），跳过");
+        [fails addObject:@"fid 路 载体成分缺失"];
+        return nil;
+    }
     NSString *er = nil;
     NSData *forged = RebuildWithKey(carrier, 0x2070,
                                     [fpid dataUsingEncoding:NSUTF8StringEncoding],
@@ -829,6 +856,11 @@ static NSDictionary *ExportViaPhotos(NSString *path, NSMutableArray<NSString *> 
     }
     NSString *fpid = FPIDMake(blob, @"com.apple.mobileslideshow.PhotosFileProvider",
                               @"", item);
+    if (!fpid.length) {
+        L(@"  photos 路：载体成分缺失（blob/dom 为空），跳过");
+        [fails addObject:@"photos 路 载体成分缺失"];
+        return nil;
+    }
     NSString *er = nil;
     NSData *forged = RebuildWithKey(carrier, 0x2070,
                                     [fpid dataUsingEncoding:NSUTF8StringEncoding],
@@ -863,44 +895,73 @@ NSDictionary *hd_export_token(NSString *path) {
     // 令牌助手用：只解析拿令牌，全程不消费——消费这一步留给壁纸匣那边做。
     // 三条路照通用档的顺序：直路 → fid 路（载体书签）→ photos 路（穿越书签）。
     // 直路被拒不代表载体路也被拒：27.0.x 上载体路不查客户端身份，同机实证可通。
-    NSData *bm = nil; BOOL siriPresent = NO;
-    NSDictionary *err = ExportPreamble(path, &bm, &siriPresent);
-    if (err) return err;
-    NSMutableArray<NSString *> *fails = [NSMutableArray array];
-    NSDictionary *r = nil;
-    if ((r = ExportViaDirect(path, bm, fails))) return r;
-    if ((r = ExportViaFid(path, fails))) return r;
-    if ((r = ExportViaPhotos(path, fails))) return r;
-    return ExportFailSummary(fails, siriPresent);
+    // 整体 @try 兜底：任何 ObjC 异常只丢这一条路，不杀进程。
+    @try {
+        NSData *bm = nil; BOOL siriPresent = NO;
+        NSDictionary *err = ExportPreamble(path, &bm, &siriPresent);
+        if (err) return err;
+        NSMutableArray<NSString *> *fails = [NSMutableArray array];
+        NSDictionary *r = nil;
+        if ((r = ExportViaDirect(path, bm, fails))) return r;
+        if ((r = ExportViaFid(path, fails))) return r;
+        if ((r = ExportViaPhotos(path, fails))) return r;
+        return ExportFailSummary(fails, siriPresent);
+    } @catch (NSException *ex) {
+        L(@"  hd_export_token 异常：%@", ex.reason ?: ex.name);
+        return @{ @"ok": @NO, @"stage": @"exception",
+                  @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
+    }
 }
 
 NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
     // 令牌助手分路用：只跑指定的一条路，前置与 hd_export_token 相同。
     // route: @"direct"（直路）/ @"fid"（索引路）/ @"photos"（照片路）。
     // photos 路不需要目标自己的书签，跳过书签构造这一步。
-    if (route.length == 0) route = @"direct";
-    BOOL needBookmark = ![route isEqualToString:@"photos"];
-    NSData *bm = nil; BOOL siriPresent = NO;
-    NSDictionary *pre = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent);
-    if (pre) return pre;
-    NSMutableArray<NSString *> *fails = [NSMutableArray array];
-    NSDictionary *r = nil;
-    if ([route isEqualToString:@"direct"]) {
-        r = ExportViaDirect(path, bm, fails);
-    } else if ([route isEqualToString:@"fid"]) {
-        r = ExportViaFid(path, fails);
-    } else if ([route isEqualToString:@"photos"]) {
-        r = ExportViaPhotos(path, fails);
-    } else {
-        return @{ @"ok": @NO, @"stage": @"route",
-                  @"error": [NSString stringWithFormat:@"未知路线 %@", route] };
+    // 入口先落一行日志：闪退后重开，从落盘日志能看到卡在哪条路。
+    L(@"【路线】%@ 开始（目标 %@）", route ?: @"?", path ?: @"?");
+    @try {
+        if (route.length == 0) route = @"direct";
+        BOOL needBookmark = ![route isEqualToString:@"photos"];
+        NSData *bm = nil; BOOL siriPresent = NO;
+        NSDictionary *pre = ExportPreamble(path, needBookmark ? &bm : nil, &siriPresent);
+        if (pre) return pre;
+        NSMutableArray<NSString *> *fails = [NSMutableArray array];
+        NSDictionary *r = nil;
+        if ([route isEqualToString:@"direct"]) {
+            r = ExportViaDirect(path, bm, fails);
+        } else if ([route isEqualToString:@"fid"]) {
+            r = ExportViaFid(path, fails);
+        } else if ([route isEqualToString:@"photos"]) {
+            r = ExportViaPhotos(path, fails);
+        } else {
+            return @{ @"ok": @NO, @"stage": @"route",
+                      @"error": [NSString stringWithFormat:@"未知路线 %@", route] };
+        }
+        if (r) return r;
+        NSMutableString *err = [NSString stringWithFormat:@"%@没拿到令牌：%@", route,
+                                [fails componentsJoinedByString:@"；"]];
+        if (siriPresent)
+            [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];
+        return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
+    } @catch (NSException *ex) {
+        L(@"  路线 %@ 异常：%@", route ?: @"?", ex.reason ?: ex.name);
+        return @{ @"ok": @NO, @"stage": @"exception",
+                  @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
     }
-    if (r) return r;
-    NSMutableString *err = [NSString stringWithFormat:@"%@没拿到令牌：%@", route,
-                            [fails componentsJoinedByString:@"；"]];
-    if (siriPresent)
-        [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];
-    return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
+}
+
+NSArray<NSString *> *hd_read_log_file(NSUInteger maxLines) {
+    // 读落盘日志的尾部（旧→新），给界面显示「上次运行」用。尽力而为，读不到给空。
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"helper-log.txt"];
+    NSString *text = [NSString stringWithContentsOfFile:path
+                                               encoding:NSUTF8StringEncoding
+                                                  error:NULL];
+    if (text.length == 0) return @[];
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    while (lines.count && lines.lastObject.length == 0) lines = [lines subarrayWithRange:NSMakeRange(0, lines.count - 1)];
+    NSUInteger start = lines.count > maxLines ? lines.count - maxLines : 0;
+    if (start > 0) lines = [lines subarrayWithRange:NSMakeRange(start, lines.count - start)];
+    return lines;
 }
 
 NSDictionary *hd_import_token(NSString *path, NSString *token) {
@@ -1138,6 +1199,9 @@ static NSData *RebuildWithKey(NSData *src, uint32_t key, NSData *newRec,
 
 
 static NSString *FPIDMake(NSString *blob, NSString *provider, NSString *domain, NSString *item) {
+    // 任一成分缺失就不拼串：拼出 "fp:/(null)/..." 继续跑只会把问题推迟到解析阶段。
+    if (blob.length == 0 || provider.length == 0 || domain == nil || item.length == 0)
+        return nil;
     return [NSString stringWithFormat:@"fp:/%@/%@/%@/%@", blob, provider, domain, item];
 }
 

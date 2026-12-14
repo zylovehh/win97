@@ -53,4 +53,8 @@ NSDictionary *hd_import_token(NSString *path, NSString *token);
 // 只跑指定的一条路，令牌格式与 hd_export_token 完全一致。
 NSDictionary *hd_export_token_route(NSString *path, NSString *route);
 
+// 本仓新增：落盘日志。返回最近 maxLines 行（旧→新），读不到返回空数组。
+// 闪退后重开 App，界面用它把「上次运行」的日志显示出来。
+NSArray<NSString *> *hd_read_log_file(NSUInteger maxLines);
+
 #endif /* UniversalShim_h */
