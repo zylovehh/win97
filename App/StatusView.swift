@@ -596,7 +596,7 @@ private struct StatusTokenPage: View {
                         Button("保存") { save() }.buttonStyle(GlassButtonStyle())
                         Button("清除令牌") {
                             UniversalChannel.clearImportedToken()
-                            presence = (false, false, false)
+                            presence = (false, false, false, false)
                             message = "令牌已清除，装包会走原有领权。"
                         }
                         .buttonStyle(GlassButtonStyle())
