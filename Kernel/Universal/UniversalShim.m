@@ -861,9 +861,12 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved, int64_t
             int64_t first = c * chunk + 1;
             if (first > lastId || stop) return;
             int64_t last = MIN(first + chunk - 1, lastId);
+            // 段起点也落一行：真卡住时，日志能定位到是哪一段哪个编号区间。
+            L(@"inode sweep: chunk %lld (%lld-%lld) start", c, first, last);
             int64_t localTried = 0, localResolved = 0, localHidden = 0;
             NSMutableArray *localPaths = nil;
             NSMutableArray *localInos = nil;
+            NSMutableArray *localAccess = nil;
             struct stat st2 = {0};
             for (int64_t ino = first; ino <= last; ino++) {
                 if ((ino & 255) == 0 && -[t0 timeIntervalSinceNow] > kSweepSeconds) {
@@ -876,9 +879,14 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved, int64_t
                 localResolved++;
                 BOOL accessible = (lstat(buf, &st2) == 0);
                 if (!accessible) localHidden++;
-                if (!localPaths) { localPaths = [NSMutableArray new]; localInos = [NSMutableArray new]; }
+                if (!localPaths) {
+                    localPaths = [NSMutableArray new];
+                    localInos = [NSMutableArray new];
+                    localAccess = [NSMutableArray new];
+                }
                 [localPaths addObject:[NSString stringWithUTF8String:buf]];
                 [localInos addObject:@(ino)];
+                [localAccess addObject:@(accessible)];
             }
             [lock lock];
             tried += localTried;
@@ -887,7 +895,9 @@ static NSDictionary *InodeSweep(int64_t *outTried, int64_t *outResolved, int64_t
             for (NSUInteger i = 0; i < localPaths.count; i++) {
                 NSString *p = localPaths[i];
                 NSNumber *inoN = localInos[i];
-                BOOL accessible = (lstat(p.fileSystemRepresentation, &st2) == 0);
+                // 可达性直接用扫描时的结果，合并段不再重复 lstat——
+                // 锁内逐个 lstat 既慢，又可能卡在特殊路径上拖死整个合并。
+                BOOL accessible = [localAccess[i] boolValue];
                 NSString *cat;
                 if (ourContainer.length && [p hasPrefix:ourContainer]) cat = @"our own container";
                 else if ([p hasPrefix:@"/private/var/mobile/Containers/Data/Application/"])

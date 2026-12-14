@@ -100,7 +100,20 @@ struct ContentView: View {
 
             for r in routes {
                 appendLog("----- \(r.label)开始（目标 \(r.path)）-----")
-                let res = hd_export_token_route(r.path, r.route)
+                // 每条路一个硬超时：垫层万一卡死，界面也能脱身报失败，
+                // 绝不无限「拿令牌中」。索引路含扫描，预算放宽到 120 秒。
+                let box = RouteResultBox()
+                let sem = DispatchSemaphore(value: 0)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    box.value = hd_export_token_route(r.path, r.route)
+                    sem.signal()
+                }
+                let budget: TimeInterval = r.route == "fid" ? 120 : 30
+                if sem.wait(timeout: .now() + budget) == .timedOut {
+                    appendLog("【失败】\(r.label)：超过 \(Int(budget)) 秒没跑完，放弃等待（后台那趟可能还在跑，不影响本条记账）。")
+                    continue
+                }
+                let res = box.value
                 if (res?["ok"] as? Bool) == true,
                    let tok = res?["token"] as? String, !tok.isEmpty {
                     setMainState { self.tokens[r.prefix] = tok }
@@ -145,6 +158,11 @@ struct ContentView: View {
     private func setMainState(_ update: @escaping () -> Void) {
         DispatchQueue.main.async(execute: update)
     }
+}
+
+/// 单条路的结果盒子：后台线程写入，超时等待方读取。
+private final class RouteResultBox {
+    var value: [String: Any]?
 }
 
 /// 按钮样式：玻璃胶囊（iOS 26+），低版本回退半透明白胶囊。
