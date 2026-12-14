@@ -884,7 +884,7 @@ static NSDictionary *ExportViaPhotos(NSString *path, NSMutableArray<NSString *> 
 
 // 三条路都失败时的汇总提示；siriPresent 时追加关权限重签的建议。
 static NSDictionary *ExportFailSummary(NSArray<NSString *> *fails, BOOL siriPresent) {
-    NSMutableString *err = [NSString stringWithFormat:@"全部路都没拿到令牌：%@",
+    NSMutableString *err = [NSMutableString stringWithFormat:@"全部路都没拿到令牌：%@",
                             [fails componentsJoinedByString:@"；"]];
     if (siriPresent)
         [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];
@@ -938,7 +938,7 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
                       @"error": [NSString stringWithFormat:@"未知路线 %@", route] };
         }
         if (r) return r;
-        NSMutableString *err = [NSString stringWithFormat:@"%@没拿到令牌：%@", route,
+        NSMutableString *err = [NSMutableString stringWithFormat:@"%@没拿到令牌：%@", route,
                                 [fails componentsJoinedByString:@"；"]];
         if (siriPresent)
             [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];

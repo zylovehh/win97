@@ -109,12 +109,16 @@ struct ContentView: View {
                     appendLog("【失败】\(r.label)：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")")
                 }
             }
-            setMainState { self.busy = false }
-            appendLog("===== 结束：三条中拿到 \(self.tokens.count) 条 =====")
-            if self.tokens.count > 0 {
-                appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，三条全导入。")
-            } else {
-                appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
+            // 汇总必须在主线程令牌记账落地之后读，否则计数恒为 0。
+            setMainState {
+                self.busy = false
+                let n = self.tokens.count
+                appendLog("===== 结束：三条中拿到 \(n) 条 =====")
+                if n > 0 {
+                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，三条全导入。")
+                } else {
+                    appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
+                }
             }
         }
     }
