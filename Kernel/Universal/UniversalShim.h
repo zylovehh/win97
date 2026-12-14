@@ -57,4 +57,9 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route);
 // 闪退后重开 App，界面用它把「上次运行」的日志显示出来。
 NSArray<NSString *> *hd_read_log_file(NSUInteger maxLines);
 
+// 本仓新增：载体书签纯导出。返回垫层造好的 FileProvider 载体书签的 base64
+// 字符串（调用方 free），不解析、不消费、不碰 daemon。拿不到返回 NULL。
+// 令牌助手用它把书签写到「文件」App 可见的共享位置，供探测工具自动采用。
+const char * _Nullable hd_export_carrier_b64(void);
+
 #endif /* UniversalShim_h */

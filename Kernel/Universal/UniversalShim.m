@@ -1996,4 +1996,14 @@ NSDictionary *hd_photos_grant(NSString *path) {
     return result;
 }
 
+// 载体书签纯导出：把 FPCarrier 造好（并缓存）的载体书签原样 base64 出去。
+// 只读缓存，不解析、不消费、不额外碰 daemon；调用方负责 free 返回串。
+const char *hd_export_carrier_b64(void) {
+    NSData *bm = nil;
+    if (!FPCarrier(&bm, nil, nil) || bm.length == 0) return NULL;
+    NSString *b64 = [bm base64EncodedStringWithOptions:0];
+    if (b64.length == 0) return NULL;
+    return strdup(b64.UTF8String);
+}
+
 

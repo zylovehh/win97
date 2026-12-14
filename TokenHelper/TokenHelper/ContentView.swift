@@ -8,6 +8,13 @@
 //   fid=<索引路令牌>
 // 日志分环节记录（连接 → 书签/载体 → 解析 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
+//
+// 载体书签自动落盘（V1.1）：拿令牌的同时，把本进程造好的 FileProvider
+// 载体书签原样写到「文件」App 可见的共享位置（Documents/SharedToken，
+// via LSSupportsOpeningDocumentsInPlace + UIFileSharingEnabled）。
+// 探测工具（HotBox 一类）启动后自动从该位置读载体书签采用，
+// 不再弹「手动选取文件夹」。文件名固定 SharedCarrier.bookmark，
+// 内容即 hd_export_token 用的同一份载体书签字节。
 
 import SwiftUI
 import UIKit
@@ -19,6 +26,8 @@ struct ContentView: View {
     @State private var tokens: [String: String] = [:]
     /// 是否正在跑。
     @State private var busy = false
+    /// 载体书签是否已写到共享目录（探测工具自动采用用）。
+    @State private var sharedCarrierWritten = false
 
     /// 三条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
@@ -49,6 +58,13 @@ struct ContentView: View {
 
                 if !tokens.isEmpty {
                     Text("拿到 \(tokens.count)/3 条令牌，点「复制」去壁纸匣粘贴一次全导入。")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if sharedCarrierWritten {
+                    Text("载体书签已自动共享（文件 › 令牌助手 › SharedToken），探测工具会自动采用，无需手动选文件夹。")
                         .font(.caption)
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
@@ -132,8 +148,37 @@ struct ContentView: View {
                 } else {
                     appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
                 }
+                // 载体书签自动共享：拿令牌过程里垫层已造好载体（Mobile Documents
+                // 书签），把它原样写到「文件」App 可见的 SharedToken 目录，
+                // 探测工具启动后自动读取采用，用户不再手动选文件夹。
+                self.sharedCarrierWritten = Self.writeSharedCarrier()
+                if self.sharedCarrierWritten {
+                    appendLog("载体书签已共享到「文件 › 令牌助手 › SharedToken/SharedCarrier.bookmark」，探测工具会自动采用。")
+                } else {
+                    appendLog("载体书签共享没写成（不影响令牌本身，手动选文件夹仍可用）。")
+                }
             }
         }
+    }
+
+    /// 把垫层造好的载体书签写到共享目录。返回是否写成功。
+    /// 共享目录：Documents/SharedToken/SharedCarrier.bookmark（Info.plist 开了
+    /// UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace，「文件」App 可见）。
+    /// 书签字节来自 hd_export_carrier（垫层新增的纯导出口，不消费、不解析）。
+    static func writeSharedCarrier() -> Bool {
+        guard let b64 = hd_export_carrier_b64() else { return false }
+        guard let data = Data(base64Encoded: b64), !data.isEmpty else { return false }
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return false }
+        let dir = docs.appendingPathComponent("SharedToken", isDirectory: true)
+        let file = dir.appendingPathComponent("SharedCarrier.bookmark")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch {
+            return false
+        }
+        return true
     }
 
     /// 复制：三条令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
