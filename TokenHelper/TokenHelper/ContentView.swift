@@ -72,7 +72,7 @@ struct ContentView: View {
     /// 闪退后重开 App，从这里能看到上次卡在哪条路哪一步。
     private func loadPreviousRun() {
         guard logs.isEmpty else { return }
-        let prev = hd_read_log_file(100)
+        let prev = hd_read_log_file(100) ?? []
         guard !prev.isEmpty else { return }
         logs.append("----- 上次运行（落盘日志，最近 100 行）-----")
         for line in prev { logs.append(line) }
