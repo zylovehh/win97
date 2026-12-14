@@ -22,7 +22,7 @@ struct ContentView: View {
 
     /// 三条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
-        ("容器路", "/private/var/mobile/Containers/Data/Application", "direct", "container"),
+        ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
         ("索引路", "/private/var/mobile/Containers/Data/Application", "fid", "fid"),
     ]
