@@ -1,11 +1,12 @@
 // ContentView.swift
-// 令牌助手界面：一个按钮三条路一起拿 + 复制按钮 + 详细日志。
-// 点一次依次跑容器路、照片路、索引路，各自独立成败：
+// 令牌助手界面：一个按钮四条路一起拿 + 复制按钮 + 详细日志。
+// 点一次依次跑容器路、照片路、索引路、Library路，各自独立成败：
 // 哪条拿不到就少一条，绝不因某条失败整份失败。
 // 复制格式（每行一条，壁纸匣「导入令牌」按行解析）：
 //   container=<容器路令牌>
 //   media=<照片路令牌>
 //   fid=<索引路令牌>
+//   library=<Library路令牌>
 // 日志分环节记录（连接 → 书签/载体 → 解析 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
 //
@@ -29,11 +30,12 @@ struct ContentView: View {
     /// 载体书签是否已写到共享目录（探测工具自动采用用）。
     @State private var sharedCarrierWritten = false
 
-    /// 三条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
+    /// 四条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
         ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
         ("索引路", "/private/var/mobile/Containers/Data/Application", "fid", "fid"),
+        ("Library路", "/private/var/mobile/Library", "fid", "library"),
     ]
 
     var body: some View {
@@ -57,7 +59,7 @@ struct ContentView: View {
                 .buttonStyle(HelperButtonStyle())
 
                 if !tokens.isEmpty {
-                    Text("拿到 \(tokens.count)/3 条令牌，点「复制」去壁纸匣粘贴一次全导入。")
+                    Text("拿到 \(tokens.count)/4 条令牌，点「复制」去壁纸匣粘贴一次全导入。")
                         .font(.caption)
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
@@ -95,12 +97,12 @@ struct ContentView: View {
         logs.append("----- 上次运行结束，本次运行日志从下面继续 -----")
     }
 
-    /// 一键三条路：连接一次，三条路依次各拿一遍，逐条独立记账。
+    /// 一键四条路：连接一次，四条路依次各拿一遍，逐条独立记账。
     private func fetchAll() {
         guard !busy else { return }
         busy = true
         tokens = [:]
-        appendLog("===== 一键拿令牌开始（三条路依次跑）=====")
+        appendLog("===== 一键拿令牌开始（四条路依次跑）=====")
         // 垫层日志（连接、书签/载体、解析、令牌）逐行接进页面。
         hd_set_logger { line in
             DispatchQueue.main.async { appendLog(line ?? "") }
@@ -112,7 +114,7 @@ struct ContentView: View {
                 setMainState { self.busy = false }
                 return
             }
-            appendLog("【连接】成功，三条路依次开跑。")
+            appendLog("【连接】成功，四条路依次开跑。")
 
             for r in routes {
                 appendLog("----- \(r.label)开始（目标 \(r.path)）-----")
@@ -142,9 +144,9 @@ struct ContentView: View {
             setMainState {
                 self.busy = false
                 let n = self.tokens.count
-                appendLog("===== 结束：三条中拿到 \(n) 条 =====")
+                appendLog("===== 结束：四条中拿到 \(n) 条 =====")
                 if n > 0 {
-                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，三条全导入。")
+                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，四条全导入。")
                 } else {
                     appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
                 }
@@ -184,7 +186,7 @@ struct ContentView: View {
         return true
     }
 
-    /// 复制：三条令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
+    /// 复制：四条令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
     private func copyTokens() {
         guard !tokens.isEmpty else { return }
         var lines: [String] = []

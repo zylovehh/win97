@@ -554,19 +554,19 @@ struct StatusPairingPage: View {
 }
 
 /// 导入令牌页：粘贴令牌助手复制来的令牌，存好后装包时优先用。
-/// 支持合并格式（每行一条 container=/media=/fid=，粘贴一次三条全导入）
+/// 支持合并格式（每行一条 container=/media=/fid=/library=，粘贴一次四条全导入）
 /// 和旧格式（单个原始令牌串，当容器路令牌存）。
 private struct StatusTokenPage: View {
     @State private var tokenText = ""
     @State private var message = ""
-    @State private var presence: (container: Bool, media: Bool, fid: Bool) = (false, false, false)
+    @State private var presence: (container: Bool, media: Bool, fid: Bool, library: Bool) = (false, false, false, false)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("怎么拿令牌").font(.headline)
-                    Text("打开「令牌助手」App → 点「拿令牌」→ 点「复制」，回到这里点「从剪贴板粘贴」再「保存」。粘贴一次，三条令牌全导入、分开存。装包时优先用容器路令牌写容器目录，没生效依次退照片路、索引路的令牌；全失效或没导入时，自动走原有领权。")
+                    Text("打开「令牌助手」App → 点「拿令牌」→ 点「复制」，回到这里点「从剪贴板粘贴」再「保存」。粘贴一次，四条令牌全导入、分开存。装包时优先用容器路令牌写容器目录，没生效依次退照片路、索引路的令牌；全失效或没导入时，自动走原有领权。")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -580,6 +580,7 @@ private struct StatusTokenPage: View {
                         Text("容器路：\(presence.container ? "已存（装包优先用）" : "没有")")
                         Text("照片路：\(presence.media ? "已存（后备）" : "没有")")
                         Text("索引路：\(presence.fid ? "已存（后备）" : "没有")")
+                        Text("Library路：\(presence.library ? "已存（后备）" : "没有")")
                     }
                     .font(.caption).foregroundStyle(.secondary)
                     Button("从剪贴板粘贴") {
@@ -599,7 +600,7 @@ private struct StatusTokenPage: View {
                             message = "令牌已清除，装包会走原有领权。"
                         }
                         .buttonStyle(GlassButtonStyle())
-                        .disabled(!(presence.container || presence.media || presence.fid))
+                        .disabled(!(presence.container || presence.media || presence.fid || presence.library))
                     }
                     if !message.isEmpty {
                         Text(message).font(.caption).foregroundStyle(.secondary)
@@ -623,8 +624,8 @@ private struct StatusTokenPage: View {
         } else {
             tokenText = ""
             presence = UniversalChannel.importedTokenPresence
-            let count = [presence.container, presence.media, presence.fid].filter { $0 }.count
-            message = "已存好（\(count)/3 条），下次装包优先用导入令牌。"
+            let count = [presence.container, presence.media, presence.fid, presence.library].filter { $0 }.count
+            message = "已存好（\(count)/4 条），下次装包优先用导入令牌。"
         }
     }
 }

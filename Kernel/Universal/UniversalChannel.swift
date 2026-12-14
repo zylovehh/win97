@@ -43,10 +43,11 @@ enum UniversalChannel {
     static let supportedRangeNote = "iOS 15.0–27.3（上游声明，26/27 未实测）"
 
     /// 导入令牌的存取（状态页「导入令牌」保存，装包时优先用）。
-    /// 三条路各存一条：容器路（主用）、照片路、索引路（后备）。
+    /// 四条路各存一条：容器路（主用）、照片路、索引路、Library路（后备）。
     private static let importedTokenKey = "win97.importedToken"
     private static let importedMediaTokenKey = "win97.importedToken.media"
     private static let importedFidTokenKey = "win97.importedToken.fid"
+    private static let importedLibraryTokenKey = "win97.importedToken.library"
 
     /// 状态页存的导入令牌（令牌助手复制来的原始令牌串）；没存过或为空返回 nil。
     static var importedToken: String? {
@@ -61,6 +62,13 @@ enum UniversalChannel {
     /// 索引路令牌（令牌助手合并复制里的 fid= 行）。
     static var importedFidToken: String? {
         storedToken(importedFidTokenKey)
+    }
+
+    /// Library路令牌（令牌助手合并复制里的 library= 行）。
+    /// 注意：这条打的是 /var/mobile/Library 子树，装包容器目录用不上，
+    /// 只存着备查（壁纸库等 Library 目标写入时可用）。
+    static var importedLibraryToken: String? {
+        storedToken(importedLibraryTokenKey)
     }
 
     private static func storedToken(_ key: String) -> String? {
@@ -80,7 +88,7 @@ enum UniversalChannel {
         guard !text.isEmpty else { return "令牌是空的，先去令牌助手点「复制」再回来粘。" }
         guard text.data(using: .ascii) != nil else { return "令牌里混进了奇怪字符，回令牌助手重新复制一次。" }
 
-        let prefixes = ["container", "media", "fid"]
+        let prefixes = ["container", "media", "fid", "library"]
         var parsed: [String: String] = [:]
         var sawPrefix = false
         for rawLine in text.components(separatedBy: .newlines) {
@@ -104,19 +112,22 @@ enum UniversalChannel {
         if let t = parsed["container"] { UserDefaults.standard.set(t, forKey: importedTokenKey) }
         if let t = parsed["media"] { UserDefaults.standard.set(t, forKey: importedMediaTokenKey) }
         if let t = parsed["fid"] { UserDefaults.standard.set(t, forKey: importedFidTokenKey) }
+        if let t = parsed["library"] { UserDefaults.standard.set(t, forKey: importedLibraryTokenKey) }
         return nil
     }
 
-    /// 各条导入令牌的有无（导入页展示用）：容器路 / 照片路 / 索引路。
-    static var importedTokenPresence: (container: Bool, media: Bool, fid: Bool) {
-        (importedToken != nil, importedMediaToken != nil, importedFidToken != nil)
+    /// 各条导入令牌的有无（导入页展示用）：容器路 / 照片路 / 索引路 / Library路。
+    static var importedTokenPresence: (container: Bool, media: Bool, fid: Bool, library: Bool) {
+        (importedToken != nil, importedMediaToken != nil, importedFidToken != nil,
+         importedLibraryToken != nil)
     }
 
-    /// 清掉存的导入令牌（三条全清，下次装包走原有领权）。
+    /// 清掉存的导入令牌（四条全清，下次装包走原有领权）。
     static func clearImportedToken() {
         UserDefaults.standard.removeObject(forKey: importedTokenKey)
         UserDefaults.standard.removeObject(forKey: importedMediaTokenKey)
         UserDefaults.standard.removeObject(forKey: importedFidTokenKey)
+        UserDefaults.standard.removeObject(forKey: importedLibraryTokenKey)
     }
 
     /// 本机是否在通用通道范围内。
