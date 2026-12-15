@@ -409,8 +409,6 @@ struct CatalogView: View {
     @State private var adminMessage = ""
     @State private var adminMessageIsError = false
     @State private var showingAdd = false
-    /// 群友上传壁纸页（非管理员也能点，选包后分享给管理员审核）。
-    @State private var showingSubmit = false
     /// 查看器分享进来的一套（包 + 视频，视频可空）：去重后打开上传页，包和视频都已填好。
     @State private var shareUpload: ShareUploadRequest?
     /// 分享进来的包目录里已经有了：弹提示告诉管理员是哪张，不导入。
@@ -611,9 +609,6 @@ struct CatalogView: View {
             }
             .sheet(item: $previewItem) { item in
                 PreviewPlayerView(item: item)
-            }
-            .sheet(isPresented: $showingSubmit) {
-                SubmitWallpaperView()
             }
             .sheet(isPresented: $showingAdd) {
                 AddWallpaperView(store: store, onAdded: { showingAdd = false })
