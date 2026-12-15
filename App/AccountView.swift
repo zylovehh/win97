@@ -333,6 +333,7 @@ private struct AdminPage: View {
     @State private var tempNote = ""
     @State private var generatedCode = ""
     @State private var showBatchImport = false
+    @State private var codeCopied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -400,11 +401,19 @@ private struct AdminPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Button("生成验证码") {
                         generatedCode = AccountStore.currentCode()
+                        codeCopied = false
                     }
                     .buttonStyle(.borderedProminent)
                     if !generatedCode.isEmpty {
-                        Text(generatedCode)
-                            .font(.system(size: 36, weight: .bold, design: .monospaced))
+                        HStack(spacing: 12) {
+                            Text(generatedCode)
+                                .font(.system(size: 36, weight: .bold, design: .monospaced))
+                            Button(codeCopied ? "已复制" : "一键复制") {
+                                UIPasteboard.general.string = generatedCode
+                                codeCopied = true
+                            }
+                            .buttonStyle(.bordered)
+                        }
                         Text("5 分钟内有效，用一次就作废。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
