@@ -360,6 +360,7 @@ private struct AdminPage: View {
     @State private var issuanceResult = ""
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             Text("你好，\(user)").font(.title2).bold()
             if store.isTempSession {
@@ -467,9 +468,10 @@ private struct AdminPage: View {
             }
             Button("退出登入", role: .destructive) { store.logout() }
                 .buttonStyle(.bordered)
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
+        }
         .navigationTitle("我的账号")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { tokenSaved = store.hasToken }
