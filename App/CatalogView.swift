@@ -778,19 +778,34 @@ struct CatalogView: View {
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
-                    NavigationLink(value: item.id) {
+                    // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
+                    // 下载走卡片上的下载按钮（2026-12-16 用户定）。
+                    if accountStore.currentUser != nil {
+                        NavigationLink(value: item.id) {
+                            CatalogCard(
+                                item: item,
+                                downloaded: store.isDownloaded(item),
+                                downloading: store.downloadingIDs.contains(item.id),
+                                favorites: favorites,
+                                isAdmin: true,
+                                adminBusy: adminBusy,
+                                onDownload: { await downloadAndInstall(item) },
+                                onTogglePin: { Task { await adminTogglePin(item) } }
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    } else {
                         CatalogCard(
                             item: item,
                             downloaded: store.isDownloaded(item),
                             downloading: store.downloadingIDs.contains(item.id),
                             favorites: favorites,
-                            isAdmin: accountStore.currentUser != nil,
+                            isAdmin: false,
                             adminBusy: adminBusy,
                             onDownload: { await downloadAndInstall(item) },
                             onTogglePin: { Task { await adminTogglePin(item) } }
                         )
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal)
@@ -2107,7 +2122,7 @@ private struct CatalogDetailView: View {
                 // 详情封面限宽居中，不铺满全屏放大：预览视频压到 540 宽图快，
                 // 放大到全屏会糊（2026-12-16 用户定去掉点卡放大）。iPad 420、iPhone 300。
                 coverSection
-                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
+                    .frame(maxWidth: 160)
                     .frame(maxWidth: .infinity, alignment: .center)
                 HStack(spacing: 6) {
                     Text(live.title)
@@ -2123,39 +2138,9 @@ private struct CatalogDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
-                if !live.previewURL.isEmpty, Self.isVideoPath(live.previewURL) {
-                    Button(action: onPreview) {
-                        Text("▶ 视频")
-                            .font(.caption).bold()
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Color.blue)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                    .buttonStyle(PressBounceButtonStyle())
-                }
                 Text(live.tags.map { "#\($0)" }.joined(separator: " ")
                     + (live.downloads > 0 ? " · 下载 \(live.downloads) 次" : ""))
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
-                Button {
-                    Task { await onDownload() }
-                } label: {
-                    HStack {
-                        Spacer()
-                        if store.downloadingIDs.contains(live.id) {
-                            ProgressView().tint(.white)
-                        } else {
-                            Label(store.isDownloaded(live) ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                                .foregroundStyle(.white)
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 10)
-                    .modifier(LiquidGlassBar())
-                }
-                .buttonStyle(PressBounceButtonStyle())
-                .disabled(store.downloadingIDs.contains(live.id))
                 if isAdmin {
                     Text("管理").font(.caption).foregroundStyle(.secondary)
                     // 四个改动（换视频/换壁纸/换名字/换标签）收成一个“编辑壁纸”按钮，
