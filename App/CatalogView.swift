@@ -3101,15 +3101,25 @@ struct SubmitWallpaperView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var packageURL: URL?
     @State private var packageName = ""
+    @State private var title = ""
+    @State private var nick = ""
     @State private var showingPicker = false
-    @State private var shareItems: [Any]?
+    @State private var uploading = false
+    @State private var message = ""
     @State private var copied = false
+
+    /// 投稿箱地址（云端小程序把关，包存七牛，管理员带密码审核）。
+    private let submitURL = URL(string: "https://win97-submit.zy5226858.workers.dev/upload")!
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("把你的好壁纸分享给群友。选好壁纸包，点分享发给管理员，审核没问题就进目录，大家都能下。")
+                Text("把你的好壁纸分享给群友。选好壁纸包点上传，管理员审核没问题就进目录，大家都能下。")
                     .font(.subheadline).foregroundStyle(.secondary)
+                TextField("壁纸名字", text: $title)
+                    .textFieldStyle(.roundedBorder)
+                TextField("你的昵称（选填）", text: $nick)
+                    .textFieldStyle(.roundedBorder)
                 Button {
                     showingPicker = true
                 } label: {
@@ -3120,16 +3130,21 @@ struct SubmitWallpaperView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Button {
-                    if let packageURL {
-                        shareItems = [packageURL, "投稿壁纸：\(packageName)，请审核进目录"]
-                    }
+                    Task { await upload() }
                 } label: {
-                    Label("分享给管理员", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                    if uploading {
+                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+                    } else {
+                        Label("上传投稿", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
                 }
                 .buttonStyle(.bordered)
-                .disabled(packageURL == nil)
+                .disabled(packageURL == nil || uploading)
+                if !message.isEmpty {
+                    Text(message).font(.subheadline)
+                }
                 HStack(spacing: 12) {
                     Text("QQ 交流群：153226955")
                         .font(.subheadline)
@@ -3139,8 +3154,6 @@ struct SubmitWallpaperView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                Text("去群里发包投稿也可以，管理员看到一样会收。")
-                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }
             .padding()
@@ -3155,7 +3168,6 @@ struct SubmitWallpaperView: View {
                           allowedContentTypes: [.data],
                           allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first {
-                    // 拷一份到临时目录再分享，原文件权限过期也不怕。
                     let dst = FileManager.default.temporaryDirectory
                         .appendingPathComponent(url.lastPathComponent)
                     let scoped = url.startAccessingSecurityScopedResource()
@@ -3164,16 +3176,43 @@ struct SubmitWallpaperView: View {
                     if scoped { url.stopAccessingSecurityScopedResource() }
                     packageURL = dst
                     packageName = url.lastPathComponent
+                    if title.isEmpty {
+                        title = url.deletingPathExtension().lastPathComponent
+                    }
                 }
             }
-            .sheet(isPresented: Binding(
-                get: { shareItems != nil },
-                set: { if !$0 { shareItems = nil } }
-            )) {
-                if let shareItems {
-                    ShareSheet(activityItems: shareItems)
-                }
+        }
+    }
+
+    /// 把包传到投稿箱：名字、昵称、文件一起发，成功失败都给一句话。
+    private func upload() async {
+        guard let packageURL, let data = try? Data(contentsOf: packageURL) else { return }
+        uploading = true
+        defer { uploading = false }
+        let boundary = "win97-" + UUID().uuidString
+        var request = URLRequest(url: submitURL)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 300
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        field("title", title.isEmpty ? packageName : title)
+        field("nick", nick.isEmpty ? "群友" : nick)
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(packageName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+        body.append(data)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        do {
+            let (respData, response) = try await URLSession.shared.upload(for: request, from: body)
+            let text = String(data: respData, encoding: .utf8) ?? ""
+            if (response as? HTTPURLResponse)?.statusCode == 200, text.contains("\"ok\":1") {
+                message = "上传成功，等管理员审核进目录。"
+            } else {
+                message = "上传失败，稍后再试。\(text)"
             }
+        } catch {
+            message = "上传失败，检查网络再试。"
         }
     }
 }
