@@ -47,6 +47,36 @@ final class AppState: ObservableObject {
     /// 存在这里（不只放 CatalogView 的 @State），底下目录按钮的图标也要跟着它换：
     /// 网格模式显示网格图标，列表模式显示列表图标，点一下切换、图标跟着换。
     @Published var listMode = false
+    /// 目录网格列数切换（2026-12-16）：false 手机 2 列大卡，true 手机 3 列小卡
+    /// （iPad 在原列数上 +2）。跟 listMode 一起组成三档循环：
+    /// 2 列网格 → 3 列网格 → 堆叠列表 → 回到 2 列。原有堆叠模式保留，不删。
+    @Published var gridThreeColumns = false
+
+    /// 点目录切换钮（左上角圆钮 / 底部 Dock 第一个按钮）时走一档。
+    /// 调用处用 withAnimation 包着，卡片带弹簧动画顺滑重排，不硬跳。
+    func cycleCatalogLayout() {
+        if listMode {
+            listMode = false
+            gridThreeColumns = false
+        } else if !gridThreeColumns {
+            gridThreeColumns = true
+        } else {
+            gridThreeColumns = false
+            listMode = true
+        }
+    }
+
+    /// 当前目录布局的图标（底部 Dock 目录按钮显示这个）。
+    var catalogLayoutIcon: String {
+        if listMode { return "list.bullet" }
+        return gridThreeColumns ? "square.grid.3x3" : "square.grid.2x2"
+    }
+
+    /// 下一档布局的图标（左上角切换圆钮显示这个，提示点下去变成啥）。
+    var catalogNextLayoutIcon: String {
+        if listMode { return "square.grid.2x2" }
+        return gridThreeColumns ? "list.bullet" : "square.grid.3x3"
+    }
     /// 深景页“设为当前包并去安装”用：置 true 后导入页自动打开详情页（跳安装），导入页消费后自己置回 false。
     @Published var showImportDetail = false
     @Published var packageData: Data?

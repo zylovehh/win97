@@ -380,12 +380,14 @@ struct CatalogView: View {
     /// 不用 adaptive（实测 adaptive 在 iPad 上会算出宽窄不一的列，卡片一大一小对不齐），
     /// 直接按屏宽算死每列宽，列列等宽。
     private var catalogColumnCount: Int {
+        // 三列小卡档（state.gridThreeColumns）：手机 2→3 列，iPad 原列数 +2。
+        let extra = state.gridThreeColumns ? (UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1) : 0
         if UIDevice.current.userInterfaceIdiom == .pad {
             let landscape = UIScreen.main.bounds.width > UIScreen.main.bounds.height
-            if segment == 1 { return landscape ? 8 : 6 }
-            return landscape ? 6 : 4
+            if segment == 1 { return (landscape ? 8 : 6) + extra }
+            return (landscape ? 6 : 4) + extra
         } else {
-            return 2
+            return 2 + extra
         }
     }
 
@@ -468,16 +470,19 @@ struct CatalogView: View {
                     HStack(spacing: 12) {
                         // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
                         Button {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                                state.listMode.toggle()
+                            // 三档循环：2 列网格 → 3 列网格 → 堆叠列表 → 回 2 列。
+                            // 弹簧动画包住，卡片顺滑重排放大缩小，不干巴巴跳变。
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                                state.cycleCatalogLayout()
                             }
                             ClickSound.shared.play()
                         } label: {
-                            Image(systemName: state.listMode ? "square.grid.2x2" : "list.bullet")
+                            Image(systemName: state.catalogNextLayoutIcon)
                                 .foregroundStyle(.white)
+                                .contentTransition(.symbolEffect(.replace))
                         }
                         .buttonStyle(RoundGlassButtonStyle())
-                        .accessibilityLabel(state.listMode ? "切换到网格显示" : "切换到列表显示")
+                        .accessibilityLabel("切换目录布局")
                         // 中：iPhone / iPad 分段条（收窄：iPad 最多 560 宽，
                         // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
                         HStack(spacing: 4) {
@@ -748,6 +753,8 @@ struct CatalogView: View {
                 }
             }
             .padding(.horizontal)
+            // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
+            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
         }
         .ignoresSafeArea(edges: .bottom)
     }
@@ -2060,9 +2067,10 @@ private struct CatalogDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // iPad 上封面不再铺满全屏：限宽 420 居中放，周围留出页面底色；iPhone 不变。
+                // 详情封面限宽居中，不铺满全屏放大：预览视频压到 540 宽图快，
+                // 放大到全屏会糊（2026-12-16 用户定去掉点卡放大）。iPad 420、iPhone 300。
                 coverSection
-                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : .infinity)
+                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
                     .frame(maxWidth: .infinity, alignment: .center)
                 HStack(spacing: 6) {
                     Text(live.title)

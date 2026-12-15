@@ -172,8 +172,8 @@ struct ContentView: View {
             get: { state.selectedTab },
             set: { newValue in
                 if newValue == 0 && state.selectedTab == 0 {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                        state.listMode.toggle()
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                        state.cycleCatalogLayout()
                     }
                     ClickSound.shared.play()
                 } else {
@@ -225,7 +225,7 @@ struct ContentView: View {
                     CatalogView()
                         // 底下目录按钮只留一个图标：网格模式显示网格图标，
                         // 列表模式显示列表图标，点一下切换、图标跟着换成当前模式那个。
-                        .tabItem { Label("目录", systemImage: state.listMode ? "list.bullet" : "square.grid.2x2") }
+                        .tabItem { Label("目录", systemImage: state.catalogLayoutIcon) }
                         .tag(0)
                     ImportView()
                         .tabItem { Label("导入", systemImage: "square.and.arrow.down") }
@@ -257,8 +257,8 @@ private struct FloatingTabPill: View {
                 Button {
                     if index == 0 && state.selectedTab == 0 {
                         // 已在目录页：点目录按钮就切换网格/列表，图标跟着换成当前模式那个。
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                            state.listMode.toggle()
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+                            state.cycleCatalogLayout()
                         }
                         ClickSound.shared.play()
                     } else {
@@ -267,7 +267,7 @@ private struct FloatingTabPill: View {
                 } label: {
                     // 目录按钮只留一个图标：网格模式显示网格图标，列表模式显示列表图标。
                     if index == 0 {
-                        Label("目录", systemImage: state.listMode ? "list.bullet" : "square.grid.2x2")
+                        Label("目录", systemImage: state.catalogLayoutIcon)
                     } else {
                         Text(labels[index])
                     }
