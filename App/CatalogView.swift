@@ -790,7 +790,8 @@ struct CatalogView: View {
                                 isAdmin: true,
                                 adminBusy: adminBusy,
                                 onDownload: { await downloadAndInstall(item) },
-                                onTogglePin: { Task { await adminTogglePin(item) } }
+                                onTogglePin: { Task { await adminTogglePin(item) } },
+                                compact: state.gridThreeColumns
                             )
                         }
                         .buttonStyle(.plain)
@@ -803,7 +804,8 @@ struct CatalogView: View {
                             isAdmin: false,
                             adminBusy: adminBusy,
                             onDownload: { await downloadAndInstall(item) },
-                            onTogglePin: { Task { await adminTogglePin(item) } }
+                            onTogglePin: { Task { await adminTogglePin(item) } },
+                            compact: state.gridThreeColumns
                         )
                     }
                 }
@@ -972,6 +974,8 @@ private struct CatalogCard: View {
     let adminBusy: Bool
     let onDownload: () async -> Void
     let onTogglePin: () -> Void
+    /// 三列小卡档：圆钮、字号、下载条跟着缩小，不然按钮比卡还大互相叠。
+    var compact: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
@@ -1034,35 +1038,38 @@ private struct CatalogCard: View {
                         playingVideo.toggle()
                     } label: {
                         Image(systemName: playingVideo ? "pause.fill" : "play.fill")
+                            .font(.system(size: compact ? 12 : 17))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle())
+                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
                 }
                 Spacer()
                 Button {
                     favorites.toggle(item.id)
                 } label: {
                     Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
+                        .font(.system(size: compact ? 12 : 17))
                         .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
                 }
-                .buttonStyle(RoundGlassButtonStyle())
+                .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
                     Button(action: onTogglePin) {
                         Image(systemName: item.pinned ? "pin.fill" : "pin")
+                            .font(.system(size: compact ? 12 : 17))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle())
+                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
                     .disabled(adminBusy)
                 }
             }
-            .padding(8)
+            .padding(compact ? 5 : 8)
         }
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.title)
-                        .font(.subheadline).bold()
+                        .font(compact ? .caption : .subheadline).bold()
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if item.pinned {
@@ -1076,7 +1083,7 @@ private struct CatalogCard: View {
                 }
                 Text(item.tags.map { "#\($0)" }.joined(separator: " ")
                     + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
-                    .font(.caption).foregroundStyle(.white.opacity(0.85))
+                    .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
                 // 下载条：液态玻璃胶囊，压在预览图下方（图内底部），样式对齐用户给的参考图：
                 // 两头全圆的胶囊、更透的玻璃、圆体字、圆圈箭头图标。
                 Button {
@@ -1089,17 +1096,17 @@ private struct CatalogCard: View {
                         } else {
                             Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
                                 .foregroundStyle(.white)
-                                .font(.subheadline.weight(.semibold))
+                                .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                         }
                         Spacer()
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, compact ? 6 : 10)
                     .modifier(LiquidGlassBar())
                 }
                 .buttonStyle(PressBounceButtonStyle())
                 .disabled(downloading)
             }
-            .padding(10)
+            .padding(compact ? 6 : 10)
             .fontDesign(.rounded)
         }
         .overlay {
@@ -1283,9 +1290,10 @@ private struct PressBounceButtonStyle: ButtonStyle {
 /// 玻璃不套在 label 里层（之前那样点按没反应），44pt 实心命中区。
 /// （internal：堆叠卡片的红心/图钉/播放键也要用。）
 struct RoundGlassButtonStyle: ButtonStyle {
+    var size: CGFloat = 44
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .frame(width: 44, height: 44)
+            .frame(width: size, height: size)
             .contentShape(Circle())
             .modifier(LiquidGlassCircle())
             .scaleEffect(configuration.isPressed ? 0.88 : 1.0)
