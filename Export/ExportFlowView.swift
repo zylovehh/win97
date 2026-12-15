@@ -437,6 +437,26 @@ struct ExportFlowView: View {
             }
             return
         }
+        // 直读不成再走通用：打通通用通道后重试直读名单。
+        InstallLog.shared.append("扫描：直读没扫到，改走通用通道再试。")
+        let universalOK = await Task.detached {
+            UniversalChannel.establishAccess(log: { InstallLog.shared.append($0) })
+        }.value
+        if universalOK {
+            let (live2, _) = DirectStoreExporter.scanStore(
+                log: { InstallLog.shared.append($0) })
+            if let live2 = live2, !live2.isEmpty {
+                directEntries = live2
+                scannedBackupDir = nil
+                let receiptNames = InstalledWallpaperExporter.DescriptorInfo.receiptNameByUUID()
+                descriptors = live2.map {
+                    InstalledWallpaperExporter.DescriptorInfo(uuid: $0.uuid, extensionID: $0.extensionID, name: $0.name, isAmbient: $0.isAmbient,
+                                                              receiptPackageName: receiptNames[$0.uuid], creationDate: $0.creationDate)
+                }
+                scanning = false
+                return
+            }
+        }
         if let note = directFailReason {
             InstallLog.shared.append("直读导出不可用（\(note)），改走备份通道。")
         }
