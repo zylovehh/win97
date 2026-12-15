@@ -43,6 +43,23 @@ struct DepthView: View {
                 .sheet(isPresented: $showAccount) {
                     AccountView(store: accountStore)
                 }
+                // 用户登入：点开二级页，能登录能注册。
+                NavigationLink {
+                    UserLoginView()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.crop.circle.badge.checkmark")
+                            .font(.title3).foregroundStyle(.blue)
+                        Text("用户登入").foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
                 // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
                 VStack(alignment: .leading, spacing: 8) {
                     Text("刷入记录").font(.headline)
