@@ -30,8 +30,6 @@ struct DepthView: View {
                             Text("账号").font(.headline)
                             Text(accountStore.currentUser.map { "已登录：\($0)" } ?? "管理员登录")
                                 .font(.caption).foregroundStyle(.secondary)
-                            Text("设备编号：\(DeviceIssuance.deviceCode)")
-                                .font(.caption).foregroundStyle(.blue)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
