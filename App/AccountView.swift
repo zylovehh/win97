@@ -23,6 +23,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var currentUser: String?
     /// 这次登入是不是临时密码登进来的（临时登入看不到仓库钥匙）。
     @Published private(set) var isTempSession = false
+    /// 是不是主人本人登入（验证码/临时密码登进来的是临时身份，不算管理员，
+    /// 不能改目录、不能进编辑页；2026-12-16 用户问起后钉死）。
+    var isOwner: Bool { currentUser != nil && !isTempSession }
     /// 临时密码：只放内存，不进 UserDefaults、不进钥匙串，退出软件就没了。
     /// 所有 AccountStore 共用同一份（静态），设在哪台手机上就只在哪台手机上能用。
     static var tempPassword: String?
@@ -175,6 +178,8 @@ final class AccountStore: ObservableObject {
 
     /// 读 token（只给改目录仓库的接口用，从不在界面上显示原文）。
     func loadToken() -> String? {
+        // 临时身份拿不到仓库钥匙，改不了目录。
+        if isTempSession { return nil }
         if let token = readToken(service: tokenService) { return token }
         if let token = readToken(service: legacyTokenService) {
             saveToken(token)

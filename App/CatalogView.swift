@@ -584,7 +584,7 @@ struct CatalogView: View {
                         item: item,
                         store: store,
                         favorites: favorites,
-                        isAdmin: accountStore.currentUser != nil,
+                        isAdmin: accountStore.isOwner,
                         adminBusy: adminBusy,
                         onPreview: {
                             if let live = store.items.first(where: { $0.id == id }) { previewItem = live }
@@ -698,7 +698,7 @@ struct CatalogView: View {
                 CatalogStackView(
                     items: filteredItems,
                     favorites: favorites,
-                    isAdmin: accountStore.currentUser != nil,
+                    isAdmin: accountStore.isOwner,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
@@ -750,7 +750,7 @@ struct CatalogView: View {
             }
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
-            if accountStore.currentUser != nil {
+            if accountStore.isOwner {
                 HStack(spacing: 12) {
                     Button("增加壁纸") { showingAdd = true }
                         .buttonStyle(.borderedProminent)
@@ -780,7 +780,7 @@ struct CatalogView: View {
                 ForEach(items) { item in
                     // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
                     // 下载走卡片上的下载按钮（2026-12-16 用户定）。
-                    if accountStore.currentUser != nil {
+                    if accountStore.isOwner {
                         NavigationLink(value: item.id) {
                             CatalogCard(
                                 item: item,
@@ -915,7 +915,7 @@ struct CatalogView: View {
                 CatalogStackView(
                     items: ipadItems,
                     favorites: favorites,
-                    isAdmin: accountStore.currentUser != nil,
+                    isAdmin: accountStore.isOwner,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
