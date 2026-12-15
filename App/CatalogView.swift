@@ -408,6 +408,8 @@ struct CatalogView: View {
     @State private var adminBusy = false
     @State private var adminMessage = ""
     @State private var adminMessageIsError = false
+    @State private var showRegisterPrompt = false
+    @State private var showUserLogin = false
     @State private var showingAdd = false
     /// 查看器分享进来的一套（包 + 视频，视频可空）：去重后打开上传页，包和视频都已填好。
     @State private var shareUpload: ShareUploadRequest?
@@ -768,6 +770,15 @@ struct CatalogView: View {
                 }
             }
         }
+        .alert("下载壁纸请先注册账号", isPresented: $showRegisterPrompt) {
+            Button("去注册") { showUserLogin = true }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("注册或登录后就能下载。")
+        }
+        .sheet(isPresented: $showUserLogin) {
+            NavigationStack { UserLoginView() }
+        }
     }
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
@@ -823,8 +834,7 @@ struct CatalogView: View {
     private func downloadAndInstall(_ item: CatalogItem) async {
         // 下载必须注册账号：没登录提示去管理页用户登入。
         if UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true {
-            adminMessage = "下载壁纸请先注册账号：管理页点「用户登入」注册或登录。"
-            adminMessageIsError = true
+            showRegisterPrompt = true
             return
         }
         if store.isDownloaded(item),

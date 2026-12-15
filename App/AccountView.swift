@@ -383,37 +383,6 @@ private struct AdminPage: View {
             if store.isTempSession {
                 // 临时登入：不显示仓库钥匙。
             } else {
-                // 临时密码（只有主人能设）：给朋友用一次，登进去就作废；
-                // 只放内存不存手机，退出软件也没了；只有主人的密码能一直用。
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("临时密码（给朋友用一次）").font(.subheadline).bold()
-                    Text("设一个密码告诉朋友，他登进去导出壁纸；登进去那一刻密码就作废，再登就得重新设。密码只放内存不存手机，退出软件也没了。")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    SecureField("设一个临时密码", text: $tempPasswordInput)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never)
-                        .textContentType(.none)
-                    HStack {
-                        Button("设置临时密码") {
-                            AccountStore.setTempPassword(tempPasswordInput)
-                            tempPasswordInput = ""
-                            tempNote = AccountStore.hasTempPassword ? "临时密码已设置（用一次就失效，退出软件也失效）。" : "临时密码已清除。"
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(tempPasswordInput.isEmpty)
-                        if AccountStore.hasTempPassword {
-                            Button("清除", role: .destructive) {
-                                AccountStore.clearTempPassword()
-                                tempNote = "临时密码已清除。"
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    if !tempNote.isEmpty { Text(tempNote).font(.caption).foregroundStyle(.secondary) }
-                    Text(AccountStore.hasTempPassword ? "临时密码状态：已设置" : "临时密码状态：未设置")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 Divider()
                 // 给朋友生成验证码（只有主人能看到）：点一下算出当前窗口的 6 位数，
                 // 告诉朋友，他在他手机上输进去就能登入导出壁纸；5 分钟内有效，用一次就作废。
