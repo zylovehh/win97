@@ -270,6 +270,11 @@ private struct LoginPage: View {
     @State private var error = ""
     @State private var code = ""
     @State private var codeError = ""
+    @State private var regNick = ""
+    @State private var regAccount = ""
+    @State private var regPassword = ""
+    @State private var regMessage = ""
+    @AppStorage("win97-user-nick") private var userNick = ""
 
     var body: some View {
         VStack(spacing: 16) {
@@ -314,11 +319,57 @@ private struct LoginPage: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(code.count != 6)
             }
+            Divider()
+            // 群友注册/登录：绑设备编号，投稿自动带昵称；不注册也能正常用。
+            VStack(alignment: .leading, spacing: 8) {
+                Text(userNick.isEmpty ? "注册 / 登录" : "已登录：\(userNick)").font(.subheadline).bold()
+                if userNick.isEmpty {
+                    TextField("昵称（注册时填）", text: $regNick).textFieldStyle(.roundedBorder)
+                    TextField("账号（手机号或邮箱）", text: $regAccount)
+                        .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never)
+                    SecureField("密码（至少 6 位）", text: $regPassword).textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("注册") { Task { await userAuth(register: true) } }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(regAccount.isEmpty || regPassword.count < 6)
+                        Button("登录") { Task { await userAuth(register: false) } }
+                            .buttonStyle(.bordered)
+                            .disabled(regAccount.isEmpty || regPassword.count < 6)
+                    }
+                } else {
+                    Button("退出登录", role: .destructive) { userNick = "" }
+                        .buttonStyle(.bordered)
+                }
+                if !regMessage.isEmpty { Text(regMessage).font(.caption).foregroundStyle(.secondary) }
+            }
             Spacer()
         }
         .padding()
         .navigationTitle("登入")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func userAuth(register: Bool) async {
+        let url = URL(string: "https://win97-submit.zy5226858.workers.dev/" + (register ? "register" : "login"))!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "account": regAccount, "password": regPassword,
+            "nick": regNick, "device": DeviceIssuance.deviceCode])
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if (obj?["ok"] as? Int) == 1 {
+                userNick = obj?["nick"] as? String ?? regAccount
+                regMessage = register ? "注册成功。" : "登录成功。"
+                regPassword = ""
+            } else {
+                regMessage = obj?["msg"] as? String ?? "没成功，再试一次。"
+            }
+        } catch {
+            regMessage = "连不上服务器，检查网络再试。"
+        }
     }
 }
 
