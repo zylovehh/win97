@@ -91,7 +91,7 @@ struct ExportFlowView: View {
                 // 没配对时给出明确的下一步指引，别让用户卡在报错里。
                 if !state.hasPairingFile {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("导出前需要配对记录：先去「回环 VPN」页确认 VPN 已连接，再到「配对记录」页点“生成配对文件”或导入一份。")
+                        Text("没配对也能先点上面扫描：直读容器不用配对。直读扫不到时才需要配对走备份。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -401,10 +401,7 @@ struct ExportFlowView: View {
     // MARK: - 扫描与导出
 
     private func scan() async {
-        guard state.hasPairingFile else {
-            errorMessage = "还没导入配对记录，先去“配对记录”页导入。"
-            return
-        }
+        // 不配对也能扫：先直读容器（通用通道留下的权限），直读不成才要配对走备份。
         scanning = true
         exportingUUID = nil
         errorMessage = nil
@@ -443,6 +440,11 @@ struct ExportFlowView: View {
         if let note = directFailReason {
             InstallLog.shared.append("直读导出不可用（\(note)），改走备份通道。")
         }
+        guard state.hasPairingFile else {
+            errorMessage = "直读没扫到，这台还没留通用通道权限。先用通用档装一张壁纸再回来扫，或去“配对记录”页导入配对走备份。"
+            scanning = false
+            return
+        }
         do {
             let dir = try await InstalledWallpaperExporter.fetchBackup(
                 pairingPath: state.pairingFileURL.path,
@@ -457,19 +459,25 @@ struct ExportFlowView: View {
     }
 
     private func export(uuid: String) async {
-        guard state.hasPairingFile else {
-            errorMessage = "还没导入配对记录，先去“配对记录”页导入。"
-            return
-        }
         exportingUUID = uuid
         errorMessage = nil
         do {
             let result: InstalledWallpaperExporter.ExportResult
-            if let entry = directEntries?.first(where: { $0.uuid == uuid }) {
+            // 没先扫描也先直读找这张，不配对能导就导。
+            var directEntry = directEntries?.first(where: { $0.uuid == uuid })
+            if directEntry == nil {
+                let (live, _) = DirectStoreExporter.scanStore(log: { InstallLog.shared.append($0) })
+                directEntry = live?.first(where: { $0.uuid == uuid })
+                if let live { directEntries = live }
+            }
+            if let entry = directEntry {
                 // 直读导出：直接读容器，不走备份。
                 result = try DirectStoreExporter.exportDescriptor(
                     entry, log: { InstallLog.shared.append($0) })
             } else {
+                guard state.hasPairingFile else {
+                    throw NSError(domain: "Win97Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "直读没这张，先点“扫描容器里的壁纸”；扫不到就先用通用档装一张，或导入配对走备份。"])
+                }
                 let dir: URL
                 if let cached = scannedBackupDir {
                     dir = cached
