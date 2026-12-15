@@ -3104,6 +3104,9 @@ struct SubmitWallpaperView: View {
     @State private var title = ""
     @State private var nick = ""
     @State private var showingPicker = false
+    @State private var showingPreviewPicker = false
+    @State private var previewURL: URL?
+    @State private var previewName = ""
     @State private var uploading = false
     @State private var message = ""
     @State private var copied = false
@@ -3129,6 +3132,15 @@ struct SubmitWallpaperView: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
+                Button {
+                    showingPreviewPicker = true
+                } label: {
+                    Label(previewName.isEmpty ? "选预览视频/图（没有可不填）" : previewName,
+                          systemImage: "play.rectangle")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered)
                 Button {
                     Task { await upload() }
                 } label: {
@@ -3162,6 +3174,20 @@ struct SubmitWallpaperView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
+                }
+            }
+            .fileImporter(isPresented: $showingPreviewPicker,
+                          allowedContentTypes: [.movie, .image],
+                          allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    let dst = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(url.lastPathComponent)
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    try? FileManager.default.removeItem(at: dst)
+                    try? FileManager.default.copyItem(at: url, to: dst)
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                    previewURL = dst
+                    previewName = url.lastPathComponent
                 }
             }
             .fileImporter(isPresented: $showingPicker,
@@ -3202,7 +3228,13 @@ struct SubmitWallpaperView: View {
         field("nick", nick.isEmpty ? "群友" : nick)
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(packageName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
         body.append(data)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        body.append("\r\n".data(using: .utf8)!)
+        if let previewURL, let previewData = try? Data(contentsOf: previewURL) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"preview\"; filename=\"\(previewName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+            body.append(previewData)
+            body.append("\r\n".data(using: .utf8)!)
+        }
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         do {
             let (respData, response) = try await URLSession.shared.upload(for: request, from: body)
             let text = String(data: respData, encoding: .utf8) ?? ""
