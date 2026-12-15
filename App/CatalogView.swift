@@ -3194,8 +3194,17 @@ struct SubmitWallpaperView: View {
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(packageName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
         body.append(data)
         body.append("\r\n".data(using: .utf8)!)
-        if let previewURL, let previewData = try? Data(contentsOf: previewURL) {
-            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"preview\"; filename=\"\(previewName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+        if let previewURL, var previewData = try? Data(contentsOf: previewURL) {
+            var outName = previewName
+            let ext = previewURL.pathExtension.lowercased()
+            if ["mp4", "mov", "m4v"].contains(ext) {
+                if let c = await VideoCompressor.compressToPreview(previewData) {
+                    previewData = c; outName = "preview.mp4"
+                }
+            } else if let img = UIImage(data: previewData), let c = CoverImageCompressor.compress(img) {
+                previewData = c; outName = "preview.jpg"
+            }
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"preview\"; filename=\"\(outName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
             body.append(previewData)
             body.append("\r\n".data(using: .utf8)!)
         }
