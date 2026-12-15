@@ -509,3 +509,62 @@ private struct AdminPage: View {
         }
     }
 }
+
+// MARK: - 设备编号与下载标记
+/// 每台设备一个唯一编号（8 位，管理页显示可复制）。
+/// 目录下载壁纸时把编号哈希塞进包内图片标记，导出后能对回哪台下的。
+enum DeviceIssuance {
+    static var deviceCode: String {
+        let key = "win97-device-code"
+        if let saved = UserDefaults.standard.string(forKey: key) { return saved }
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let code = String((0..<8).map { _ in chars.randomElement()! })
+        UserDefaults.standard.set(code, forKey: key)
+        return code
+    }
+    static var issuanceID: String {
+        SHA256.hash(data: Data(deviceCode.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    /// 给下载的包打设备标记：加密包先解、打完再加密；失败原样返回不耽误安装。
+    static func markDownloaded(_ package: Data) -> Data {
+        let encrypted = ZyLoveCrypto.isZyLove(package)
+        guard let plain = encrypted ? try? ZyLoveCrypto.decrypt(package) : package else { return package }
+        let zip = ZipFoundationAdapter()
+        guard let paths = try? zip.listEntries(in: plain) else { return package }
+        var entries: [(path: String, data: Data)] = []
+        var marked = 0
+        for path in paths {
+            guard let data = try? zip.readEntry(path, in: plain) else { return package }
+            if path.lowercased().hasSuffix(".png"), let out = injectPNG(data) {
+                entries.append((path, out)); marked += 1
+            } else {
+                entries.append((path, data))
+            }
+        }
+        guard marked > 0, let rebuilt = try? zip.rebuild(entries: entries) else { return package }
+        return encrypted ? ((try? ZyLoveCrypto.encrypt(rebuilt)) ?? package) : rebuilt
+    }
+    private static func injectPNG(_ data: Data) -> Data? {
+        // PNG 尾巴 IEND 前插入 tEXt 文字块：Win97Issuance = 1.<设备哈希>.<图片哈希>
+        let iend: [UInt8] = [0,0,0,0, 0x49,0x45,0x4E,0x44, 0xAE,0x42,0x60,0x82]
+        guard data.count > 12, Array(data.suffix(12)) == iend else { return nil }
+        let check = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let text = "Win97Issuance\0" + "1.\(issuanceID).\(check)"
+        var chunk = Data()
+        let len = UInt32(text.utf8.count)
+        chunk.append(contentsOf: [UInt8(len >> 24), UInt8(len >> 16 & 0xff), UInt8(len >> 8 & 0xff), UInt8(len & 0xff)])
+        let typeAndText = Data("tEXt".utf8) + Data(text.utf8)
+        chunk.append(typeAndText)
+        let crc = crc32(typeAndText)
+        chunk.append(contentsOf: [UInt8(crc >> 24), UInt8(crc >> 16 & 0xff), UInt8(crc >> 8 & 0xff), UInt8(crc & 0xff)])
+        return data.dropLast(12) + chunk + Data(iend)
+    }
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = (crc >> 1) ^ (0xEDB8_8320 & (0 &- (crc & 1))) }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+}

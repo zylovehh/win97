@@ -829,7 +829,7 @@ struct CatalogView: View {
             return
         }
         if let data = await store.download(item) {
-            state.setPackage(data, displayName: item.title)
+            state.setPackage(DeviceIssuance.markDownloaded(data), displayName: item.title)
             addToLibrary(displayName: item.title)
             state.selectedTab = 1
         }
