@@ -821,6 +821,12 @@ struct CatalogView: View {
     /// 标 @MainActor：里面要调 AppState（MainActor）的设包和切页。
     @MainActor
     private func downloadAndInstall(_ item: CatalogItem) async {
+        // 下载必须注册账号：没登录提示去管理页用户登入。
+        if UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true {
+            adminMessage = "下载壁纸请先注册账号：管理页点「用户登入」注册或登录。"
+            adminMessageIsError = true
+            return
+        }
         if store.isDownloaded(item),
            let data = try? Data(contentsOf: store.localURL(for: item)) {
             state.setPackage(data, displayName: item.title)
