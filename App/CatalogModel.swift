@@ -253,8 +253,28 @@ final class CatalogStore: ObservableObject {
 
     private let downloadedDefaultsKey = "win97-downloaded"
 
+    /// 目录表本地缓存文件：上次拉到的整表存这里，下次打开先显示它、后台再拉新表换上，
+    /// 不用每次打开都等网络转圈（2026-12-16 目录加速）。
+    private var catalogCacheURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("catalog-cache.json")
+    }
+
     init() {
         loadDownloaded()
+        loadCachedCatalog()
+    }
+
+    /// 先把缓存的旧目录表显示出来（有的话）；新表拉到后 fetch 会换上。
+    private func loadCachedCatalog() {
+        guard let data = try? Data(contentsOf: catalogCacheURL),
+              let doc = try? JSONDecoder().decode(CatalogDocument.self, from: data) else { return }
+        let min = Self.readMinAppVersion(from: data)
+        minAppVersion = min
+        if let min, UpdateChecker.versionCode(UpdateChecker.localVersionNumber()) < UpdateChecker.versionCode(min) {
+            return // 旧表要求更新版本就不显示，等 fetch 给出提示。
+        }
+        items = Self.sortedItems(doc.items)
     }
 
     /// 已下载文件存放目录（沙盒 Documents/downloaded-wallpapers/）。
@@ -282,7 +302,8 @@ final class CatalogStore: ObservableObject {
     /// 拉目录表：按线路顺序尝试（仓库直链 → Fastly → Gcore），
     /// 第一条通的生效；全失败就留空 + 报错文案，绝不崩。
     func fetch() async {
-        loading = true
+        // 有缓存旧表先显示着，后台拉新表，不转圈挡画面。
+        loading = items.isEmpty
         defer { loading = false }
         var lastError: Error?
         for host in Self.catalogHosts {
@@ -308,13 +329,17 @@ final class CatalogStore: ObservableObject {
                 }
                 items = Self.sortedItems(doc.items)
                 errorMessage = ""
+                // 新表存缓存，下次打开先显示这份。
+                try? data.write(to: catalogCacheURL, options: .atomic)
                 return
             } catch {
                 lastError = error
             }
         }
-        items = []
-        errorMessage = "目录没拉到：\(lastError?.localizedDescription ?? "所有线路都不可用")"
+        // 全线路失败：有缓存旧表就继续显示旧表，不清空；没缓存才报错。
+        if items.isEmpty {
+            errorMessage = "目录没拉到：\(lastError?.localizedDescription ?? "所有线路都不可用")"
+        }
     }
 
     /// 下载一张壁纸：存到沙盒并记入已下载，成功返回包数据（供安装页直接用）。
