@@ -37,9 +37,11 @@ private func isImagePath(_ path: String) -> Bool {
 /// 压完没变小或失败就返回 nil，调用方用原视频。
 /// 输入是视频数据（相册读出来的），先写临时文件再压，压完读回数据。
 enum VideoCompressor {
+    /// 目标宽度 540：卡片显示宽约 570 像素，540 放进卡片肉眼看不出糊，
+    /// 文件比全屏原尺寸小十几倍，点开快（2026-12-16 用户定）。
+    static let targetWidth = 540
+
     static func compressToPreview(_ data: Data) async -> Data? {
-        // 已经很小的视频不用压。
-        guard data.count > 1_000_000 else { return nil }
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory
         let src = tmp.appendingPathComponent("preview-src-\(UUID().uuidString).mp4")
@@ -48,14 +50,39 @@ enum VideoCompressor {
             try? fm.removeItem(at: src)
             try? fm.removeItem(at: dst)
         }
-        do {
-            try data.write(to: src)
-        } catch { return nil }
+        do { try data.write(to: src) } catch { return nil }
         let asset = AVURLAsset(url: src)
-        // 之前用 MediumQuality 压得太狠、预览都看不清了，改成 1920x1080：清晰度够，文件也不大。
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1920x1080) else { return nil }
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let naturalSize = try? await track.load(.naturalSize),
+              let transform = try? await track.load(.preferredTransform),
+              let duration = try? await asset.load(.duration) else { return nil }
+        // 旋转后的真实宽高（竖屏视频 naturalSize 常是横的，靠 transform 转正）。
+        let rect = CGRect(origin: .zero, size: naturalSize).applying(transform)
+        let srcW = abs(rect.width), srcH = abs(rect.height)
+        guard srcW > 0, srcH > 0 else { return nil }
+        // 已经不宽于 540 且文件不大就不用压。
+        if srcW <= CGFloat(targetWidth) && data.count <= 1_500_000 { return nil }
+        let scale = min(1, CGFloat(targetWidth) / srcW)
+        let outW = max(2, Int((srcW * scale / 2).rounded()) * 2)
+        let outH = max(2, Int((srcH * scale / 2).rounded()) * 2)
+        // 把原视频装进合成轨道，画面按比例缩到 540 宽再导出。
+        let composition = AVMutableComposition()
+        guard let compTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+              (try? compTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: .zero)) != nil else { return nil }
+        let videoComposition = AVMutableVideoComposition()
+        videoComposition.renderSize = CGSize(width: outW, height: outH)
+        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compTrack)
+        // 先按原方向转正，再整体缩小到目标宽。
+        layerInstruction.setTransform(transform.concatenating(CGAffineTransform(scaleX: scale, y: scale)), at: .zero)
+        instruction.layerInstructions = [layerInstruction]
+        videoComposition.instructions = [instruction]
+        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else { return nil }
         session.outputURL = dst
         session.outputFileType = .mp4
+        session.videoComposition = videoComposition
         session.shouldOptimizeForNetworkUse = true
         await session.export()
         guard session.status == .completed,
@@ -70,6 +97,20 @@ enum VideoCompressor {
 /// ZIP 重压省 0MB（PNG 本来就压过），只重压 PNG 才有效。
 /// ZYLOVEv1 加密包先解密、压完再加密回去，格式不变。
 /// 返回（压后的包，提示文案）；不用压或压不动时返回原包、提示为 nil。
+/// 封面图压缩：宽压到 660（卡片显示约 570 像素，660 肉眼看不出糊），
+/// 上传的封面图一律先过这里再传（2026-12-16 用户定）。
+enum CoverImageCompressor {
+    static func compress(_ image: UIImage) -> Data? {
+        let maxWidth: CGFloat = 660
+        let size = image.size
+        let scale = min(1, maxWidth / max(size.width, 1))
+        let scaled = UIGraphicsImageRenderer(size: CGSize(width: size.width * scale, height: size.height * scale)).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale))
+        }
+        return scaled.jpegData(compressionQuality: 0.85)
+    }
+}
+
 enum PackageCompressor {
     static let limitBytes = 20 * 1_000_000
 
@@ -1498,7 +1539,7 @@ private struct AddWallpaperView: View {
                 do {
                     let data = try await Self.loadImageData(from: item)
                     if let image = UIImage(data: data),
-                       let jpeg = image.jpegData(compressionQuality: 0.85) {
+                       let jpeg = CoverImageCompressor.compress(image) {
                         thumbImage = image
                         thumbData = jpeg
                     } else {
@@ -1744,12 +1785,11 @@ private struct AddWallpaperView: View {
         return Self.compressThumbnail(image)
     }
 
-    /// 最长边压到 720，控制封面图体积。
+    /// 宽压到 660（卡片显示约 570 像素，660 肉眼看不出糊），控制封面图体积。
     private static func compressThumbnail(_ image: UIImage) -> Data? {
-        let maxSide: CGFloat = 720
+        let maxWidth: CGFloat = 660
         let size = image.size
-        let longest = max(size.width, size.height)
-        let scale = min(1, maxSide / max(longest, 1))
+        let scale = min(1, maxWidth / max(size.width, 1))
         let scaled = UIGraphicsImageRenderer(size: CGSize(width: size.width * scale, height: size.height * scale)).image { _ in
             image.draw(in: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale))
         }
