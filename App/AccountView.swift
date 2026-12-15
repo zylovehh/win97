@@ -500,7 +500,8 @@ enum DeviceIssuance {
         return code
     }
     static var issuanceID: String {
-        SHA256.hash(data: Data(deviceCode.utf8)).map { String(format: "%02x", $0) }.joined()
+        let account = UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
+        return SHA256.hash(data: Data((deviceCode + "|" + account).utf8)).map { String(format: "%02x", $0) }.joined()
     }
     /// 给下载的包打设备标记：加密包先解、打完再加密；失败原样返回不耽误安装。
     static func markDownloaded(_ package: Data) -> Data {
@@ -594,6 +595,7 @@ struct UserLoginView: View {
             let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             if (obj?["ok"] as? Int) == 1 {
                 userNick = obj?["nick"] as? String ?? account
+                UserDefaults.standard.set(account, forKey: "win97-user-account")
                 message = register ? "注册成功。" : "登录成功。"
                 password = ""
             } else {
