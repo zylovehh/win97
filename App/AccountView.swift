@@ -361,14 +361,14 @@ private struct AdminPage: View {
 
     var body: some View {
         ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("你好，\(user)").font(.title2).bold()
+        VStack(alignment: .leading, spacing: 10) {
+            Text("你好，\(user)").font(.headline).bold()
             if store.isTempSession {
                 Text("临时登入").font(.subheadline)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(.orange).foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                Text("临时登入只能用导出壁纸，看不到仓库钥匙，也改不了目录；退出登入或退出软件就失效。")
+                Text("只能导出壁纸。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -376,7 +376,7 @@ private struct AdminPage: View {
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(.red).foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                Text("登入后目录卡片上会出现改置顶、删除的按钮，还有增加壁纸的入口，只有你能看到、只有你能改；别人不用登入、直接进目录。")
+                Text("目录编辑只有你能改。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -388,25 +388,25 @@ private struct AdminPage: View {
                 // 给朋友生成验证码（只有主人能看到）：点一下算出当前窗口的 6 位数，
                 // 告诉朋友，他在他手机上输进去就能登入导出壁纸；5 分钟内有效，用一次就作废。
                 // 钥匙本身不显示、不写盘、不写日志。
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("给朋友生成验证码").font(.subheadline).bold()
-                    Text("点一下生成一个 6 位验证码，告诉朋友，他在他手机上输进去就能登入导出壁纸。5 分钟内有效，用一次就作废。")
+                    Text("给朋友登入导出用，5 分钟有效。")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("生成验证码") {
                         generatedCode = AccountStore.currentCode()
                         codeCopied = false
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).controlSize(.small)
                     if !generatedCode.isEmpty {
                         HStack(spacing: 12) {
                             Text(generatedCode)
-                                .font(.system(size: 36, weight: .bold, design: .monospaced))
+                                .font(.system(size: 28, weight: .bold, design: .monospaced))
                             Button(codeCopied ? "已复制" : "一键复制") {
                                 UIPasteboard.general.string = generatedCode
                                 codeCopied = true
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.bordered).controlSize(.small)
                         }
                         Text("5 分钟内有效，用一次就作废。")
                             .font(.caption).foregroundStyle(.secondary)
@@ -414,29 +414,29 @@ private struct AdminPage: View {
                 }
                 Divider()
                 // 导入壁纸包（批量）：挪到管理员页里，只有主人能进（2026-12-16 用户定）。
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("导入壁纸包").font(.subheadline).bold()
-                    Text("选一个 ZIP，一次导入很多张壁纸包进目录。")
+                    Text("ZIP 批量进目录。")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("导入壁纸包") { showBatchImport = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).controlSize(.small)
                 }
                 Divider()
                 // 读发行标记：选个壁纸包，读图片里藏的发行编号。
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("读发行标记").font(.subheadline).bold()
-                    Text("选一个壁纸包，读它图片里藏的发行编号，对回是哪张原创。")
+                    Text("读包里藏的发行编号。")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("选壁纸包读编号") { showIssuancePicker = true }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.bordered).controlSize(.small)
                     if !issuanceResult.isEmpty {
                         Text(issuanceResult).font(.caption).textSelection(.enabled)
                     }
                 }
                 Divider()
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text("GitHub 钥匙（改目录仓库时用）").font(.subheadline).bold()
-                    Text("去 GitHub 拿：Settings → Developer settings → Personal access tokens → Fine-grained，只勾 win97-catalog、Contents 选 Read and write，生成后贴进来，填一次就行，只存这台手机的钥匙串里。")
+                    Text("改目录时用，填一次就行。")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     SecureField("贴入钥匙", text: $token)
@@ -450,7 +450,7 @@ private struct AdminPage: View {
                             tokenSaved = true
                             tokenNote = "钥匙已保存。"
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(token.isEmpty)
                         if tokenSaved {
                             Button("清除钥匙", role: .destructive) {
@@ -458,7 +458,7 @@ private struct AdminPage: View {
                                 tokenSaved = false
                                 tokenNote = "钥匙已清除。"
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.bordered).controlSize(.small)
                         }
                     }
                     if !tokenNote.isEmpty { Text(tokenNote).font(.caption).foregroundStyle(.secondary) }
@@ -467,7 +467,7 @@ private struct AdminPage: View {
                 }
             }
             Button("退出登入", role: .destructive) { store.logout() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
