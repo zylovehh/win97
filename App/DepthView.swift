@@ -11,7 +11,6 @@ struct DepthView: View {
     @EnvironmentObject private var accountStore: AccountStore
     @State private var adminUnlocked = false
     @State private var showAdminLogin = false
-    @State private var showBatchImport = false
     /// 账号入口（V2.9.7：原目录页右上角头像挪到这里）：管理员登录 + GitHub 钥匙。
     @State private var showAccount = false
     /// 群友上传壁纸（所有人可用，选包分享给管理员审核）。
@@ -102,23 +101,6 @@ struct DepthView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    Button {
-                        showBatchImport = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "square.and.arrow.down.on.square").foregroundStyle(.blue).font(.title3)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("导入壁纸包").font(.headline)
-                                Text("选一个 ZIP，一次导入很多张壁纸包").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                        }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
                 } else {
                     Button {
                         showAdminLogin = true
@@ -127,7 +109,7 @@ struct DepthView: View {
                             Image(systemName: "lock.shield").foregroundStyle(.blue).font(.title3)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("管理员登录").font(.headline)
-                                Text("登录后才能用导出已装壁纸和批量导入").font(.caption).foregroundStyle(.secondary)
+                                Text("登录后才能用导出已装壁纸").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -167,9 +149,6 @@ struct DepthView: View {
             .padding()
             .background(AppBackgroundView())
             .navigationTitle("管理")
-            .sheet(isPresented: $showBatchImport) {
-                BatchImportView()
-            }
         }
     }
 }

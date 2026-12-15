@@ -332,6 +332,7 @@ private struct AdminPage: View {
     @State private var tempPasswordInput = ""
     @State private var tempNote = ""
     @State private var generatedCode = ""
+    @State private var showBatchImport = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -409,6 +410,15 @@ private struct AdminPage: View {
                     }
                 }
                 Divider()
+                // 导入壁纸包（批量）：挪到管理员页里，只有主人能进（2026-12-16 用户定）。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("导入壁纸包").font(.subheadline).bold()
+                    Text("选一个 ZIP，一次导入很多张壁纸包进目录。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("导入壁纸包") { showBatchImport = true }
+                        .buttonStyle(.borderedProminent)
+                }
+                Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("GitHub 钥匙（改目录仓库时用）").font(.subheadline).bold()
                     Text("去 GitHub 拿：Settings → Developer settings → Personal access tokens → Fine-grained，只勾 win97-catalog、Contents 选 Read and write，生成后贴进来，填一次就行，只存这台手机的钥匙串里。")
@@ -449,5 +459,9 @@ private struct AdminPage: View {
         .navigationTitle("我的账号")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { tokenSaved = store.hasToken }
+        .sheet(isPresented: $showBatchImport) {
+            BatchImportView()
+                .environmentObject(store)
+        }
     }
 }
