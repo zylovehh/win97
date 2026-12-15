@@ -14,6 +14,8 @@ struct DepthView: View {
     @State private var showBatchImport = false
     /// 账号入口（V2.9.7：原目录页右上角头像挪到这里）：管理员登录 + GitHub 钥匙。
     @State private var showAccount = false
+    /// 群友上传壁纸（所有人可用，选包分享给管理员审核）。
+    @State private var showSubmit = false
 
     var body: some View {
         NavigationStack {
@@ -61,6 +63,27 @@ struct DepthView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                }
+                // 群友上传壁纸：所有人可用，不走管理员门控。
+                Button {
+                    showSubmit = true
+                } label: {
+                    HStack {
+                        Image(systemName: "square.and.arrow.up").foregroundStyle(.blue).font(.title3)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("上传壁纸").font(.headline)
+                            Text("好壁纸分享给群友，审核后进目录").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                    }
+                    .padding()
+                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $showSubmit) {
+                    SubmitWallpaperView()
                 }
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
                 if adminUnlocked {

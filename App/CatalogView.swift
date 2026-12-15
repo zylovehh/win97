@@ -754,22 +754,6 @@ struct CatalogView: View {
                 .padding(.horizontal)
             }
 
-            // 群友上传行：没登入管理员的人也能投稿，选包分享给管理员，审核后进目录。
-            if accountStore.currentUser == nil {
-                HStack(spacing: 12) {
-                    Button {
-                        showingSubmit = true
-                    } label: {
-                        Label("上传壁纸", systemImage: "square.and.arrow.up")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Text("好壁纸分享给群友，审核后进目录")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal)
-            }
-
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
             if accountStore.currentUser != nil {
                 HStack(spacing: 12) {
@@ -3118,7 +3102,7 @@ private struct BatchImportRow: View {
 
 /// 群友上传壁纸页：选 .tendies 包（可再选预览视频），点分享发给管理员，
 /// 管理员审核后进目录。QQ 交流群号可一键复制，去群里投稿也行。
-private struct SubmitWallpaperView: View {
+struct SubmitWallpaperView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var packageURL: URL?
     @State private var packageName = ""
