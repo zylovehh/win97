@@ -9,6 +9,7 @@
 import SwiftUI
 import CryptoKit
 import Security
+import UniformTypeIdentifiers
 
 /// 管理员账号仓库：账号密码提前写好，只认这一个账号，没有注册。
 /// 临时密码：只存在内存里（不存手机、不用时不留痕），用一次就作废，
@@ -324,6 +325,21 @@ private struct LoginPage: View {
 /// 管理员页：登入后显示，含 GitHub token（改目录仓库时用，只存本机钥匙串）。
 /// 临时登入不显示 token：只能用导出壁纸，看不到、也改不了仓库钥匙。
 private struct AdminPage: View {
+    static func readIssuance(url: URL) -> String {
+        guard let data = try? Data(contentsOf: url) else { return "没读到文件。" }
+        let text = String(decoding: data, as: UTF8.self)
+        let pattern = "(Win97Issuance|WalliveIssuance).{0,8}?1\\.([0-9a-f]{32})"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return "读取失败。" }
+        var found: [String] = []
+        for m in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let r = Range(m.range(at: 2), in: text) {
+                let id = String(text[r])
+                if !found.contains(id) { found.append(id) }
+            }
+        }
+        return found.isEmpty ? "没读到发行标记。" : "发行编号：" + found.joined(separator: "、")
+    }
+
     @ObservedObject var store: AccountStore
     let user: String
     @State private var token = ""
@@ -334,6 +350,8 @@ private struct AdminPage: View {
     @State private var generatedCode = ""
     @State private var showBatchImport = false
     @State private var codeCopied = false
+    @State private var showIssuancePicker = false
+    @State private var issuanceResult = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -428,6 +446,18 @@ private struct AdminPage: View {
                         .buttonStyle(.borderedProminent)
                 }
                 Divider()
+                // 读发行标记：选个壁纸包，读图片里藏的发行编号。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("读发行标记").font(.subheadline).bold()
+                    Text("选一个壁纸包，读它图片里藏的发行编号，对回是哪张原创。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("选壁纸包读编号") { showIssuancePicker = true }
+                        .buttonStyle(.bordered)
+                    if !issuanceResult.isEmpty {
+                        Text(issuanceResult).font(.caption).textSelection(.enabled)
+                    }
+                }
+                Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("GitHub 钥匙（改目录仓库时用）").font(.subheadline).bold()
                     Text("去 GitHub 拿：Settings → Developer settings → Personal access tokens → Fine-grained，只勾 win97-catalog、Contents 选 Read and write，生成后贴进来，填一次就行，只存这台手机的钥匙串里。")
@@ -471,6 +501,11 @@ private struct AdminPage: View {
         .sheet(isPresented: $showBatchImport) {
             BatchImportView()
                 .environmentObject(store)
+        }
+        .sheet(isPresented: $showIssuancePicker) {
+            DocumentPicker(contentTypes: [.item]) { url in
+                issuanceResult = Self.readIssuance(url: url)
+            }
         }
     }
 }
