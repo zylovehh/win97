@@ -409,6 +409,8 @@ struct CatalogView: View {
     @State private var adminMessage = ""
     @State private var adminMessageIsError = false
     @State private var showingAdd = false
+    /// 群友上传壁纸页（非管理员也能点，选包后分享给管理员审核）。
+    @State private var showingSubmit = false
     /// 查看器分享进来的一套（包 + 视频，视频可空）：去重后打开上传页，包和视频都已填好。
     @State private var shareUpload: ShareUploadRequest?
     /// 分享进来的包目录里已经有了：弹提示告诉管理员是哪张，不导入。
@@ -610,6 +612,9 @@ struct CatalogView: View {
             .sheet(item: $previewItem) { item in
                 PreviewPlayerView(item: item)
             }
+            .sheet(isPresented: $showingSubmit) {
+                SubmitWallpaperView()
+            }
             .sheet(isPresented: $showingAdd) {
                 AddWallpaperView(store: store, onAdded: { showingAdd = false })
             }
@@ -745,6 +750,22 @@ struct CatalogView: View {
                             .buttonStyle(.bordered)
                             .tint(selectedCategory == category ? .accentColor : .secondary)
                     }
+                }
+                .padding(.horizontal)
+            }
+
+            // 群友上传行：没登入管理员的人也能投稿，选包分享给管理员，审核后进目录。
+            if accountStore.currentUser == nil {
+                HStack(spacing: 12) {
+                    Button {
+                        showingSubmit = true
+                    } label: {
+                        Label("上传壁纸", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Text("好壁纸分享给群友，审核后进目录")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
                 }
                 .padding(.horizontal)
             }
@@ -3090,6 +3111,90 @@ private struct BatchImportRow: View {
             guard item.thumbData == nil else { return }
             let thumb = await Task.detached { ImportThumbnailMaker.make(from: item.data) }.value
             if let thumb { item.thumbData = thumb }
+        }
+    }
+}
+
+
+/// 群友上传壁纸页：选 .tendies 包（可再选预览视频），点分享发给管理员，
+/// 管理员审核后进目录。QQ 交流群号可一键复制，去群里投稿也行。
+private struct SubmitWallpaperView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var packageURL: URL?
+    @State private var packageName = ""
+    @State private var showingPicker = false
+    @State private var shareItems: [Any]?
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("把你的好壁纸分享给群友。选好壁纸包，点分享发给管理员，审核没问题就进目录，大家都能下。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button {
+                    showingPicker = true
+                } label: {
+                    Label(packageName.isEmpty ? "选壁纸包（.tendies）" : packageName,
+                          systemImage: "doc.badge.plus")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                Button {
+                    if let packageURL {
+                        shareItems = [packageURL, "投稿壁纸：\(packageName)，请审核进目录"]
+                    }
+                } label: {
+                    Label("分享给管理员", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered)
+                .disabled(packageURL == nil)
+                HStack(spacing: 12) {
+                    Text("QQ 交流群：153226955")
+                        .font(.subheadline)
+                    Button(copied ? "已复制" : "复制群号") {
+                        UIPasteboard.general.string = "153226955"
+                        copied = true
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Text("去群里发包投稿也可以，管理员看到一样会收。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("上传壁纸")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .fileImporter(isPresented: $showingPicker,
+                          allowedContentTypes: [.data],
+                          allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    // 拷一份到临时目录再分享，原文件权限过期也不怕。
+                    let dst = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(url.lastPathComponent)
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    try? FileManager.default.removeItem(at: dst)
+                    try? FileManager.default.copyItem(at: url, to: dst)
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                    packageURL = dst
+                    packageName = url.lastPathComponent
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { shareItems != nil },
+                set: { if !$0 { shareItems = nil } }
+            )) {
+                if let shareItems {
+                    ShareSheet(activityItems: shareItems)
+                }
+            }
         }
     }
 }
