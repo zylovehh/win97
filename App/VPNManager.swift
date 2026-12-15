@@ -61,19 +61,10 @@ final class VPNManager: ObservableObject {
         defer { loadInFlight = false }
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            if let existing = managers.first(where: { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.tunnelBundleID }) {
-                manager = existing
-            } else {
-                let fresh = NETunnelProviderManager()
-                fresh.localizedDescription = "Win97 内置回环 VPN"
-                let proto = NETunnelProviderProtocol()
-                proto.providerBundleIdentifier = Self.tunnelBundleID
-                proto.serverAddress = Self.tunnelServerAddress
-                fresh.protocolConfiguration = proto
-                fresh.isEnabled = true
-                try await fresh.saveToPreferences()
-                manager = fresh
-            }
+            // 只载入已有的，不新建不保存：新建保存会弹系统“添加 VPN 配置”窗，
+            // 进状态页就弹很烦（2026-12-16 用户定去掉）。没配置就显示未设置，
+            // 用户亲手点开启时才在 start() 里建。
+            manager = managers.first(where: { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.tunnelBundleID })
             refreshStatus()
         } catch {
             lastError = "载入 VPN 配置失败：\(error.localizedDescription)"
@@ -84,6 +75,16 @@ final class VPNManager: ObservableObject {
     func start() async {
         lastError = ""
         if manager == nil { await load() }
+        if manager == nil {
+            let fresh = NETunnelProviderManager()
+            fresh.localizedDescription = "Win97 内置回环 VPN"
+            let proto = NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = Self.tunnelBundleID
+            proto.serverAddress = Self.tunnelServerAddress
+            fresh.protocolConfiguration = proto
+            fresh.isEnabled = true
+            manager = fresh
+        }
         guard let manager = manager else { return }
         do {
             manager.isEnabled = true
