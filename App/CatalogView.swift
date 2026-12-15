@@ -3157,31 +3157,15 @@ struct SubmitWallpaperView: View {
                     Button("关闭") { dismiss() }
                 }
             }
-            .fileImporter(isPresented: $showingPreviewPicker,
-                          allowedContentTypes: [.movie, .image],
-                          allowsMultipleSelection: false) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    let dst = FileManager.default.temporaryDirectory
-                        .appendingPathComponent(url.lastPathComponent)
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    try? FileManager.default.removeItem(at: dst)
-                    try? FileManager.default.copyItem(at: url, to: dst)
-                    if scoped { url.stopAccessingSecurityScopedResource() }
-                    previewURL = dst
+            .sheet(isPresented: $showingPreviewPicker) {
+                DocumentPicker(contentTypes: [.item]) { url in
+                    previewURL = url
                     previewName = url.lastPathComponent
                 }
             }
-            .fileImporter(isPresented: $showingPicker,
-                          allowedContentTypes: [.data],
-                          allowsMultipleSelection: false) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    let dst = FileManager.default.temporaryDirectory
-                        .appendingPathComponent(url.lastPathComponent)
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    try? FileManager.default.removeItem(at: dst)
-                    try? FileManager.default.copyItem(at: url, to: dst)
-                    if scoped { url.stopAccessingSecurityScopedResource() }
-                    packageURL = dst
+            .sheet(isPresented: $showingPicker) {
+                DocumentPicker(contentTypes: [.item]) { url in
+                    packageURL = url
                     packageName = url.lastPathComponent
                     if title.isEmpty {
                         title = url.deletingPathExtension().lastPathComponent
