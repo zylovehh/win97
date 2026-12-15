@@ -2088,11 +2088,8 @@ private struct CatalogDetailView: View {
     let onDelete: () -> Void
     let onReplaceVideo: () -> Void
 
-    @State private var showingReplacePackage = false
-    @State private var showingRename = false
-    @State private var showingRetag = false
-    /// 编辑壁纸入口：四个改动（换视频/换壁纸/换名字/换标签）收成一个按钮，点一下弹确认框选。
-    @State private var showingEditMenu = false
+    /// 编辑壁纸：换视频/换壁纸/换名字/换标签合并成一个编辑页，改完一次保存。
+    @State private var showingEdit = false
     @State private var adminMessage = ""
     @State private var adminMessageIsError = false
     /// 分享壁纸：下好的包写进临时文件后调系统分享单。
@@ -2126,7 +2123,6 @@ private struct CatalogDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
-                // 有预览视频的壁纸：标题下边挂个蓝色“▶ 视频”小按钮，点一下播预览视频。
                 if !live.previewURL.isEmpty, Self.isVideoPath(live.previewURL) {
                     Button(action: onPreview) {
                         Text("▶ 视频")
@@ -2164,7 +2160,7 @@ private struct CatalogDetailView: View {
                     Text("管理").font(.caption).foregroundStyle(.secondary)
                     // 四个改动（换视频/换壁纸/换名字/换标签）收成一个“编辑壁纸”按钮，
                     // 点一下弹确认框选；分享、删除还是单独的按钮。
-                    adminButton("编辑壁纸") { showingEditMenu = true }
+                    adminButton("编辑壁纸") { showingEdit = true }
                     adminButton("分享壁纸") { shareWallpaper() }
                     Button("删除壁纸", action: onDelete)
                         .font(.subheadline.weight(.semibold))
@@ -2189,24 +2185,10 @@ private struct CatalogDetailView: View {
         .background(AppBackgroundView())
         .navigationTitle(live.title)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingReplacePackage) {
-            ReplacePackageView(store: store, item: live, onDone: {
-                showingReplacePackage = false
-                adminMessage = "壁纸包已换好。"
-                adminMessageIsError = false
-            })
-        }
-        .sheet(isPresented: $showingRename) {
-            RenameView(store: store, item: live, onDone: {
-                showingRename = false
-                adminMessage = "名字已换好。"
-                adminMessageIsError = false
-            })
-        }
-        .sheet(isPresented: $showingRetag) {
-            RetagView(store: store, item: live, onDone: {
-                showingRetag = false
-                adminMessage = "标签已换好。"
+        .sheet(isPresented: $showingEdit) {
+            EditWallpaperView(store: store, item: live, onDone: {
+                showingEdit = false
+                adminMessage = "已保存。"
                 adminMessageIsError = false
             })
         }
@@ -2218,13 +2200,6 @@ private struct CatalogDetailView: View {
                 ShareSheet(activityItems: [shareFileURL])
             }
         }
-        .confirmationDialog("编辑壁纸", isPresented: $showingEditMenu) {
-            Button(live.previewURL.isEmpty ? "加视频" : "换视频") { onReplaceVideo() }
-            Button("换壁纸") { showingReplacePackage = true }
-            Button("换名字") { showingRename = true }
-            Button("换标签") { showingRetag = true }
-            Button("取消", role: .cancel) { }
-        }
         .onReceive(store.$items) { items in
             if !items.contains(where: { $0.id == item.id }) { dismiss() }
         }
@@ -2234,13 +2209,11 @@ private struct CatalogDetailView: View {
     private var coverSection: some View {
         ZStack(alignment: .top) {
             Group {
-                if let url = coverVideoURL {
-                    InlineVideoCover(url: url)
-                } else if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
+                if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
                     // 预览是图片（比如那 42 张锁屏预览图）：大封面直接显示这张预览图，
                     // 它是整张锁屏（1320×2868），比缩略图清楚。
                     CachedCoverImage(urlString: live.previewURL)
-                } else if !live.thumbnailURL.isEmpty {
+                } else if !live.thumbnailURL.isEmpty, !Self.isVideoPath(live.thumbnailURL) {
                     // 大封面也走带备用链的加载：主链拉不到换 raw 直链再试。
                     CachedCoverImage(urlString: live.thumbnailURL)
                 } else {
@@ -2252,10 +2225,9 @@ private struct CatalogDetailView: View {
             .aspectRatio(9 / 11, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             HStack {
-                if !live.previewURL.isEmpty, URL(string: live.previewURL) != nil {
-                    // 预览是视频就播视频，是图片就全屏看图（别弹播不了的视频播放器）。
+                if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
-                        Image(systemName: isImagePath(live.previewURL) ? "photo" : "play.fill")
+                        Image(systemName: "photo")
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle())
@@ -3246,5 +3218,204 @@ struct SubmitWallpaperView: View {
         } catch {
             message = "上传失败，检查网络再试。"
         }
+    }
+}
+
+// MARK: - 编辑壁纸（管理员，合并页）
+
+/// 管理员编辑一张壁纸：换名字、换标签、换视频、换壁纸包都在一页，
+/// 改哪样选哪样，最后点一次保存一起生效。不选文件就是不换那样。
+private struct EditWallpaperView: View {
+    @ObservedObject var store: CatalogStore
+    @EnvironmentObject private var accountStore: AccountStore
+    @Environment(\.dismiss) private var dismiss
+    let item: CatalogItem
+    let onDone: () -> Void
+
+    @State private var title = ""
+    @State private var tagsText = ""
+    @State private var videoItem: PhotosPickerItem?
+    @State private var videoData: Data?
+    @State private var videoPickVersion = 0
+    @State private var showingPackagePicker = false
+    @State private var packageName = ""
+    @State private var packageData: Data?
+    @State private var message = ""
+    @State private var errorDetail = ""
+    @State private var copiedError = false
+    @State private var busy = false
+    @State private var uploadProgress: Double?
+
+    private var parsedTags: [String] {
+        let parsed = tagsText
+            .components(separatedBy: CharacterSet(charactersIn: ",，、"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parsed.isEmpty ? ["动漫"] : parsed
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("名字").font(.caption).foregroundStyle(.secondary)
+                    TextField("名字", text: $title).textFieldStyle(.roundedBorder)
+                    Text("标签（逗号或顿号分隔）").font(.caption).foregroundStyle(.secondary)
+                    TextField("标签", text: $tagsText).textFieldStyle(.roundedBorder)
+                    Text("预览视频（不选就不换）").font(.caption).foregroundStyle(.secondary)
+                    PhotosPicker(selection: Binding(
+                        get: { videoItem },
+                        set: { newValue in
+                            videoItem = newValue
+                            if newValue != nil { videoPickVersion += 1 }
+                        }
+                    ), matching: .videos) {
+                        Text(videoData == nil ? (item.previewURL.isEmpty ? "加预览视频" : "换预览视频") : "已选新视频")
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+                    Text("壁纸包（不选就不换）").font(.caption).foregroundStyle(.secondary)
+                    Button(packageData == nil ? "换壁纸包（选 .tendies）" : "已选：\(packageName)") {
+                        showingPackagePicker = true
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+                    if busy {
+                        ProgressView()
+                        if let uploadProgress {
+                            ProgressView(value: uploadProgress).progressViewStyle(.linear)
+                            Text("正在上传 \(Int((uploadProgress * 100).rounded()))%")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if videoItem != nil && videoData == nil {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("视频还在读取，读完就能保存。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !message.isEmpty {
+                        Text(message).font(.caption).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !errorDetail.isEmpty {
+                            Text(errorDetail).font(.caption2).monospaced()
+                                .foregroundStyle(.secondary).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(copiedError ? "已复制" : "复制错误代码") {
+                                UIPasteboard.general.string = errorDetail
+                                copiedError = true
+                            }
+                            .font(.caption).buttonStyle(.bordered)
+                        }
+                    }
+                    Button("保存") { Task { await save() } }
+                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity)
+                        .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty
+                                  || (videoItem != nil && videoData == nil))
+                    Text("构建 \(AppBuild.tag)").font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding()
+            }
+            .navigationTitle("编辑壁纸")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .onAppear {
+                if title.isEmpty { title = item.title }
+                if tagsText.isEmpty { tagsText = item.tags.joined(separator: "，") }
+            }
+            .task(id: videoPickVersion) {
+                guard let pickerItem = videoItem else { return }
+                if let url = try? await pickerItem.loadTransferable(type: URL.self),
+                   let data = try? Data(contentsOf: url) {
+                    videoData = data
+                } else if let data = try? await pickerItem.loadTransferable(type: Data.self) {
+                    videoData = data
+                } else {
+                    videoItem = nil
+                    fail("视频没读出来，先在相册里点开播一遍再重新选。", code: "E-501 编辑-视频读取失败")
+                }
+            }
+            .sheet(isPresented: $showingPackagePicker) {
+                DocumentPicker(contentTypes: [.item]) { url in
+                    guard let data = try? Data(contentsOf: url) else {
+                        fail("没读到文件，重新选一次。", code: "E-502 编辑-包无内容")
+                        return
+                    }
+                    let looksLikeZip = data.count > 4 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B
+                    guard url.pathExtension.lowercased() == "tendies" || ZyLoveCrypto.isZyLove(data) || looksLikeZip else {
+                        fail("这个文件认不出是壁纸包，重新选一次。", code: "E-503 编辑-包不识别")
+                        return
+                    }
+                    packageName = url.deletingPathExtension().lastPathComponent
+                    packageData = data
+                    message = ""
+                    errorDetail = ""
+                }
+            }
+        }
+    }
+
+    /// 一次保存：换了包先传包覆盖，换了视频传视频（唯一新名），
+    /// 最后名字、标签、视频地址一起推表，旧预览文件清掉。
+    @MainActor
+    private func save() async {
+        guard let token = accountStore.loadToken() else {
+            fail("先在管理员页保存 GitHub 钥匙。", code: "E-504 编辑-缺少钥匙")
+            return
+        }
+        busy = true
+        defer { busy = false; uploadProgress = nil }
+        do {
+            let live = store.items.first { $0.id == item.id } ?? item
+            if let packageData {
+                let fileName = (live.packageURL as NSString).lastPathComponent
+                try await store.uploadWallpaperFile(name: fileName, data: packageData, token: token,
+                                                    progress: { value in Task { @MainActor in uploadProgress = value } })
+            }
+            var thumbnailURL = live.thumbnailURL
+            var previewURL = live.previewURL
+            var newVideoName: String?
+            if let videoData {
+                var uploadVideoData = videoData
+                if let compressed = await VideoCompressor.compressToPreview(videoData) {
+                    uploadVideoData = compressed
+                }
+                let videoName = CatalogStore.previewVideoName(for: item.id)
+                try await store.uploadWallpaperFile(name: videoName, data: uploadVideoData, token: token,
+                                                    progress: { value in Task { @MainActor in uploadProgress = value } })
+                let videoURL = CatalogStore.wallpapersRawBase + videoName
+                thumbnailURL = videoURL
+                previewURL = videoURL
+                newVideoName = videoName
+            }
+            let updated = CatalogItem(
+                id: live.id, title: title.trimmingCharacters(in: .whitespaces), tags: parsedTags,
+                thumbnailURL: thumbnailURL, previewURL: previewURL,
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device)
+            let newItems = store.items.map { $0.id == item.id ? updated : $0 }
+            try await store.pushCatalog(newItems, token: token)
+            if let newVideoName {
+                await store.deleteOldPreviewVideos(id: item.id, keepName: newVideoName, token: token)
+                for oldURLString in [live.thumbnailURL, live.previewURL] where oldURLString != previewURL {
+                    CatalogStore.clearLocalCache(for: oldURLString)
+                }
+            }
+            onDone()
+            dismiss()
+        } catch {
+            fail("没保存上，请点“复制错误代码”发给灵光。", code: "E-505 编辑-保存失败", detail: String(describing: error))
+        }
+    }
+
+    private func fail(_ text: String, code: String, detail: String = "") {
+        message = text
+        errorDetail = detail.isEmpty ? code : "\(code) | \(detail)"
+        copiedError = false
     }
 }
