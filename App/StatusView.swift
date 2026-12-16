@@ -297,13 +297,14 @@ struct StatusView: View {
         helperMessage = "正在下载…"
         Task {
             defer { helperDownloading = false }
-            let urlText = "https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TokenHelper-unsigned.ipa"
-            guard let url = URL(string: urlText) else {
-                helperMessage = "下载地址不对。"
-                return
+            let urls = MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/TokenHelper-unsigned.ipa")
+            var data: Data?
+            for url in urls {
+                if let (d, r) = try? await URLSession.shared.data(from: url),
+                   (r as? HTTPURLResponse)?.statusCode == 200, d.count > 100000 { data = d; break }
             }
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                guard let data else { throw URLError(.badServerResponse) }
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("TokenHelper-unsigned.ipa")
                 try data.write(to: file, options: .atomic)
                 helperMessage = "下好了，选签名软件打开安装（改证书包名）。"
