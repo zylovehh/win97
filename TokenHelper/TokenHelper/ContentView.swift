@@ -14,6 +14,8 @@
 //   library=<Library路令牌>
 // 日志分环节记录（连接 → 直领 → 备胎 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
+// 日志区默认折叠（点「运行日志」展开/收起），「分享」按钮把落盘日志
+// 导出成 令牌助手日志.txt 走系统分享面板。
 //
 // 载体书签自动落盘（V1.1）：拿令牌的同时，把本进程造好的 FileProvider
 // 载体书签原样写到「文件」App 可见的共享位置（Documents/SharedToken，
@@ -37,6 +39,11 @@ struct ContentView: View {
     @State private var autoStarted = false
     /// 载体书签是否已写到共享目录（探测工具自动采用用）。
     @State private var sharedCarrierWritten = false
+    /// 日志区默认折叠，点标题展开/收起。
+    @State private var logExpanded = false
+    /// 分享日志的 txt 文件（sheet 弹出系统分享面板用）。
+    @State private var shareFileURL: URL?
+    @State private var showShareSheet = false
 
     /// 四条目标：界面名 / 目标路径 / 备胎路标识（直领失败才跑）/ 剪贴板前缀。
     /// 直领对所有目标都是同一条 direct 路；备胎路照旧：容器/照片走 photos
@@ -82,17 +89,48 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                ScrollView {
-                    Text(logs.joined(separator: "\n"))
-                        .font(.system(.caption2, design: .monospaced))
+                // 日志区：默认折叠成一行标题，点「运行日志」展开/收起；
+                // 右侧分享按钮把日志导出成 txt 走系统分享面板。
+                HStack {
+                    Button {
+                        withAnimation { logExpanded.toggle() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: logExpanded ? "chevron.down" : "chevron.right")
+                            Text("运行日志（\(logs.count) 行）")
+                        }
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    Button {
+                        shareLogAsTxt()
+                    } label: {
+                        Label("分享", systemImage: "square.and.arrow.up")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(logs.isEmpty)
+                }
+                if logExpanded {
+                    ScrollView {
+                        Text(logs.joined(separator: "\n"))
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
             .padding()
             .navigationTitle("令牌助手")
             .onAppear(perform: onFirstAppear)
+            .sheet(isPresented: $showShareSheet) {
+                if let url = shareFileURL {
+                    ActivityView(items: [url])
+                }
+            }
         }
     }
 
@@ -239,6 +277,27 @@ struct ContentView: View {
         appendLog("已复制 \(tokens.count) 条令牌到剪贴板（\(merged.utf8.count) 字符，每行一条带前缀）。")
     }
 
+    /// 分享日志：把落盘日志（垫层全程记录，跨运行累计）导出成 txt，
+    /// 落盘文件读不到时退回页面日志。走系统分享面板，可存文件/发消息。
+    private func shareLogAsTxt() {
+        // 优先取落盘日志全文（helper-log.txt，垫层逐行同步写入），
+        // 比页面上的 400 行窗口完整；读不到再退回页面日志。
+        let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("helper-log.txt")
+        let text = (try? String(contentsOfFile: path, encoding: .utf8))
+            .flatMap { $0.isEmpty ? nil : $0 } ?? logs.joined(separator: "\n")
+        guard !text.isEmpty else { return }
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("令牌助手日志.txt")
+        do {
+            try Data(text.utf8).write(to: file, options: .atomic)
+        } catch {
+            appendLog("日志导出失败：\(error.localizedDescription)")
+            return
+        }
+        shareFileURL = file
+        showShareSheet = true
+    }
+
     private func appendLog(_ line: String) {
         DispatchQueue.main.async {
             logs.append(line)
@@ -254,6 +313,18 @@ struct ContentView: View {
 /// 单条路的结果盒子：后台线程写入，超时等待方读取。
 private final class RouteResultBox {
     var value: [AnyHashable: Any]?
+}
+
+/// 系统分享面板的 SwiftUI 包装：分享 txt 文件用。
+/// iPad 上默认走 popover，给个空 sourceView 防止缺锚点崩溃。
+private struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = UIView()
+        return vc
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 /// 按钮样式：玻璃胶囊（iOS 26+），低版本回退半透明白胶囊。
