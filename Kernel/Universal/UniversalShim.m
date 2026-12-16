@@ -1557,6 +1557,40 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                   irec ? @"unusable" : @"absent");
             }
         }
+        // 候选零〇（照 HotBox 配方原样复刻）：启动时从 App Group 共享位置读现成
+        // 载体。HotBox 27.3 真机 3/3 的第一行就是「启动时读到载体：/private/var/
+        // mobile/Containers/Shared/AppGroup/<UUID>/File Provider Storage」——
+        // 它的 HBCarrier.bookmark 存在那里，谁先跑通谁落盘，后来者直接捡现成的。
+        // 这里照抄：扫一遍本进程看得见的 App Group 容器，找 File Provider
+        // Storage 下的 HBCarrier.bookmark（兼容直接放在容器根的情况）。
+        if (!bm) {
+            NSString *agRoot = @"/private/var/mobile/Containers/Shared/AppGroup";
+            NSFileManager *fm = [NSFileManager defaultManager];
+            NSArray *kids = [fm contentsOfDirectoryAtPath:agRoot error:nil];
+            for (NSString *kid in kids) {
+                NSArray *cand = @[
+                    [NSString stringWithFormat:@"%@/%@/File Provider Storage/HBCarrier.bookmark", agRoot, kid],
+                    [NSString stringWithFormat:@"%@/%@/HBCarrier.bookmark", agRoot, kid],
+                ];
+                for (NSString *cp in cand) {
+                    NSData *cb = [NSData dataWithContentsOfFile:cp];
+                    if (!cb.length) continue;
+                    NSData *crec = BMRecordFor(cb, 0x2070, NULL);
+                    NSString *cfpid = crec ? [[NSString alloc] initWithData:crec encoding:NSUTF8StringEncoding] : nil;
+                    NSArray *cp2 = [cfpid componentsSeparatedByString:@"/"];
+                    if (cp2.count >= 4 && [cp2[1] length] && [cp2[3] length]) {
+                        bm = cb; blob = cp2[1]; dom = cp2[3];
+                        L(@"carrier: shared carrier loaded from %@ (%lu B, blob %lu chars, domain %@)",
+                          cp, (unsigned long)cb.length, (unsigned long)blob.length, dom);
+                        break;
+                    }
+                }
+                if (bm) break;
+            }
+            if (!bm) L(@"carrier: no shared carrier in App Group (visible containers: %lu)",
+                       (unsigned long)kids.count);
+        }
+
         NSString *mobileDocs = @"/private/var/mobile/Library/Mobile Documents";
         NSString *cloudDocs = [mobileDocs stringByAppendingString:@"/com~apple~CloudDocs"];
         NSString *e = nil;
@@ -1649,6 +1683,23 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 }
             } else {
                 L(@"carrier: no base bookmark / own domain (home %@)", home);
+            }
+        }
+
+        // 落盘（照 HotBox 的 storeCarrierBookmark）：拿到真载体后原样写进本进程
+        // 可写的 App Group 容器（File Provider Storage/HBCarrier.bookmark），下次
+        // 启动直接捡现成的，不再依赖自签。写不进就算了，不影响本次使用。
+        if (bm) {
+            NSString *agRoot = @"/private/var/mobile/Containers/Shared/AppGroup";
+            NSFileManager *fm = [NSFileManager defaultManager];
+            for (NSString *kid in [fm contentsOfDirectoryAtPath:agRoot error:nil]) {
+                NSString *dir = [NSString stringWithFormat:@"%@/%@/File Provider Storage", agRoot, kid];
+                if (![fm fileExistsAtPath:dir]) continue;
+                NSString *dst = [dir stringByAppendingPathComponent:@"HBCarrier.bookmark"];
+                if ([fm fileExistsAtPath:dst]) break; // 已有现成载体，不覆盖
+                if ([bm writeToFile:dst atomically:YES])
+                    L(@"carrier: stored to %@", dst);
+                break;
             }
         }
     });
