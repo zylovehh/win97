@@ -95,21 +95,34 @@ static void L(NSString *fmt, ...) {
     if (gLog) gLog(line);
     // 落盘：每行同步追加到沙盒临时目录，串行写、尽力而为。
     // 闪退后重开 App，界面从这份文件读回「上次运行」的日志。
+    // 每行落盘带时间戳（本地时区 MM-dd HH:mm:ss），分享导出的 txt 能对上日子。
     static NSLock *fileLock;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ fileLock = [NSLock new]; });
+    dispatch_once(&once, ^{
+        fileLock = [NSLock new];
+    });
+    // 时间戳格式器：独立 once 惰性建，多线程调用安全。
+    static NSDateFormatter *tsFmt = nil;
+    static dispatch_once_t tsOnce;
+    dispatch_once(&tsOnce, ^{
+        NSDateFormatter *f = [[NSDateFormatter alloc] init];
+        f.dateFormat = @"MM-dd HH:mm:ss";
+        tsFmt = f;
+    });
+    NSString *stamped = [NSString stringWithFormat:@"[%@] %@",
+                         [tsFmt stringFromDate:[NSDate date]], line];
     [fileLock lock];
     @try {
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"helper-log.txt"];
         NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
         if (!fh) {
-            [line dataUsingEncoding:NSUTF8StringEncoding]
-                ? [line writeToFile:path atomically:YES] : nil;
+            [stamped dataUsingEncoding:NSUTF8StringEncoding]
+                ? [stamped writeToFile:path atomically:YES] : nil;
             fh = [NSFileHandle fileHandleForWritingAtPath:path];
         }
         if (fh) {
             [fh seekToEndOfFile];
-            NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+            NSData *d = [stamped dataUsingEncoding:NSUTF8StringEncoding];
             if (d) { [fh writeData:d]; [fh writeData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]]; }
             [fh closeFile];
         }

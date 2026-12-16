@@ -277,19 +277,23 @@ struct ContentView: View {
         appendLog("已复制 \(tokens.count) 条令牌到剪贴板（\(merged.utf8.count) 字符，每行一条带前缀）。")
     }
 
-    /// 分享日志：把落盘日志（垫层全程记录，跨运行累计）导出成 txt，
+    /// 分享日志：把落盘日志（垫层全程记录，跨运行累计，每行带时间戳）导出成 txt，
     /// 落盘文件读不到时退回页面日志。走系统分享面板，可存文件/发消息。
     private func shareLogAsTxt() {
-        // 优先取落盘日志全文（helper-log.txt，垫层逐行同步写入），
+        // 优先取落盘日志全文（helper-log.txt，垫层逐行同步写入、每行带时间戳），
         // 比页面上的 400 行窗口完整；读不到再退回页面日志。
         let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("helper-log.txt")
-        let text = (try? String(contentsOfFile: path, encoding: .utf8))
+        let body = (try? String(contentsOfFile: path, encoding: .utf8))
             .flatMap { $0.isEmpty ? nil : $0 } ?? logs.joined(separator: "\n")
-        guard !text.isEmpty else { return }
+        guard !body.isEmpty else { return }
+        // 开头写明导出时间，txt 里能对上日子。
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let header = "令牌助手日志（导出时间：\(fmt.string(from: Date()))）\n\n"
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("令牌助手日志.txt")
         do {
-            try Data(text.utf8).write(to: file, options: .atomic)
+            try Data(header + body).write(to: file, options: .atomic)
         } catch {
             appendLog("日志导出失败：\(error.localizedDescription)")
             return
