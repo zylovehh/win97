@@ -5,12 +5,12 @@
     "tag": "V1.1.1"
   },
   "installer": {
-    "ipa": "https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.0.8-unsigned.ipa",
-    "number": 3.008,
-    "tag": "V3.0.8"
+    "ipa": "https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.0-unsigned.ipa",
+    "number": 3.01,
+    "tag": "V3.1.0"
   },
-  "number": 3.008,
-  "tag": "V3.0.8",
+  "number": 3.01,
+  "tag": "V3.1.0",
   "url": "https://zylovehh.github.io/win97/",
   "viewer": {
     "number": 1.4,
