@@ -1297,6 +1297,64 @@ static NSData *BMRecordFor(NSData *bm, uint32_t key, uint32_t *outType) {
     return [bm subdataWithRange:NSMakeRange(base + 8, len)];
 }
 
+/// HotBox 式兜底扫描（照参考探测 0x100007428 的语义）：不走 TOC 链，直接在线性
+/// 数据里找 4 字节对齐的 key 标签，其后 4 字节当作记录偏移，按「记录头 8 字节
+/// （长度 + 0x0101 类型）+ 数据」校验。TOC 布局在新系统上变化时，TOC 走法可能
+/// 扑空，这个扫描和参考探测一样只认记录本身。
+static NSData *BMRecordForScan(NSData *bm, uint32_t key) {
+    if (bm.length < 0x10) return nil;
+    const uint8_t *bytes = bm.bytes;
+    // 照参考探测 0x1000073d4：magic "book"、长度 >= 0x10、[+0xc] 是数据内偏移。
+    uint32_t magic;
+    memcpy(&magic, bytes, 4);
+    if (magic != 0x6b6f6f62) return nil; // "book"
+    uint32_t hdr = BMRead32(bm, 12, NULL);
+    if (hdr >= bm.length) hdr = 0;
+    for (NSUInteger p = 0; p + 8 <= bm.length; p += 4) {
+        uint32_t tag;
+        memcpy(&tag, bytes + p, 4);
+        if (tag != key) continue;
+        uint32_t off;
+        memcpy(&off, bytes + p + 4, 4);
+        if (off == UINT32_MAX) continue;
+        NSUInteger base = (NSUInteger)hdr + off;
+        if (base + 8 > bm.length) continue;
+        uint32_t len;
+        memcpy(&len, bytes + base, 4);
+        uint32_t type;
+        memcpy(&type, bytes + base + 4, 4);
+        if (type != 0x0101) continue;
+        if (len > bm.length || base + 8 + len > bm.length) continue;
+        return [bm subdataWithRange:NSMakeRange(base + 8, len)];
+    }
+    return nil;
+}
+
+/// 0x2070 记录里的 fpid 原样是「fp:/<blob>/<provider>/<domain>/<item>」。
+/// 真机实证过这个格式，但系统版本一变 fpid 可能变样——提取按尽力而为：
+/// 解析得动就给 blob/domain，解析不动就给空串，绝不因格式变化拒载体。
+static void BMExtractBlobDomain(NSData *rec, NSString **outBlob, NSString **outDomain) {
+    NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
+    NSString *blob = @"", *dom = @"";
+    if (fpid.length) {
+        NSArray *p = [fpid componentsSeparatedByString:@"/"];
+        if (p.count >= 4 && [p[1] length] && [p[3] length]) {
+            blob = p[1]; dom = p[3];
+        }
+    }
+    if (outBlob) *outBlob = blob;
+    if (outDomain) *outDomain = dom;
+    if (!blob.length)
+        L(@"carrier: 0x2070 present but fpid not in fp:/blob/prov/dom/item shape (%@)",
+          fpid.length > 120 ? [NSString stringWithFormat:@"%@…", [fpid substringToIndex:120]] : (fpid ?: @"(binary)"));
+}
+
+/// 参考探测口径的 0x2070 存在性检查：TOC 走法 + 线性扫描双保险。
+static NSData *BMRecordForEither(NSData *bm, uint32_t key) {
+    NSData *rec = BMRecordFor(bm, key, NULL);
+    return rec ?: BMRecordForScan(bm, key);
+}
+
 /// Full rebuild replacing ONE TOC key's record wholesale (any length/type), or dropping it.
 
 static NSData *RebuildWithKey(NSData *src, uint32_t key, NSData *newRec,
@@ -1545,16 +1603,15 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
         NSData *imp = [NSData dataWithContentsOfFile:impPath];
         if (imp.length) {
-            NSData *irec = BMRecordFor(imp, 0x2070, NULL);
-            NSString *ifpid = irec ? [[NSString alloc] initWithData:irec encoding:NSUTF8StringEncoding] : nil;
-            NSArray *ip = [ifpid componentsSeparatedByString:@"/"];
-            if (ip.count >= 4 && [ip[1] length] && [ip[3] length]) {
-                bm = imp; blob = ip[1]; dom = ip[3];
+            NSData *irec = BMRecordForEither(imp, 0x2070);
+            if (irec) {
+                NSString *iblob, *idom;
+                BMExtractBlobDomain(irec, &iblob, &idom);
+                bm = imp; blob = iblob; dom = idom;
                 L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
                   (unsigned long)imp.length, (unsigned long)blob.length, dom);
             } else {
-                L(@"carrier: imported file present but unusable (0x2070 %@)",
-                  irec ? @"unusable" : @"absent");
+                L(@"carrier: imported file present but no 0x2070 record");
             }
         }
         // 候选零〇（照 HotBox 配方原样复刻）：启动时从 App Group 共享位置读现成
@@ -1569,16 +1626,15 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 NSString *cp = [NSString stringWithFormat:@"%@/%@/File Provider Storage/HBCarrier.bookmark", agRoot, kid];
                 NSData *cb = [NSData dataWithContentsOfFile:cp];
                 if (!cb.length) continue;
-                NSData *crec = BMRecordFor(cb, 0x2070, NULL);
-                NSString *cfpid = crec ? [[NSString alloc] initWithData:crec encoding:NSUTF8StringEncoding] : nil;
-                NSArray *cp2 = [cfpid componentsSeparatedByString:@"/"];
-                if (cp2.count >= 4 && [cp2[1] length] && [cp2[3] length]) {
-                    bm = cb; blob = cp2[1]; dom = cp2[3];
+                NSData *crec = BMRecordForEither(cb, 0x2070);
+                if (crec) {
+                    NSString *cblob, *cdom;
+                    BMExtractBlobDomain(crec, &cblob, &cdom);
+                    bm = cb; blob = cblob; dom = cdom;
                     L(@"carrier: shared carrier loaded from %@ (%lu B, blob %lu chars, domain %@)",
                       cp, (unsigned long)cb.length, (unsigned long)blob.length, dom);
                     break;
                 }
-                if (bm) break;
             }
             if (!bm) L(@"carrier: no shared carrier in App Group (visible containers: %lu)",
                        (unsigned long)kids.count);
@@ -1590,15 +1646,14 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
 
         // 候选一（照参考实现）：直接给 CloudDocs 造书签，解析 0x2070。
         NSData *b = BookmarkFor(cloudDocs, &e);
-        NSData *rec = b.length ? BMRecordFor(b, 0x2070, NULL) : nil;
-        NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
-        NSArray *p = [fpid componentsSeparatedByString:@"/"];
-        if (p.count >= 4) {
-            bm = b; blob = p[1]; dom = p[3];
+        NSData *rec = b.length ? BMRecordForEither(b, 0x2070) : nil;
+        if (rec) {
+            BMExtractBlobDomain(rec, &blob, &dom);
+            bm = b;
             L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
               (unsigned long)b.length, (unsigned long)blob.length);
         } else if (b.length) {
-            L(@"carrier: CloudDocs bookmark built but no usable 0x2070");
+            L(@"carrier: CloudDocs bookmark built but no 0x2070");
         }
 
         // 候选二（本仓新增，纯本地、不经 daemon）：父目录 Mobile Documents 本身就是
@@ -1607,16 +1662,15 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         if (!bm) {
             e = nil;
             NSData *pb = BookmarkFor(mobileDocs, &e);
-            NSData *prec = pb.length ? BMRecordFor(pb, 0x2070, NULL) : nil;
-            NSString *pfpid = prec ? [[NSString alloc] initWithData:prec encoding:NSUTF8StringEncoding] : nil;
-            NSArray *pp = [pfpid componentsSeparatedByString:@"/"];
-            if (pp.count >= 4) {
-                bm = pb; blob = pp[1]; dom = pp[3];
+            NSData *prec = pb.length ? BMRecordForEither(pb, 0x2070) : nil;
+            if (prec) {
+                BMExtractBlobDomain(prec, &blob, &dom);
+                bm = pb;
                 L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
                   (unsigned long)pb.length, (unsigned long)blob.length);
             } else {
                 L(@"carrier: Mobile Documents bookmark %@, 0x2070 %@",
-                  pb.length ? @"built" : @"failed", prec ? @"present but unusable" : @"absent");
+                  pb.length ? @"built" : @"failed", @"absent");
             }
         }
 
@@ -1627,29 +1681,28 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             hd_grant(mobileDocs);
             e = nil;
             NSData *b2 = BookmarkFor(cloudDocs, &e);
-            NSData *rec2 = b2.length ? BMRecordFor(b2, 0x2070, NULL) : nil;
-            NSString *fpid2 = rec2 ? [[NSString alloc] initWithData:rec2 encoding:NSUTF8StringEncoding] : nil;
-            NSArray *p2 = [fpid2 componentsSeparatedByString:@"/"];
-            if (p2.count >= 4) { bm = b2; blob = p2[1]; dom = p2[3]; }
+            NSData *rec2 = b2.length ? BMRecordForEither(b2, 0x2070) : nil;
+            if (rec2) {
+                BMExtractBlobDomain(rec2, &blob, &dom);
+                bm = b2;
+            }
         }
 
         // 候选四（照 HotBox 的 adoptSelfCarrier）：自己容器永远在沙盒里可见，
-        // 给它造真书签、从 0x2070 记录里提取真实 blob 和 LocalStorage domain，
-        // 全程不用假成分（假 blob 在 27.3 真机被 daemon 拒）。后续重建的
-        // provider/item 由 ProbeProviderDomain 再改，这里只定载体骨架。
+        // 给它造真书签。照参考探测 adoptSelfCarrier 的口径：书签造出来就收，
+        // 0x2070/fpid 只影响日志——fpid 解析不出 blob 时探测会原样 resolve。
         if (!bm) {
             NSString *home = NSHomeDirectory();
             NSData *selfBm = BookmarkFor(home, nil);
-            NSData *rec = selfBm.length ? BMRecordFor(selfBm, 0x2070, NULL) : nil;
-            NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
-            NSArray *p = [fpid componentsSeparatedByString:@"/"];
-            if (p.count >= 4 && [p[1] length] && [p[3] length]) {
-                bm = selfBm; blob = p[1]; dom = p[3];
-                L(@"carrier: self carrier from own container (%lu B, blob %lu chars, domain %@)",
-                  (unsigned long)selfBm.length, (unsigned long)blob.length, dom);
+            if (selfBm.length) {
+                NSData *srec = BMRecordForEither(selfBm, 0x2070);
+                BMExtractBlobDomain(srec, &blob, &dom);
+                bm = selfBm;
+                L(@"carrier: self carrier from own container (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
+                  (unsigned long)selfBm.length, srec ? @"present" : @"absent",
+                  (unsigned long)blob.length, dom);
             } else {
-                L(@"carrier: self carrier unavailable (bookmark %@, 0x2070 %@)",
-                  selfBm.length ? @"built" : @"failed", rec ? @"unusable" : @"absent");
+                L(@"carrier: self carrier unavailable (bookmark failed)");
             }
         }
 
@@ -1714,12 +1767,21 @@ static NSDictionary *ProbeProviderDomainTimeout(NSString *prov, NSString *domOve
     // domain and must serialize as `provider//item`. The old length check made
     // every intended empty-domain probe silently reuse CloudDocs' UUID.
     if (domOverride != nil) dom = domOverride;
-    NSString *fpid = [NSString stringWithFormat:@"fp:/%@/%@/%@/%@", blob, prov, dom, item];
-    NSString *er = nil;
-    NSData *forged = RebuildWithKey(bm, 0x2070, [fpid dataUsingEncoding:NSUTF8StringEncoding],
-                                    0x0101, NO, &er);
-    if (!forged)
-        return @{ @"provider": prov, @"state": @"error", @"error": er ?: @"rebuild failed" };
+    NSData *forged;
+    if (blob.length == 0) {
+        // 载体 0x2070 的 fpid 解析不出 blob（系统版本格式变了）：照参考探测的
+        // 精神不硬造 fpid，原样拿载体书签去 resolve——至少载体自己的 provider
+        // 能通；别的 provider 这条路报 absent/error 属正常降级。
+        L(@"probe: carrier fpid unparseable, resolving the raw carrier as-is");
+        forged = bm;
+    } else {
+        NSString *fpid = [NSString stringWithFormat:@"fp:/%@/%@/%@/%@", blob, prov, dom, item];
+        NSString *er = nil;
+        forged = RebuildWithKey(bm, 0x2070, [fpid dataUsingEncoding:NSUTF8StringEncoding],
+                                0x0101, NO, &er);
+        if (!forged)
+            return @{ @"provider": prov, @"state": @"error", @"error": er ?: @"rebuild failed" };
+    }
     NSString *u = nil, *err = nil; NSData *sc = nil;
     if (!ResolveOnceTimeout(forged, &u, &sc, &err, timeout)) {
         // -2001 no such provider; -2014 invalid provider; -1005 answered without item.
@@ -2116,8 +2178,10 @@ const char *hd_export_carrier_b64(void) {
 // 自签载体（照参考探测 adoptSelfCarrier 的原样走法）：给自己的沙盒主目录
 // （NSHomeDirectory，isDirectory:YES）用 bookmarkDataWithOptions:0 造书签。
 // 参考探测真机实证：这个书签自带可用 0x2070 记录（blob + LocalStorage domain），
-// 全程不经文件选择器、不经 daemon。选择器发的书签没有 0x2070（真机实证），
-// 所以入口只有这一个自签路 + 导入现成载体文件两条。
+// 全程不经文件选择器、不经 daemon。
+// 照参考探测 adoptSelfCarrier（0x100005180）的对齐点：书签造出来就原样装入
+// （ivar + UserDefaults + 载体文件三路落盘它都做），0x2070 只影响日志不影响
+// 成败——所以这里 fpid 解析失败也照样收，绝不因格式变化把自签路堵死。
 NSDictionary *hd_adopt_self_carrier(void) {
     NSString *home = NSHomeDirectory();
     L(@"adopt_self_carrier -> %@", home);
@@ -2128,36 +2192,49 @@ NSDictionary *hd_adopt_self_carrier(void) {
     if (bm.length == 0)
         return @{ @"ok": @NO, @"error": [NSString stringWithFormat:@"书签造不出来：%@ %ld",
                   e.domain, (long)e.code] };
-    NSDictionary *res = hd_import_carrier(bm);
-    if ([res[@"ok"] boolValue])
-        L(@"carrier: self carrier adopted (%lu B, blob %lu chars, domain %@)",
-          (unsigned long)bm.length, [res[@"blobChars"] unsignedLongValue],
-          res[@"domain"]);
-    return res;
+    NSData *rec = BMRecordForEither(bm, 0x2070);
+    NSString *blob = @"", *dom = @"";
+    BMExtractBlobDomain(rec, &blob, &dom);
+    gImportedCarrierBM = [bm copy];
+    gImportedCarrierBlob = blob;
+    gImportedCarrierDomain = dom;
+    NSString *path = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
+    [bm writeToFile:path options:NSDataWritingAtomic error:NULL];
+    L(@"carrier: self carrier adopted (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
+      (unsigned long)bm.length, rec ? @"present" : @"absent",
+      (unsigned long)blob.length, dom);
+    return @{ @"ok": @YES, @"blobChars": @(blob.length), @"domain": dom };
 }
 
-// 从文件导入真载体：字节原样吃进（如参考探测导出的载体文件），解析 0x2070
-// 拿 blob 和 domain，装为最高优先载体，并落盘到 Documents/ImportedCarrier.bookmark
-// 供冷启动读回。结构不合法（无可用 0x2070）则拒绝装入、不落盘。
+// 从文件/选择器导入真载体：字节原样吃进。照参考探测 storeCarrierBookmark:error:
+// （0x100004f2c）的验收口径一比一：magic "book" + 0x2070 记录存在即收——
+// 参考探测对 0x2070 只做存在性检查（0x100007774），fpid 的 blob/domain 解析
+// 仅用于日志，绝不因 fpid 格式变化拒用户的文件夹。装入后落盘到
+// Documents/ImportedCarrier.bookmark 供冷启动读回。
 NSDictionary *hd_import_carrier(NSData *data) {
     L(@"import_carrier -> %lu bytes", (unsigned long)data.length);
-    if (data.length < 64)
+    if (data.length < 0x10)
         return @{ @"ok": @NO, @"error": @"文件太小，不像载体书签" };
-    NSData *rec = BMRecordFor(data, 0x2070, NULL);
-    NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
-    NSArray *p = [fpid componentsSeparatedByString:@"/"];
-    if (p.count < 4 || [p[1] length] == 0 || [p[3] length] == 0)
-        return @{ @"ok": @NO, @"error": @"书签里没有可用的载体记录（0x2070），不是真载体文件" };
+    // 照参考探测 0x1000073d4：magic "book"。
+    uint32_t magic = 0;
+    [data getBytes:&magic range:NSMakeRange(0, 4)];
+    if (magic != 0x6b6f6f62)
+        return @{ @"ok": @NO, @"error": @"不是书签文件（缺 book 头）" };
+    NSData *rec = BMRecordForEither(data, 0x2070);
+    if (!rec)
+        return @{ @"ok": @NO, @"error": @"这个文件夹没有 FileProvider id（书签里没有 0x2070 记录）" };
+    NSString *blob = @"", *dom = @"";
+    BMExtractBlobDomain(rec, &blob, &dom);
     gImportedCarrierBM = [data copy];
-    gImportedCarrierBlob = [p[1] copy];
-    gImportedCarrierDomain = [p[3] copy];
+    gImportedCarrierBlob = blob;
+    gImportedCarrierDomain = dom;
     NSString *path = [NSHomeDirectory()
         stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
     [data writeToFile:path options:NSDataWritingAtomic error:NULL];
     L(@"carrier: imported from file (%lu B, blob %lu chars, domain %@)",
-      (unsigned long)data.length, (unsigned long)gImportedCarrierBlob.length, gImportedCarrierDomain);
-    return @{ @"ok": @YES, @"blobChars": @(gImportedCarrierBlob.length),
-              @"domain": gImportedCarrierDomain };
+      (unsigned long)data.length, (unsigned long)blob.length, dom);
+    return @{ @"ok": @YES, @"blobChars": @(blob.length), @"domain": dom };
 }
 
 

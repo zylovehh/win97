@@ -506,7 +506,7 @@ struct ContentView: View {
                         appendLog("【载体】已导入：\(url.path)")
                         runProbe()
                     } else {
-                        carrierError = textNoFpid
+                        carrierError = res?["error"] as? String ?? textNoFpid
                         appendLog("【载体】导入失败：\(res?["error"] as? String ?? "未知原因")",
                                   icon: "exclamationmark.circle.fill", color: .red, label: "失败")
                     }
