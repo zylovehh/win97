@@ -1,13 +1,18 @@
 // ContentView.swift
-// 令牌助手界面：一个按钮四条路一起拿 + 复制按钮 + 详细日志。
-// 点一次依次跑容器路、照片路、索引路、Library路，各自独立成败：
-// 哪条拿不到就少一条，绝不因某条失败整份失败。
+// 令牌助手界面：打开自动拿 + 手动重跑按钮 + 复制按钮 + 详细日志。
+// 领权流程照 HotBox 的 grantAllRoots 路数（V1.1 直领优先）：
+// 打开 App 自动开跑，每条目标先「直领」——目标根路径自己的书签直接递给
+// 守护进程（垫层 direct 路），拿到令牌该条就结束，不再跑 photos 穿越和
+// fid 扫描；直领失败才退回各自的备胎路（容器/照片走 photos 穿越路，
+// 索引/Library 走 fid 路，含 inode 扫描）。每条独立记账，互不连累。
+// Siri 权限开着照常通：连接层在 siri=present 时走 CONTROL getVoiceShortcuts
+// 的既有路径（真机实证 CONTROL count=0 error=none），不设任何前置条件。
 // 复制格式（每行一条，壁纸匣「导入令牌」按行解析）：
 //   container=<容器路令牌>
 //   media=<照片路令牌>
 //   fid=<索引路令牌>
 //   library=<Library路令牌>
-// 日志分环节记录（连接 → 书签/载体 → 解析 → 令牌导出），
+// 日志分环节记录（连接 → 直领 → 备胎 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
 //
 // 载体书签自动落盘（V1.1）：拿令牌的同时，把本进程造好的 FileProvider
@@ -27,10 +32,15 @@ struct ContentView: View {
     @State private var tokens: [String: String] = [:]
     /// 是否正在跑。
     @State private var busy = false
+    /// 本次启动是否已自动开跑过（onAppear 可能多次回调，只自动跑一次；
+    /// 手动「拿令牌」按钮随时可重跑）。
+    @State private var autoStarted = false
     /// 载体书签是否已写到共享目录（探测工具自动采用用）。
     @State private var sharedCarrierWritten = false
 
-    /// 四条路：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
+    /// 四条目标：界面名 / 目标路径 / 备胎路标识（直领失败才跑）/ 剪贴板前缀。
+    /// 直领对所有目标都是同一条 direct 路；备胎路照旧：容器/照片走 photos
+    /// 穿越路，索引/Library 走 fid 路。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
         ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
@@ -82,8 +92,17 @@ struct ContentView: View {
             }
             .padding()
             .navigationTitle("令牌助手")
-            .onAppear(perform: loadPreviousRun)
+            .onAppear(perform: onFirstAppear)
         }
+    }
+
+    /// 首次出现：读回上次运行日志，然后照 HotBox 的路数自动开跑一次
+    /// （打开 App 就自动执行，不用点按钮；busy 防重复触发）。
+    private func onFirstAppear() {
+        loadPreviousRun()
+        guard !autoStarted else { return }
+        autoStarted = true
+        fetchAll()
     }
 
     /// 启动时把上次运行的落盘日志读回日志区（最近 100 行）。
@@ -97,12 +116,12 @@ struct ContentView: View {
         logs.append("----- 上次运行结束，本次运行日志从下面继续 -----")
     }
 
-    /// 一键四条路：连接一次，四条路依次各拿一遍，逐条独立记账。
+    /// 一键四条路：连接一次，每条目标先直领、失败再退备胎路，逐条独立记账。
     private func fetchAll() {
         guard !busy else { return }
         busy = true
         tokens = [:]
-        appendLog("===== 一键拿令牌开始（四条路依次跑）=====")
+        appendLog("===== 一键拿令牌开始（直领优先，失败退备胎）=====")
         // 垫层日志（连接、书签/载体、解析、令牌）逐行接进页面。
         hd_set_logger { line in
             DispatchQueue.main.async { appendLog(line ?? "") }
@@ -114,12 +133,34 @@ struct ContentView: View {
                 setMainState { self.busy = false }
                 return
             }
-            appendLog("【连接】成功，四条路依次开跑。")
+            appendLog("【连接】成功，四条目标依次开跑（先直领，失败退备胎）。")
 
             for r in routes {
                 appendLog("----- \(r.label)开始（目标 \(r.path)）-----")
-                // 每条路一个硬超时：垫层万一卡死，界面也能脱身报失败，
-                // 绝不无限「拿令牌中」。索引路含扫描，预算放宽到 120 秒。
+                // 第一步·直领（照 HotBox grantAllRoots）：目标根路径自己的书签
+                // 直接递给守护进程。拿到令牌该条就结束，不跑 photos 穿越和
+                // fid 扫描。直领是快路，给 30 秒硬超时。
+                let directBox = RouteResultBox()
+                let directSem = DispatchSemaphore(value: 0)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    directBox.value = hd_export_token_route(r.path, "direct")
+                    directSem.signal()
+                }
+                if directSem.wait(timeout: .now() + 30) == .timedOut {
+                    appendLog("【直领失败】\(r.label)：超过 30 秒没跑完，退备胎路。")
+                } else if (directBox.value?["ok"] as? Bool) == true,
+                          let tok = directBox.value?["token"] as? String, !tok.isEmpty {
+                    setMainState { self.tokens[r.prefix] = tok }
+                    appendLog("【直领成功】\(r.label)到手（\(directBox.value?["tokenClass"] as? String ?? "?")，\(directBox.value?["tokenBytes"] as? Int ?? 0) 字节），本条结束，不再跑备胎路。")
+                    continue
+                } else {
+                    appendLog("【直领失败】\(r.label)：\(directBox.value?["error"] as? String ?? directBox.value?["detail"] as? String ?? "未知原因")，退备胎路。")
+                }
+
+                // 第二步·备胎路：直领没拿到才跑（容器/照片走 photos 穿越路，
+                // 索引/Library 走 fid 路，含 inode 扫描）。每条路一个硬超时：
+                // 垫层万一卡死，界面也能脱身报失败，绝不无限「拿令牌中」。
+                // 索引路含扫描，预算放宽到 120 秒。
                 let box = RouteResultBox()
                 let sem = DispatchSemaphore(value: 0)
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -128,16 +169,16 @@ struct ContentView: View {
                 }
                 let budget: TimeInterval = r.route == "fid" ? 120 : 30
                 if sem.wait(timeout: .now() + budget) == .timedOut {
-                    appendLog("【失败】\(r.label)：超过 \(Int(budget)) 秒没跑完，放弃等待（后台那趟可能还在跑，不影响本条记账）。")
+                    appendLog("【失败】\(r.label)备胎路：超过 \(Int(budget)) 秒没跑完，放弃等待（后台那趟可能还在跑，不影响本条记账）。")
                     continue
                 }
                 let res = box.value
                 if (res?["ok"] as? Bool) == true,
                    let tok = res?["token"] as? String, !tok.isEmpty {
                     setMainState { self.tokens[r.prefix] = tok }
-                    appendLog("【令牌】\(r.label)到手（\(res?["tokenClass"] as? String ?? "?")，\(res?["tokenBytes"] as? Int ?? 0) 字节）。")
+                    appendLog("【令牌】\(r.label)备胎路到手（\(res?["tokenClass"] as? String ?? "?")，\(res?["tokenBytes"] as? Int ?? 0) 字节）。")
                 } else {
-                    appendLog("【失败】\(r.label)：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")")
+                    appendLog("【失败】\(r.label)备胎路：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")")
                 }
             }
             // 汇总必须在主线程令牌记账落地之后读，否则计数恒为 0。
