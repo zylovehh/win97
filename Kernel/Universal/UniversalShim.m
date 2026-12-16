@@ -2069,6 +2069,29 @@ const char *hd_export_carrier_b64(void) {
     return strdup(b64.UTF8String);
 }
 
+// 自签载体（照参考探测 adoptSelfCarrier 的原样走法）：给自己的沙盒主目录
+// （NSHomeDirectory，isDirectory:YES）用 bookmarkDataWithOptions:0 造书签。
+// 参考探测真机实证：这个书签自带可用 0x2070 记录（blob + LocalStorage domain），
+// 全程不经文件选择器、不经 daemon。选择器发的书签没有 0x2070（真机实证），
+// 所以入口只有这一个自签路 + 导入现成载体文件两条。
+NSDictionary *hd_adopt_self_carrier(void) {
+    NSString *home = NSHomeDirectory();
+    L(@"adopt_self_carrier -> %@", home);
+    NSError *e = nil;
+    NSData *bm = [[NSURL fileURLWithPath:home isDirectory:YES]
+                  bookmarkDataWithOptions:0
+                  includingResourceValuesForKeys:nil relativeToURL:nil error:&e];
+    if (bm.length == 0)
+        return @{ @"ok": @NO, @"error": [NSString stringWithFormat:@"书签造不出来：%@ %ld",
+                  e.domain, (long)e.code] };
+    NSDictionary *res = hd_import_carrier(bm);
+    if ([res[@"ok"] boolValue])
+        L(@"carrier: self carrier adopted (%lu B, blob %lu chars, domain %@)",
+          (unsigned long)bm.length, [res[@"blobChars"] unsignedLongValue],
+          res[@"domain"]);
+    return res;
+}
+
 // 从文件导入真载体：字节原样吃进（如参考探测导出的载体文件），解析 0x2070
 // 拿 blob 和 domain，装为最高优先载体，并落盘到 Documents/ImportedCarrier.bookmark
 // 供冷启动读回。结构不合法（无可用 0x2070）则拒绝装入、不落盘。

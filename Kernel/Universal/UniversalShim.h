@@ -66,4 +66,9 @@ const char * _Nullable hd_export_carrier_b64(void);
 // 解析 0x2070 装为最高优先载体并落盘；结构不合法返回 ok=NO。
 NSDictionary *hd_import_carrier(NSData *data);
 
+// 本仓新增：自签载体（照参考探测 adoptSelfCarrier 原样走法）。给自己的沙盒
+// 主目录造书签（options 0），解析 0x2070 装为最高优先载体并落盘，成功返回
+// ok=YES。选择器发的书签没有 0x2070，真机实证不可用，入口只有这个自签路。
+NSDictionary *hd_adopt_self_carrier(void);
+
 #endif /* UniversalShim_h */
