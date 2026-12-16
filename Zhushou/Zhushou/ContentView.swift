@@ -403,10 +403,10 @@ struct ContentView: View {
 
     private var footer: some View {
         VStack(spacing: 2) {
-            Text("hotd0g App")
+            Text("hotg0g")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.55))
-            Text("lostfnm   /   AGPL-3.0")
+            Text("钥匙检测工具")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.45))
         }
