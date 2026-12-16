@@ -55,6 +55,7 @@ struct ContentView: View {
     ]
 
     // 界面文案：照截图逐字。
+    @State private var copied = false
     private let textTitle = "hotg0g"
     private let textSubtitle = "钥匙检测工具"
     private let textLinked = "钥匙已链接"
@@ -277,7 +278,7 @@ struct ContentView: View {
         return Button {
             copyTokens()
         } label: {
-            Label(textCopyKey, systemImage: "doc.on.doc")
+            Label(copied ? "已复制，去壁纸匣粘贴" : textCopyKey, systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
@@ -298,6 +299,11 @@ struct ContentView: View {
         }
         let merged = lines.joined(separator: "\n")
         UIPasteboard.general.string = merged
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation { copied = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            withAnimation { copied = false }
+        }
         appendLog("已复制 \(tokens.count) 条令牌到剪贴板（\(merged.utf8.count) 字符，每行一条带前缀）。",
                   icon: "checkmark.circle.fill", color: .green, label: "成功")
     }
