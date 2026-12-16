@@ -225,7 +225,11 @@ final class CatalogStore: ObservableObject {
     /// 国内优先走代理镜像（GitHub 原站在国内经常慢），国外优先走原站和 jsDelivr。
     /// 改仓库名或分支要同步改这里。
     static var catalogHosts: [String] {
-        MirrorRoutes.repoBaseURLs(slug: "zylovehh/win97-catalog", branch: "main")
+        var hosts = MirrorRoutes.repoBaseURLs(slug: "zylovehh/win97-catalog", branch: "main")
+        if let custom = UserDefaults.standard.string(forKey: "win97-catalog-server"), !custom.isEmpty {
+            hosts.insert(custom.trimmingCharacters(in: CharacterSet(charactersIn: "/")), at: 0)
+        }
+        return hosts
     }
 
     /// 目录表地址（主线路；实际拉取在 fetch 里按 catalogHosts 顺序尝试）。

@@ -755,6 +755,7 @@ private struct AuthorPage: View {
 
 struct RouteStatusPage: View {
     @AppStorage("win97-preferred-route") private var preferred = ""
+    @AppStorage("win97-catalog-server") private var catalogServer = ""
     @State private var results: [String: String] = [:]
     @State private var testing = false
     let routes: [(String,String,String)] = [
@@ -782,6 +783,13 @@ struct RouteStatusPage: View {
                     }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
             }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("目录服务器链接").font(.headline)
+                TextField("https://你的服务器/目录", text: $catalogServer)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(10).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                Text("填了优先走这个服务器拉目录，空着走默认线路。以后换服务器只改这里，不用更新 App。").font(.caption).foregroundStyle(.secondary)
+            }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
         .navigationTitle("下载线路")
