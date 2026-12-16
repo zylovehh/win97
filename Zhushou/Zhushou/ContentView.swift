@@ -262,7 +262,7 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            copyKeyButton
+            if !tokens.isEmpty { copyKeyButton }
         }
     }
 
