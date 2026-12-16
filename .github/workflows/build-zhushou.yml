@@ -7,6 +7,10 @@ on:
       - 'Zhushou/**'
       - '.github/workflows/build-zhushou.yml'
 
+concurrency:
+  group: build-zhushou
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
