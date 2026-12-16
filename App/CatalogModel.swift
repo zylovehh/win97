@@ -135,8 +135,13 @@ enum MirrorRoutes {
         } else {
             ordered = [raw, jsDelivr, gcore, ghFast, ghProxy, ghProxyNet, jsdMirror]
         }
+        var ordered2 = ordered
+        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
+           let i = ordered2.firstIndex(where: { $0.contains(pref) }) {
+            ordered2.insert(ordered2.remove(at: i), at: 0)
+        }
         var seen = Set<String>()
-        return ordered.compactMap { str in
+        return ordered2.compactMap { str in
             guard seen.insert(str).inserted else { return nil }
             return URL(string: str)
         }

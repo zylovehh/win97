@@ -119,6 +119,21 @@ struct StatusView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    NavigationLink(destination: RouteStatusPage()) {
+                        HStack {
+                            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.blue).font(.title3)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("下载线路").font(.headline)
+                                Text("看各线路快慢，自己选优先").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                        }
+                        .padding()
+                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                     NavigationLink(destination: StatusVPNPage(vpn: vpn, host: $host, portText: $portText)) {
                         HStack {
                             Image(systemName: "network").foregroundStyle(.blue).font(.title3)
@@ -734,6 +749,55 @@ private struct AuthorPage: View {
             }
             .padding()
             .navigationTitle("作者")
+        }
+    }
+}
+
+struct RouteStatusPage: View {
+    @AppStorage("win97-preferred-route") private var preferred = ""
+    @State private var results: [String: String] = [:]
+    @State private var testing = false
+    let routes: [(String,String,String)] = [
+        ("自动（默认）","","按默认优先级"),
+        ("镜像一","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
+        ("镜像二","gcore.jsdelivr.net","https://gcore.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
+        ("镜像三","cdn.jsdmirror.com","https://cdn.jsdmirror.com/gh/zylovehh/win97-catalog@main/catalog.json"),
+        ("镜像四","ghfast.top","https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
+        ("镜像五","gh-proxy.com","https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
+        ("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"),
+        ("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
+    ]
+    var body: some View {
+        ScrollView { VStack(spacing: 10) {
+            Button(testing ? "测速中…" : "测一下各线路") { test() }.buttonStyle(.borderedProminent).disabled(testing)
+            ForEach(routes, id: \.1) { r in
+                Button { preferred = r.1 } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(r.0).font(.headline)
+                            Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if preferred == r.1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain)
+            }
+            Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
+        }.padding() }
+        .navigationTitle("下载线路")
+    }
+    func test() {
+        testing = true
+        Task {
+            for r in routes where !r.2.isEmpty && r.2.hasPrefix("http") {
+                let start = Date()
+                var req = URLRequest(url: URL(string: r.2)!); req.timeoutInterval = 10
+                if let (_, resp) = try? await URLSession.shared.data(for: req),
+                   (resp as? HTTPURLResponse)?.statusCode == 200 {
+                    results[r.1] = String(format: "通 · %.1f 秒", Date().timeIntervalSince(start))
+                } else { results[r.1] = "不通" }
+            }
+            testing = false
         }
     }
 }
