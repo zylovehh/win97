@@ -780,7 +780,7 @@ struct RouteStatusPage: View {
                             Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Circle().fill(delays[r.1] == nil ? Color.gray : (delays[r.1]! < 0 ? Color.gray : (delays[r.1]! > 1500 ? Color.yellow : Color.green))).frame(width: 12, height: 12)
+                        Circle().fill(delays[r.1] == nil ? Color.gray : (delays[r.1]! < 0 ? Color.gray : (delays[r.1]! > 3000 ? Color.red : (delays[r.1]! > 1500 ? Color.yellow : Color.green)))).frame(width: 12, height: 12)
                         if preferred == r.1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
