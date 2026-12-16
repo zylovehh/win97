@@ -1,8 +1,8 @@
 // ContentView.swift
 // 令牌助手界面：打开自动拿 + 手动重跑按钮 + 复制按钮 + 详细日志。
-// 领权流程照 HotBox 探测实证的走法（V1.3 载体穿越直取）：
-// 打开 App 自动开跑，容器/照片两条直接走 photos 穿越路——HotBox 的 3/3
-// 从来不是直领拿到的：它的容器/Media 走照片提供器穿越，Library 走
+// 领权流程照参考探测实证的走法（V1.3 载体穿越直取）：
+// 打开 App 自动开跑，容器/照片两条直接走 photos 穿越路——参考探测的
+// 3/3 从来不是直领拿到的：它的容器/Media 走照片提供器穿越，Library 走
 // LocalStorage fid；根路径书签直领系统不认（真机实证 EPERM），整条去掉。
 // 每条独立记账，互不连累。
 // Siri 权限开着照常通：连接层在 siri=present 时走 CONTROL getVoiceShortcuts
@@ -20,7 +20,7 @@
 // 载体书签自动落盘（V1.1）：拿令牌的同时，把本进程造好的 FileProvider
 // 载体书签原样写到「文件」App 可见的共享位置（Documents/SharedToken，
 // via LSSupportsOpeningDocumentsInPlace + UIFileSharingEnabled）。
-// 探测工具（HotBox 一类）启动后自动从该位置读载体书签采用，
+// 探测工具启动后自动从该位置读载体书签采用，
 // 不再弹「手动选取文件夹」。文件名固定 SharedCarrier.bookmark，
 // 内容即 hd_export_token 用的同一份载体书签字节。
 
@@ -47,7 +47,7 @@ struct ContentView: View {
 
     /// 穿越目标：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     /// fid 路真机一直领不到（反复重试仍被拒），整条去掉：只留
-    /// 容器/照片两条，都走 photos 穿越路（HotBox 探测实证可通）。
+    /// 容器/照片两条，都走 photos 穿越路（参考探测实证可通）。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
         ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
@@ -146,7 +146,7 @@ struct ContentView: View {
         }
     }
 
-    /// 首次出现：读回上次运行日志，然后照 HotBox 的路数自动开跑一次
+    /// 首次出现：读回上次运行日志，然后照既定路数自动开跑一次
     /// （打开 App 就自动执行，不用点按钮；busy 防重复触发）。
     private func onFirstAppear() {
         loadPreviousRun()
@@ -166,15 +166,15 @@ struct ContentView: View {
         logs.append("----- 上次运行结束，本次运行日志从下面继续 -----")
     }
 
-    /// 一键拿令牌：照 HotBox 探测实证的走法，直接跑载体穿越路（photos 路）。
-    /// HotBox 的 3/3 从来不是直领拿到的——它的容器/Media 走照片提供器穿越，
+    /// 一键拿令牌：照参考探测实证的走法，直接跑载体穿越路（photos 路）。
+    /// 参考探测的 3/3 从来不是直领拿到的——它的容器/Media 走照片提供器穿越，
     /// Library 走 LocalStorage fid；整根直领是系统不认的路，已去掉。
     /// 容器/照片两条各自独立记账，每条 30 秒硬超时。
     private func fetchAll() {
         guard !busy else { return }
         busy = true
         tokens = [:]
-        appendLog("===== 一键拿令牌开始（照 HotBox：载体穿越直取）=====")
+        appendLog("===== 一键拿令牌开始（载体穿越直取）=====")
         // 垫层日志（连接、书签/载体、解析、令牌）逐行接进页面。
         hd_set_logger { line in
             DispatchQueue.main.async { appendLog(line ?? "") }
@@ -186,9 +186,9 @@ struct ContentView: View {
                 setMainState { self.busy = false }
                 return
             }
-            appendLog("【连接】成功，照 HotBox 载体穿越开跑。")
+            appendLog("【连接】成功，载体穿越开跑。")
 
-            // 容器/照片两条，直接走 photos 穿越路（HotBox 探测实证的走法，
+            // 容器/照片两条，直接走 photos 穿越路（参考探测实证的走法，
             // 真机反复验证可通）。每条路一个硬超时：垫层万一卡死，界面也能
             // 脱身报失败，绝不无限「拿令牌中」。
             appendLog("----- 载体穿越路开始 -----")
