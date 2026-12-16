@@ -1605,7 +1605,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         if (imp.length) {
             NSData *irec = BMRecordForEither(imp, 0x2070);
             if (irec) {
-                NSString *iblob, *idom;
+                NSString *iblob = nil, *idom = nil;
                 BMExtractBlobDomain(irec, &iblob, &idom);
                 bm = imp; blob = iblob; dom = idom;
                 L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
@@ -1628,7 +1628,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 if (!cb.length) continue;
                 NSData *crec = BMRecordForEither(cb, 0x2070);
                 if (crec) {
-                    NSString *cblob, *cdom;
+                    NSString *cblob = nil, *cdom = nil;
                     BMExtractBlobDomain(crec, &cblob, &cdom);
                     bm = cb; blob = cblob; dom = cdom;
                     L(@"carrier: shared carrier loaded from %@ (%lu B, blob %lu chars, domain %@)",
@@ -1648,7 +1648,9 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         NSData *b = BookmarkFor(cloudDocs, &e);
         NSData *rec = b.length ? BMRecordForEither(b, 0x2070) : nil;
         if (rec) {
-            BMExtractBlobDomain(rec, &blob, &dom);
+            NSString *rb = nil, *rd = nil;
+            BMExtractBlobDomain(rec, &rb, &rd);
+            blob = rb; dom = rd;
             bm = b;
             L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
               (unsigned long)b.length, (unsigned long)blob.length);
@@ -1664,7 +1666,9 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             NSData *pb = BookmarkFor(mobileDocs, &e);
             NSData *prec = pb.length ? BMRecordForEither(pb, 0x2070) : nil;
             if (prec) {
-                BMExtractBlobDomain(prec, &blob, &dom);
+                NSString *rb = nil, *rd = nil;
+                BMExtractBlobDomain(prec, &rb, &rd);
+                blob = rb; dom = rd;
                 bm = pb;
                 L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
                   (unsigned long)pb.length, (unsigned long)blob.length);
@@ -1683,7 +1687,9 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             NSData *b2 = BookmarkFor(cloudDocs, &e);
             NSData *rec2 = b2.length ? BMRecordForEither(b2, 0x2070) : nil;
             if (rec2) {
-                BMExtractBlobDomain(rec2, &blob, &dom);
+                NSString *rb = nil, *rd = nil;
+                BMExtractBlobDomain(rec2, &rb, &rd);
+                blob = rb; dom = rd;
                 bm = b2;
             }
         }
@@ -1696,7 +1702,9 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             NSData *selfBm = BookmarkFor(home, nil);
             if (selfBm.length) {
                 NSData *srec = BMRecordForEither(selfBm, 0x2070);
-                BMExtractBlobDomain(srec, &blob, &dom);
+                NSString *rb = nil, *rd = nil;
+                BMExtractBlobDomain(srec, &rb, &rd);
+                blob = rb; dom = rd;
                 bm = selfBm;
                 L(@"carrier: self carrier from own container (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
                   (unsigned long)selfBm.length, srec ? @"present" : @"absent",
