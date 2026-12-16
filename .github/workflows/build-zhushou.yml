@@ -2,6 +2,10 @@ name: 编译助手 IPA
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'Zhushou/**'
+      - '.github/workflows/build-zhushou.yml'
 
 jobs:
   build:
