@@ -1584,7 +1584,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             NSData *rec = selfBm.length ? BMRecordFor(selfBm, 0x2070, NULL) : nil;
             NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
             NSArray *p = [fpid componentsSeparatedByString:@"/"];
-            if (p.count >= 4 && p[1].length && p[3].length) {
+            if (p.count >= 4 && [p[1] length] && [p[3] length]) {
                 bm = selfBm; blob = p[1]; dom = p[3];
                 L(@"carrier: self carrier from own container (%lu B, blob %lu chars, domain %@)",
                   (unsigned long)selfBm.length, (unsigned long)blob.length, dom);
