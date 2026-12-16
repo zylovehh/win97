@@ -1,0 +1,38 @@
+name: 编译助手 IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (unsigned)
+        run: >
+          xcodebuild
+          -project Zhushou/Zhushou.xcodeproj
+          -target Zhushou
+          -configuration Release
+          -sdk iphoneos
+          SYMROOT=build
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="Zhushou/build/Release-iphoneos/Zhushou.app"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload Zhushou-unsigned.ipa
+          ls -l Zhushou-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zhushou-unsigned-ipa
+          path: Zhushou-unsigned.ipa
