@@ -1,17 +1,18 @@
 // ContentView.swift
 // 令牌助手界面：打开自动拿 + 手动重跑按钮 + 复制按钮 + 详细日志。
-// 领权流程照 HotBox 的 grantAllRoots 路数（V1.1 直领优先）：
-// 打开 App 自动开跑，每条目标先「直领」——目标根路径自己的书签直接递给
-// 守护进程（垫层 direct 路），拿到令牌该条就结束，不再跑 photos 穿越和
-// fid 扫描；直领失败才退回各自的备胎路（容器/照片走 photos 穿越路，
-// 索引/Library 走 fid 路，含 inode 扫描）。每条独立记账，互不连累。
+// 领权流程照 HotBox 的 grantAllRoots 路数（V1.2 整根直领优先）：
+// 打开 App 自动开跑，先直领 /private/var/mobile 整个根——根路径自己的书签
+// 直接递给守护进程（垫层 direct 路），拿到就是一条通吃整棵 mobile 子树的
+// 令牌，壁纸匣导入这一条就够（容器/照片/索引/Library 全覆盖），不再跑备胎路。
+// 整根直领失败才退备胎路（容器/照片两条，都走 photos 穿越路；fid 路
+// 真机一直领不到，整条去掉）。每条独立记账，互不连累。
 // Siri 权限开着照常通：连接层在 siri=present 时走 CONTROL getVoiceShortcuts
 // 的既有路径（真机实证 CONTROL count=0 error=none），不设任何前置条件。
 // 复制格式（每行一条，壁纸匣「导入令牌」按行解析）：
-//   container=<容器路令牌>
+//   container=<整根令牌或容器路令牌>
 //   media=<照片路令牌>
-//   fid=<索引路令牌>
-//   library=<Library路令牌>
+// （fid=/library= 两行不再产出：fid 路真机一直领不到，已去掉；
+//   壁纸匣侧的解析保留，旧粘贴不受影响。）
 // 日志分环节记录（连接 → 直领 → 备胎 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
 // 日志区默认折叠（点「运行日志」展开/收起），「分享」按钮把落盘日志
@@ -45,15 +46,25 @@ struct ContentView: View {
     @State private var shareFileURL: URL?
     @State private var showShareSheet = false
 
-    /// 四条目标：界面名 / 目标路径 / 备胎路标识（直领失败才跑）/ 剪贴板前缀。
-    /// 直领对所有目标都是同一条 direct 路；备胎路照旧：容器/照片走 photos
-    /// 穿越路，索引/Library 走 fid 路。
+    /// 备胎目标：界面名 / 目标路径 / 备胎路标识 / 剪贴板前缀。
+    /// fid 路真机一直领不到（反复重试仍被拒），整条去掉：备胎只留
+    /// 容器/照片两条，都走 photos 穿越路（真机实证可通）。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
         ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
-        ("索引路", "/private/var/mobile/Containers/Data/Application", "fid", "fid"),
-        ("Library路", "/private/var/mobile/Library", "fid", "library"),
     ]
+
+    // 界面文案：V1.1 实证直接写在视图里的字面量会被编译丢掉（二进制里
+    // 找不到，真机上按钮空白、日志区缺失），改成常量引用再编译。
+    private let titleIdle = "拿令牌"
+    private let titleBusy = "拿令牌中…"
+    private let titleCopy = "复制"
+    private let titleShare = "分享"
+    private let iconShare = "square.and.arrow.up"
+    private let iconExpanded = "chevron.down"
+    private let iconFolded = "chevron.right"
+    /// 日志区标题（带行数，展开/收起状态行）。
+    private var logSectionTitle: String { "运行日志（\(logs.count) 行）" }
 
     var body: some View {
         NavigationStack {
@@ -61,7 +72,7 @@ struct ContentView: View {
                 Button {
                     fetchAll()
                 } label: {
-                    Text(busy ? "拿令牌中…" : "拿令牌")
+                    Text(busy ? titleBusy : titleIdle)
                         .frame(maxWidth: .infinity)
                 }
                 .disabled(busy)
@@ -70,13 +81,15 @@ struct ContentView: View {
                 Button {
                     copyTokens()
                 } label: {
-                    Text("复制").frame(maxWidth: .infinity)
+                    Text(titleCopy).frame(maxWidth: .infinity)
                 }
                 .disabled(tokens.isEmpty)
                 .buttonStyle(HelperButtonStyle())
 
                 if !tokens.isEmpty {
-                    Text("拿到 \(tokens.count)/4 条令牌，点「复制」去壁纸匣粘贴一次全导入。")
+                    Text(tokens.count == 2
+                         ? "拿到 2/2 条令牌，点「复制」去壁纸匣粘贴一次全导入。"
+                         : "拿到 \(tokens.count) 条令牌，点「复制」去壁纸匣粘贴导入。")
                         .font(.caption)
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
@@ -96,8 +109,8 @@ struct ContentView: View {
                         withAnimation { logExpanded.toggle() }
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: logExpanded ? "chevron.down" : "chevron.right")
-                            Text("运行日志（\(logs.count) 行）")
+                            Image(systemName: logExpanded ? iconExpanded : iconFolded)
+                            Text(logSectionTitle)
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -107,7 +120,7 @@ struct ContentView: View {
                     Button {
                         shareLogAsTxt()
                     } label: {
-                        Label("分享", systemImage: "square.and.arrow.up")
+                        Label(titleShare, systemImage: iconShare)
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.plain)
@@ -154,12 +167,15 @@ struct ContentView: View {
         logs.append("----- 上次运行结束，本次运行日志从下面继续 -----")
     }
 
-    /// 一键四条路：连接一次，每条目标先直领、失败再退备胎路，逐条独立记账。
+    /// 一键拿令牌：先照 HotBox grantAllRoots 直领 /private/var/mobile 整个根，
+    /// 一条令牌通吃整棵 mobile 子树（壁纸匣导入这一条就够）；整根直领失败
+    /// 才退备胎路——容器/照片两条，每条先直领、失败再退 photos 穿越路，
+    /// 逐条独立记账。
     private func fetchAll() {
         guard !busy else { return }
         busy = true
         tokens = [:]
-        appendLog("===== 一键拿令牌开始（直领优先，失败退备胎）=====")
+        appendLog("===== 一键拿令牌开始（整根直领优先，失败退备胎路）=====")
         // 垫层日志（连接、书签/载体、解析、令牌）逐行接进页面。
         hd_set_logger { line in
             DispatchQueue.main.async { appendLog(line ?? "") }
@@ -171,13 +187,51 @@ struct ContentView: View {
                 setMainState { self.busy = false }
                 return
             }
-            appendLog("【连接】成功，四条目标依次开跑（先直领，失败退备胎）。")
+            appendLog("【连接】成功，先直领 /private/var/mobile 整个根。")
 
+            // 第一步·整根直领（照 HotBox grantAllRoots）：/private/var/mobile
+            // 自己的书签直接递给守护进程。拿到就是一条通吃整棵 mobile 子树的
+            // 令牌，壁纸匣吃进去容器/照片/索引/Library 全覆盖，不再跑备胎路。
+            // Siri 权限开着照常通：连接层在 siri=present 时走 CONTROL
+            // getVoiceShortcuts 的既有路径，直领不设任何前置条件。
+            // 直领是快路，给 30 秒硬超时。
+            let rootBox = RouteResultBox()
+            let rootSem = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInitiated).async {
+                rootBox.value = hd_export_token_route("/private/var/mobile", "direct")
+                rootSem.signal()
+            }
+            if rootSem.wait(timeout: .now() + 30) == .timedOut {
+                appendLog("【整根直领】超过 30 秒没跑完，退备胎路。")
+            } else if (rootBox.value?["ok"] as? Bool) == true,
+                      let tok = rootBox.value?["token"] as? String, !tok.isEmpty {
+                setMainState {
+                    self.tokens["container"] = tok
+                    self.busy = false
+                    self.appendLog("【整根直领成功】/private/var/mobile 一条到手（\(rootBox.value?["tokenClass"] as? String ?? "?")，\(rootBox.value?["tokenBytes"] as? Int ?? 0) 字节），整棵 mobile 子树通吃，不跑备胎路。")
+                    self.appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴保存，装包优先吃这一条。")
+                    // 载体书签自动共享：拿令牌过程里垫层已造好载体（Mobile Documents
+                    // 书签），把它原样写到「文件」App 可见的 SharedToken 目录，
+                    // 探测工具启动后自动读取采用，用户不再手动选文件夹。
+                    self.sharedCarrierWritten = Self.writeSharedCarrier()
+                    self.appendLog(self.sharedCarrierWritten
+                        ? "载体书签已共享到「文件 › 令牌助手 › SharedToken/SharedCarrier.bookmark」，探测工具会自动采用。"
+                        : "载体书签共享没写成（不影响令牌本身，手动选文件夹仍可用）。")
+                }
+                return
+            } else {
+                appendLog("【整根直领失败】\(rootBox.value?["error"] as? String ?? rootBox.value?["detail"] as? String ?? "未知原因")，退备胎路。")
+            }
+
+            // 第二步·备胎路：整根直领没拿到才跑。连接复用上面那次，
+            // 容器/照片两条，每条先直领、失败再退 photos 穿越路（真机实证可通）。
+            // 每条路一个硬超时：垫层万一卡死，界面也能脱身报失败，
+            // 绝不无限「拿令牌中」。
+            appendLog("----- 备胎路开始 -----")
             for r in routes {
                 appendLog("----- \(r.label)开始（目标 \(r.path)）-----")
                 // 第一步·直领（照 HotBox grantAllRoots）：目标根路径自己的书签
-                // 直接递给守护进程。拿到令牌该条就结束，不跑 photos 穿越和
-                // fid 扫描。直领是快路，给 30 秒硬超时。
+                // 直接递给守护进程。拿到令牌该条就结束，不跑 photos 穿越。
                 let directBox = RouteResultBox()
                 let directSem = DispatchSemaphore(value: 0)
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -195,17 +249,16 @@ struct ContentView: View {
                     appendLog("【直领失败】\(r.label)：\(directBox.value?["error"] as? String ?? directBox.value?["detail"] as? String ?? "未知原因")，退备胎路。")
                 }
 
-                // 第二步·备胎路：直领没拿到才跑（容器/照片走 photos 穿越路，
-                // 索引/Library 走 fid 路，含 inode 扫描）。每条路一个硬超时：
-                // 垫层万一卡死，界面也能脱身报失败，绝不无限「拿令牌中」。
-                // 索引路含扫描，预算放宽到 120 秒。
+                // 第二步·备胎路：直领没拿到才跑，走 photos 穿越路（真机实证
+                // 可通）。给 30 秒硬超时：垫层万一卡死，界面也能脱身报失败，
+                // 绝不无限「拿令牌中」。
                 let box = RouteResultBox()
                 let sem = DispatchSemaphore(value: 0)
                 DispatchQueue.global(qos: .userInitiated).async {
                     box.value = hd_export_token_route(r.path, r.route)
                     sem.signal()
                 }
-                let budget: TimeInterval = r.route == "fid" ? 120 : 30
+                let budget: TimeInterval = 30
                 if sem.wait(timeout: .now() + budget) == .timedOut {
                     appendLog("【失败】\(r.label)备胎路：超过 \(Int(budget)) 秒没跑完，放弃等待（后台那趟可能还在跑，不影响本条记账）。")
                     continue
@@ -223,9 +276,9 @@ struct ContentView: View {
             setMainState {
                 self.busy = false
                 let n = self.tokens.count
-                appendLog("===== 结束：四条中拿到 \(n) 条 =====")
+                appendLog("===== 结束：备胎路拿到 \(n) 条 =====")
                 if n > 0 {
-                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，四条全导入。")
+                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，两条全导入。")
                 } else {
                     appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
                 }
@@ -265,7 +318,7 @@ struct ContentView: View {
         return true
     }
 
-    /// 复制：四条令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
+    /// 复制：拿到的令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。
     private func copyTokens() {
         guard !tokens.isEmpty else { return }
         var lines: [String] = []
