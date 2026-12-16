@@ -122,7 +122,8 @@ enum MirrorRoutes {
         // 七牛云（win97-catalog 专属国内加速）：测试域名是 HTTP，得配 ATS 例外；
         // 国内优先走它，断了自动切回原来那 7 条；国外不用它。
         // 注意：七牛云空间里必须已经传好目录文件，没传好之前别推这版（会先 404 再回落）。
-        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com/\(cleanPath)"
+        let qiniuPath = cleanPath.hasPrefix("wallpapers/") ? String(cleanPath.dropFirst("wallpapers/".count)) : cleanPath
+        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com/\(qiniuPath)"
         let ordered: [String]
         if prefersCNMirror {
             // 七牛云只镜像 win97-catalog 这个仓库（main 分支），别的仓库不加。
