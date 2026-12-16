@@ -128,7 +128,7 @@ enum MirrorRoutes {
         if prefersCNMirror {
             // 七牛云只镜像 win97-catalog 这个仓库（main 分支），别的仓库不加。
             if slug == "zylovehh/win97-catalog", branch == "main" {
-                ordered = [qiniu, ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+                ordered = [jsDelivr, gcore, jsdMirror, ghFast, ghProxy, ghProxyNet, qiniu, raw]
             } else {
                 ordered = [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
             }
@@ -155,7 +155,7 @@ enum MirrorRoutes {
         let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com"
         if prefersCNMirror {
             if slug == "zylovehh/win97-catalog", branch == "main" {
-                return [qiniu, ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+                return [jsDelivr, gcore, jsdMirror, ghFast, ghProxy, ghProxyNet, qiniu, raw]
             }
             return [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
         } else {
