@@ -1574,10 +1574,28 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             if (p2.count >= 4) { bm = b2; blob = p2[1]; dom = p2[3]; }
         }
 
-        // 候选四（本仓新增，最后手段）：完全不用真实 FileProvider 载体。拿本地造的
-        // 书签当结构底子，硬塞一条 0x2070：blob 按上游分析 daemon 不验（结构上必须
-        // 有），domain 用本 App 自己的数据容器 UUID（LocalStorage 的真实 domain）。
-        // 伪造书签的 provider/item 由 ProbeProviderDomain 再改，所以这里只搭骨架。
+        // 候选四（照 HotBox 的 adoptSelfCarrier）：自己容器永远在沙盒里可见，
+        // 给它造真书签、从 0x2070 记录里提取真实 blob 和 LocalStorage domain，
+        // 全程不用假成分（假 blob 在 27.3 真机被 daemon 拒）。后续重建的
+        // provider/item 由 ProbeProviderDomain 再改，这里只定载体骨架。
+        if (!bm) {
+            NSString *home = NSHomeDirectory();
+            NSData *selfBm = BookmarkFor(home, nil);
+            NSData *rec = selfBm.length ? BMRecordFor(selfBm, 0x2070, NULL) : nil;
+            NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
+            NSArray *p = [fpid componentsSeparatedByString:@"/"];
+            if (p.count >= 4 && p[1].length && p[3].length) {
+                bm = selfBm; blob = p[1]; dom = p[3];
+                L(@"carrier: self carrier from own container (%lu B, blob %lu chars, domain %@)",
+                  (unsigned long)selfBm.length, (unsigned long)blob.length, dom);
+            } else {
+                L(@"carrier: self carrier unavailable (bookmark %@, 0x2070 %@)",
+                  selfBm.length ? @"built" : @"failed", rec ? @"unusable" : @"absent");
+            }
+        }
+
+        // 候选五（旧兜底，保留）：真载体拿不到才用假 blob 硬塞 0x2070。
+        // 27.3 真机实证 daemon 会拒假 blob，仅作最后手段。
         if (!bm) {
             NSString *home = NSHomeDirectory();
             NSString *ownDomain = home.lastPathComponent;
