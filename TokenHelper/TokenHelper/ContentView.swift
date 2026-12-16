@@ -27,6 +27,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     /// 页面日志（最近 400 行）。
@@ -45,6 +46,11 @@ struct ContentView: View {
     /// 分享日志的 txt 文件（sheet 弹出系统分享面板用）。
     @State private var shareFileURL: URL?
     @State private var showShareSheet = false
+    /// 导入真载体的文件选择器与导入状态。
+    @State private var showCarrierPicker = false
+    @State private var carrierImported = false
+    /// 照参考探测的手动选目录：选个文件夹，系统选择器发的书签当真载体。
+    @State private var showFolderPicker = false
 
     /// 领权目标：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     /// 容器/照片走 photos 穿越路（真机反复实证可通）；Library 走
@@ -61,6 +67,8 @@ struct ContentView: View {
     private let titleIdle = "拿令牌"
     private let titleBusy = "拿令牌中…"
     private let titleCopy = "复制"
+    private let titleImportCarrier = "导入载体（有真载体文件时先点这个）"
+    private let titlePickFolder = "选目录当载体（照参考探测：先手动选个文件夹）"
     private let titleShare = "分享"
     private let iconShare = "square.and.arrow.up"
     private let iconExpanded = "chevron.down"
@@ -87,6 +95,27 @@ struct ContentView: View {
                 }
                 .disabled(tokens.isEmpty)
                 .buttonStyle(HelperButtonStyle())
+
+                Button {
+                    showFolderPicker = true
+                } label: {
+                    Text(titlePickFolder).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HelperButtonStyle())
+
+                Button {
+                    showCarrierPicker = true
+                } label: {
+                    Text(titleImportCarrier).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HelperButtonStyle())
+
+                if carrierImported {
+                    Text("真载体已装入（重启也生效），拿令牌会优先用它。")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if !tokens.isEmpty {
                     Text(tokens.count == 2
@@ -141,6 +170,22 @@ struct ContentView: View {
             .padding()
             .navigationTitle("令牌助手")
             .onAppear(perform: onFirstAppear)
+            .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url):
+                    adoptPickedFolder(url)
+                case .failure(let err):
+                    appendLog("【选目录】没选成：\(err.localizedDescription)")
+                }
+            }
+            .fileImporter(isPresented: $showCarrierPicker, allowedContentTypes: [.data]) { result in
+                switch result {
+                case .success(let url):
+                    importCarrier(from: url)
+                case .failure(let err):
+                    appendLog("【导入载体】没选成文件：\(err.localizedDescription)")
+                }
+            }
             .sheet(isPresented: $showShareSheet) {
                 if let url = shareFileURL {
                     ActivityView(items: [url])
@@ -228,7 +273,7 @@ struct ContentView: View {
                 if n > 0 {
                     appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，\(n) 条全导入。")
                 } else {
-                    appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
+                    appendLog("一条都没拿到：看上面各路卡在哪一步；有真载体文件就先「导入载体」再跑一遍。")
                 }
                 // 载体书签自动共享：拿令牌过程里垫层已造好载体（Mobile Documents
                 // 书签），把它原样写到「文件」App 可见的 SharedToken 目录，
@@ -264,6 +309,51 @@ struct ContentView: View {
             return false
         }
         return true
+    }
+
+    /// 照参考探测的手动选目录：系统文件选择器挑个文件夹，选择器发的书签是
+    /// 系统亲手写的真载体（27.3 只认这种，自造的被拒），装为最高优先载体后
+    /// 自动重跑拿令牌。选哪个文件夹都行，参考探测也是这么拿真载体的。
+    private func adoptPickedFolder(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let bm = try url.bookmarkData()
+            let res = hd_import_carrier(bm)
+            if (res?["ok"] as? Bool) == true {
+                setMainState {
+                    self.carrierImported = true
+                    appendLog("【选目录】真载体装好了（来自 \(url.lastPathComponent)，blob \(res?["blobChars"] as? Int ?? 0) 字符），自动重跑拿令牌。")
+                }
+                fetchAll()
+            } else {
+                appendLog("【选目录】装失败：\(res?["error"] as? String ?? "未知原因")")
+            }
+        } catch {
+            appendLog("【选目录】书签造不出来：\(error.localizedDescription)")
+        }
+    }
+
+    /// 导入真载体：读用户选的载体文件，字节原样交给垫层校验装入（解析 0x2070、
+    /// 落盘 ImportedCarrier.bookmark），成功后自动重跑拿令牌——真载体优先于
+    /// 本地自造，27.3 上这是唯一能过的起点（参考探测正是吃现成真载体）。
+    private func importCarrier(from url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            appendLog("【导入载体】文件读不动：\(url.lastPathComponent)")
+            return
+        }
+        let res = hd_import_carrier(data)
+        if (res?["ok"] as? Bool) == true {
+            setMainState {
+                self.carrierImported = true
+                appendLog("【导入载体】真载体装好了（blob \(res?["blobChars"] as? Int ?? 0) 字符，domain \(res?["domain"] as? String ?? "?")），自动重跑拿令牌。")
+            }
+            fetchAll()
+        } else {
+            appendLog("【导入载体】装失败：\(res?["error"] as? String ?? "未知原因")")
+        }
     }
 
     /// 复制：拿到的令牌合并成一份（每行一条带前缀），壁纸匣按行解析、分开存。

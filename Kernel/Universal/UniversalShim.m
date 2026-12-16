@@ -1139,7 +1139,7 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
         NSMutableString *err = [NSMutableString stringWithFormat:@"%@没拿到令牌：%@", route,
                                 [fails componentsJoinedByString:@"；"]];
         if (siriPresent)
-            [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];
+            [err appendString:@"。真机实证带不带 Siri 权限都能通，卡住多半是载体——有真载体文件就先「导入载体」再跑。"];
         return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
     } @catch (NSException *ex) {
         L(@"  路线 %@ 异常：%@", route ?: @"?", ex.reason ?: ex.name);
@@ -1519,12 +1519,44 @@ NSDictionary *hd_inode_sweep(unsigned long long maxInodes, double seconds) {
               @"elapsed": @(el), @"categories": catsOut, @"paths": completed };
 }
 
+/// 外部导入的真载体（hd_import_carrier 装入）。27.3 真机实证：自造骨架会被
+/// daemon 拒，唯一硬通货是有真权限的 App 写出的真载体书签——参考探测正是
+/// 启动时从共享位置读现成载体才 3/3 全通。导入后优先于一切本地候选。
+static NSData *gImportedCarrierBM = nil;
+static NSString *gImportedCarrierBlob = nil;
+static NSString *gImportedCarrierDomain = nil;
+
 /// A carrier bookmark plus the two identifier components we must reuse verbatim: the
 /// prefix (ignored by the daemon but structurally required) and a REAL domain UUID.
 static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) {
+    // 候选零（外部导入，最高优先）：本会话导入的真载体立即生效；冷启动的
+    // 落盘载体在下面 once 块里读回，同样排在所有本地候选之前。
+    if (gImportedCarrierBM) {
+        if (outBM) *outBM = gImportedCarrierBM;
+        if (outBlob) *outBlob = gImportedCarrierBlob;
+        if (outDomain) *outDomain = gImportedCarrierDomain;
+        return YES;
+    }
     static NSData *bm; static NSString *blob, *dom;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 候选零点（落盘导入）：上次会话导入过的真载体原样读回，优先于本地自造。
+        NSString *impPath = [NSHomeDirectory()
+            stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
+        NSData *imp = [NSData dataWithContentsOfFile:impPath];
+        if (imp.length) {
+            NSData *irec = BMRecordFor(imp, 0x2070, NULL);
+            NSString *ifpid = irec ? [[NSString alloc] initWithData:irec encoding:NSUTF8StringEncoding] : nil;
+            NSArray *ip = [ifpid componentsSeparatedByString:@"/"];
+            if (ip.count >= 4 && [ip[1] length] && [ip[3] length]) {
+                bm = imp; blob = ip[1]; dom = ip[3];
+                L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
+                  (unsigned long)imp.length, (unsigned long)blob.length, dom);
+            } else {
+                L(@"carrier: imported file present but unusable (0x2070 %@)",
+                  irec ? @"unusable" : @"absent");
+            }
+        }
         NSString *mobileDocs = @"/private/var/mobile/Library/Mobile Documents";
         NSString *cloudDocs = [mobileDocs stringByAppendingString:@"/com~apple~CloudDocs"];
         NSString *e = nil;
@@ -2035,6 +2067,30 @@ const char *hd_export_carrier_b64(void) {
     NSString *b64 = [bm base64EncodedStringWithOptions:0];
     if (b64.length == 0) return NULL;
     return strdup(b64.UTF8String);
+}
+
+// 从文件导入真载体：字节原样吃进（如参考探测导出的载体文件），解析 0x2070
+// 拿 blob 和 domain，装为最高优先载体，并落盘到 Documents/ImportedCarrier.bookmark
+// 供冷启动读回。结构不合法（无可用 0x2070）则拒绝装入、不落盘。
+NSDictionary *hd_import_carrier(NSData *data) {
+    L(@"import_carrier -> %lu bytes", (unsigned long)data.length);
+    if (data.length < 64)
+        return @{ @"ok": @NO, @"error": @"文件太小，不像载体书签" };
+    NSData *rec = BMRecordFor(data, 0x2070, NULL);
+    NSString *fpid = rec ? [[NSString alloc] initWithData:rec encoding:NSUTF8StringEncoding] : nil;
+    NSArray *p = [fpid componentsSeparatedByString:@"/"];
+    if (p.count < 4 || [p[1] length] == 0 || [p[3] length] == 0)
+        return @{ @"ok": @NO, @"error": @"书签里没有可用的载体记录（0x2070），不是真载体文件" };
+    gImportedCarrierBM = [data copy];
+    gImportedCarrierBlob = [p[1] copy];
+    gImportedCarrierDomain = [p[3] copy];
+    NSString *path = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
+    [data writeToFile:path options:NSDataWritingAtomic error:NULL];
+    L(@"carrier: imported from file (%lu B, blob %lu chars, domain %@)",
+      (unsigned long)data.length, (unsigned long)gImportedCarrierBlob.length, gImportedCarrierDomain);
+    return @{ @"ok": @YES, @"blobChars": @(gImportedCarrierBlob.length),
+              @"domain": gImportedCarrierDomain };
 }
 
 

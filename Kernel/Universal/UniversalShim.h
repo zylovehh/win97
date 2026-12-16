@@ -62,4 +62,8 @@ NSArray<NSString *> *hd_read_log_file(NSUInteger maxLines);
 // 令牌助手用它把书签写到「文件」App 可见的共享位置，供探测工具自动采用。
 const char * _Nullable hd_export_carrier_b64(void);
 
+// 本仓新增：从文件导入真载体（如参考探测导出的载体文件）。字节原样吃进、
+// 解析 0x2070 装为最高优先载体并落盘；结构不合法返回 ok=NO。
+NSDictionary *hd_import_carrier(NSData *data);
+
 #endif /* UniversalShim_h */
