@@ -62,3 +62,29 @@ workflows:
           ls -l TokenHelper-unsigned.ipa
     artifacts:
       - TokenHelper-unsigned.ipa
+  zhushou-unsigned:
+    name: hotg0g unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build (unsigned)
+        script: xcodebuild -project Zhushou/Zhushou.xcodeproj -target Zhushou -configuration Release -sdk iphoneos SYMROOT=build CODE_SIGNING_ALLOWED=NO
+      - name: Package unsigned IPA
+        script: |
+          APP_PATH="Zhushou/build/Release-iphoneos/Zhushou.app"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload Zhushou-unsigned.ipa
+          ls -l Zhushou-unsigned.ipa
+    artifacts:
+      - Zhushou-unsigned.ipa
