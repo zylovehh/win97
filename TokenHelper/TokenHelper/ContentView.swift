@@ -293,16 +293,20 @@ struct ContentView: View {
 
     /// 自签载体：给自己的沙盒主目录造书签（options 0，不经文件选择器），
     /// 书签自带 0x2070 真记录。装好后自动重跑。
+    /// C 调用放后台线程：启动自动跑占着垫层锁时，主线程点按钮不再卡死没反应。
     private func adoptSelfCarrier() {
-        let res = hd_adopt_self_carrier()
-        if (res?["ok"] as? Bool) == true {
-            setMainState {
-                self.carrierMissing = false
-                appendLog("【自签载体】真载体装好了（blob \(res?["blobChars"] as? Int ?? 0) 字符，domain \(res?["domain"] as? String ?? "?")），自动重跑拿令牌。")
+        appendLog("【自签载体】开跑…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = hd_adopt_self_carrier()
+            DispatchQueue.main.async {
+                if (res?["ok"] as? Bool) == true {
+                    self.carrierMissing = false
+                    appendLog("【自签载体】真载体装好了（blob \(res?["blobChars"] as? Int ?? 0) 字符，domain \(res?["domain"] as? String ?? "?")），自动重跑拿令牌。")
+                    self.fetchAll()
+                } else {
+                    appendLog("【自签载体】装失败：\(res?["error"] as? String ?? "未知原因")")
+                }
             }
-            fetchAll()
-        } else {
-            appendLog("【自签载体】装失败：\(res?["error"] as? String ?? "未知原因")")
         }
     }
 
