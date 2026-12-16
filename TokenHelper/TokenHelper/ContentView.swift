@@ -1,7 +1,8 @@
 // ContentView.swift
 // 令牌助手界面：打开自动拿 + 手动重跑按钮 + 复制按钮 + 详细日志。
 // 领权流程照参考探测实证的走法（V1.3 载体穿越直取）：
-// 打开 App 自动开跑，容器/照片两条直接走 photos 穿越路——参考探测的
+// 打开 App 自动开跑，容器/照片走 photos 穿越路、Library 走 LocalStorage
+// fid 路——参考探测的
 // 3/3 从来不是直领拿到的：它的容器/Media 走照片提供器穿越，Library 走
 // LocalStorage fid；根路径书签直领系统不认（真机实证 EPERM），整条去掉。
 // 每条独立记账，互不连累。
@@ -10,8 +11,8 @@
 // 复制格式（每行一条，壁纸匣「导入令牌」按行解析）：
 //   container=<容器路令牌>
 //   media=<照片路令牌>
-// （fid=/library= 两行不再产出：fid 路真机一直领不到，已去掉；
-//   壁纸匣侧的解析保留，旧粘贴不受影响。）
+//   library=<Library路令牌>（LocalStorage fid 路，真机实证可通；
+//   打容器方向的 fid 路一直被拒，不保留。壁纸匣侧解析不变。）
 // 日志分环节记录（连接 → 载体穿越 → 令牌导出），
 // 每一步通不通、卡在哪一步、错误码是什么都上屏。
 // 日志区默认折叠（点「运行日志」展开/收起），「分享」按钮把落盘日志
@@ -45,12 +46,14 @@ struct ContentView: View {
     @State private var shareFileURL: URL?
     @State private var showShareSheet = false
 
-    /// 穿越目标：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
-    /// fid 路真机一直领不到（反复重试仍被拒），整条去掉：只留
-    /// 容器/照片两条，都走 photos 穿越路（参考探测实证可通）。
+    /// 领权目标：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
+    /// 容器/照片走 photos 穿越路（真机反复实证可通）；Library 走
+    /// LocalStorage fid 路（真机实证可通，205 字节可写令牌）。
+    /// 打容器方向的 fid 路真机一直被拒，不保留。
     private let routes: [(label: String, path: String, route: String, prefix: String)] = [
         ("容器路", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
         ("照片路", "/private/var/mobile/Media", "photos", "media"),
+        ("Library路", "/private/var/mobile/Library", "fid", "library"),
     ]
 
     // 界面文案：V1.1 实证直接写在视图里的字面量会被编译丢掉（二进制里
@@ -169,7 +172,8 @@ struct ContentView: View {
     /// 一键拿令牌：照参考探测实证的走法，直接跑载体穿越路（photos 路）。
     /// 参考探测的 3/3 从来不是直领拿到的——它的容器/Media 走照片提供器穿越，
     /// Library 走 LocalStorage fid；整根直领是系统不认的路，已去掉。
-    /// 容器/照片两条各自独立记账，每条 30 秒硬超时。
+    /// 三条各自独立记账：容器/照片 30 秒硬超时，Library 的 fid 路
+    /// 含编号扫描，放宽到 120 秒。
     private func fetchAll() {
         guard !busy else { return }
         busy = true
@@ -188,7 +192,8 @@ struct ContentView: View {
             }
             appendLog("【连接】成功，载体穿越开跑。")
 
-            // 容器/照片两条，直接走 photos 穿越路（参考探测实证的走法，
+            // 三条依次跑：容器/照片走 photos 穿越路，Library 走 LocalStorage
+            // fid 路（参考探测实证的走法，
             // 真机反复验证可通）。每条路一个硬超时：垫层万一卡死，界面也能
             // 脱身报失败，绝不无限「拿令牌中」。
             appendLog("----- 载体穿越路开始 -----")
@@ -200,7 +205,8 @@ struct ContentView: View {
                     box.value = hd_export_token_route(r.path, r.route)
                     sem.signal()
                 }
-                let budget: TimeInterval = 30
+                // Library 的 fid 路含编号扫描，预算放宽到 120 秒。
+                let budget: TimeInterval = r.route == "fid" ? 120 : 30
                 if sem.wait(timeout: .now() + budget) == .timedOut {
                     appendLog("【失败】\(r.label)：超过 \(Int(budget)) 秒没跑完，放弃等待（后台那趟可能还在跑，不影响本条记账）。")
                     continue
@@ -220,7 +226,7 @@ struct ContentView: View {
                 let n = self.tokens.count
                 appendLog("===== 结束：拿到 \(n) 条令牌 =====")
                 if n > 0 {
-                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，两条全导入。")
+                    appendLog("点「复制」→ 壁纸匣「状态 › 导入令牌」粘贴一次，\(n) 条全导入。")
                 } else {
                     appendLog("一条都没拿到：看上面各路卡在哪一步，或按提示关掉签名里的 Siri 权限重签再试。")
                 }
