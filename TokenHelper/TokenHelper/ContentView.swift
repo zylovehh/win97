@@ -51,6 +51,8 @@ struct ContentView: View {
     @State private var carrierImported = false
     /// 照参考探测的手动选目录：选个文件夹，系统选择器发的书签当真载体。
     @State private var showFolderPicker = false
+    /// 启动时还没有真载体：先引导选目录，不自动开跑。
+    @State private var carrierMissing = false
 
     /// 领权目标：界面名 / 目标路径 / 路线标识 / 剪贴板前缀。
     /// 容器/照片走 photos 穿越路（真机反复实证可通）；Library 走
@@ -80,6 +82,13 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 Button {
+                    showFolderPicker = true
+                } label: {
+                    Text(titlePickFolder).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HelperButtonStyle())
+
+                Button {
                     fetchAll()
                 } label: {
                     Text(busy ? titleBusy : titleIdle)
@@ -97,18 +106,18 @@ struct ContentView: View {
                 .buttonStyle(HelperButtonStyle())
 
                 Button {
-                    showFolderPicker = true
-                } label: {
-                    Text(titlePickFolder).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(HelperButtonStyle())
-
-                Button {
                     showCarrierPicker = true
                 } label: {
                     Text(titleImportCarrier).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(HelperButtonStyle())
+
+                if carrierMissing {
+                    Text("第一步：先点「选目录当载体」挑个文件夹，装好真证再拿令牌。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if carrierImported {
                     Text("真载体已装入（重启也生效），拿令牌会优先用它。")
@@ -194,13 +203,27 @@ struct ContentView: View {
         }
     }
 
-    /// 首次出现：读回上次运行日志，然后照既定路数自动开跑一次
-    /// （打开 App 就自动执行，不用点按钮；busy 防重复触发）。
+    /// 首次出现：读回上次运行日志。有真载体（选过目录/导入过）才自动开跑；
+    /// 没有就先停在「选目录」这一步引导用户，顺序别颠倒——先拿真证再跑路。
     private func onFirstAppear() {
         loadPreviousRun()
         guard !autoStarted else { return }
         autoStarted = true
-        fetchAll()
+        if Self.hasImportedCarrier() {
+            carrierImported = true
+            fetchAll()
+        } else {
+            carrierMissing = true
+            appendLog("第一步：点「选目录当载体」挑个文件夹（系统亲手发的真证，27.3 只认这个），装好自动开跑。")
+        }
+    }
+
+    /// 是否已有落盘的真载体（选目录/导入载体都会写到这个文件）。
+    static func hasImportedCarrier() -> Bool {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        else { return false }
+        return FileManager.default.fileExists(
+            atPath: docs.appendingPathComponent("ImportedCarrier.bookmark").path)
     }
 
     /// 启动时把上次运行的落盘日志读回日志区（最近 100 行）。
@@ -323,6 +346,7 @@ struct ContentView: View {
             if (res?["ok"] as? Bool) == true {
                 setMainState {
                     self.carrierImported = true
+                    self.carrierMissing = false
                     appendLog("【选目录】真载体装好了（来自 \(url.lastPathComponent)，blob \(res?["blobChars"] as? Int ?? 0) 字符），自动重跑拿令牌。")
                 }
                 fetchAll()
@@ -348,6 +372,7 @@ struct ContentView: View {
         if (res?["ok"] as? Bool) == true {
             setMainState {
                 self.carrierImported = true
+                self.carrierMissing = false
                 appendLog("【导入载体】真载体装好了（blob \(res?["blobChars"] as? Int ?? 0) 字符，domain \(res?["domain"] as? String ?? "?")），自动重跑拿令牌。")
             }
             fetchAll()
