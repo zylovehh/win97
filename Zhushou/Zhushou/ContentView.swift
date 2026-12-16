@@ -118,17 +118,11 @@ struct ContentView: View {
     private var header: some View {
         ZStack {
             VStack(spacing: 6) {
-                if finished && allPass {
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(LinearGradient(colors: [Color(red: 0.30, green: 0.45, blue: 0.95), Color(red: 0.55, green: 0.35, blue: 0.90)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 40, height: 40)
-                            .overlay(Image(systemName: "key.fill").font(.system(size: 20)).foregroundStyle(.white))
-                        Text(textTitle)
-                            .font(.system(size: 40, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                } else {
+                HStack(spacing: 10) {
+                    Image("KeyIcon")
+                        .resizable().scaledToFill()
+                        .frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
                     Text(textTitle)
                         .font(.system(size: 40, weight: .bold))
                         .foregroundStyle(.white)
