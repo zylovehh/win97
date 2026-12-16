@@ -757,6 +757,7 @@ struct RouteStatusPage: View {
     @AppStorage("win97-preferred-route") private var preferred = ""
     @AppStorage("win97-catalog-server") private var catalogServer = ""
     @State private var results: [String: String] = [:]
+    @State private var delays: [String: Int] = [:]
     @State private var testing = false
     let routes: [(String,String,String)] = [
         ("自动（默认）","","按默认优先级"),
@@ -779,6 +780,7 @@ struct RouteStatusPage: View {
                             Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Circle().fill(delays[r.1] == nil ? Color.gray : (delays[r.1]! < 0 ? Color.gray : (delays[r.1]! > 1500 ? Color.yellow : Color.green))).frame(width: 12, height: 12)
                         if preferred == r.1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
@@ -799,11 +801,13 @@ struct RouteStatusPage: View {
         Task {
             for r in routes where !r.2.isEmpty && r.2.hasPrefix("http") {
                 let start = Date()
-                var req = URLRequest(url: URL(string: r.2)!); req.timeoutInterval = 10
+                var req = URLRequest(url: URL(string: r.2 + "?ts=\(Int(Date().timeIntervalSince1970))")!, cachePolicy: .reloadIgnoringLocalCacheData); req.timeoutInterval = 10
                 if let (_, resp) = try? await URLSession.shared.data(for: req),
                    (resp as? HTTPURLResponse)?.statusCode == 200 {
-                    results[r.1] = String(format: "通 · %.1f 秒", Date().timeIntervalSince(start))
-                } else { results[r.1] = "不通" }
+                    let ms = Int(Date().timeIntervalSince(start) * 1000)
+                    delays[r.1] = ms
+                    results[r.1] = String(format: "通 · %d 毫秒", ms)
+                } else { delays[r.1] = -1; results[r.1] = "不通" }
             }
             testing = false
         }
