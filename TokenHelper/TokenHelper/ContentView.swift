@@ -42,9 +42,8 @@ struct ContentView: View {
     @State private var sharedCarrierWritten = false
     /// 日志区默认折叠，点标题展开/收起。
     @State private var logExpanded = false
-    /// 分享日志的 txt 文件（sheet 弹出系统分享面板用）。
+    /// 分享日志的 txt 文件（最近一次导出的落盘位置）。
     @State private var shareFileURL: URL?
-    @State private var showShareSheet = false
     /// 启动时还没有真载体：先引导自签，不自动开跑。
     @State private var carrierMissing = false
 
@@ -158,16 +157,6 @@ struct ContentView: View {
             .padding()
             .navigationTitle("令牌助手")
             .onAppear(perform: onFirstAppear)
-            // 分享面板单独挂到独立的隐藏节点上（同一视图节点挂多个 presentation
-            // 会互相吞掉——真机实证：选择器能弹、分享面板永远不弹）。
-            .background(
-                Color.clear
-                    .sheet(isPresented: $showShareSheet) {
-                        if let url = shareFileURL {
-                            ActivityView(items: [url])
-                        }
-                    }
-            )
         }
     }
 
@@ -351,7 +340,25 @@ struct ContentView: View {
             return
         }
         shareFileURL = file
-        showShareSheet = true
+        presentShareSheet(file)
+    }
+
+    /// 直接在顶层视图控制器上弹系统分享面板（不再经 SwiftUI sheet 包装——
+    /// 真机实证：sheet 里包 UIActivityViewController 只出空白卡片）。
+    private func presentShareSheet(_ file: URL) {
+        let scenes = UIApplication.shared.connectedScenes
+        guard let window = scenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow }),
+              var top = window.rootViewController else {
+            appendLog("分享面板弹不出来：找不到窗口")
+            return
+        }
+        while let p = top.presentedViewController { top = p }
+        let vc = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = top.view
+        top.present(vc, animated: true)
     }
 
     private func appendLog(_ line: String) {
@@ -369,18 +376,6 @@ struct ContentView: View {
 /// 单条路的结果盒子：后台线程写入，超时等待方读取。
 private final class RouteResultBox {
     var value: [AnyHashable: Any]?
-}
-
-/// 系统分享面板的 SwiftUI 包装：分享 txt 文件用。
-/// iPad 上默认走 popover，给个空 sourceView 防止缺锚点崩溃。
-private struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        vc.popoverPresentationController?.sourceView = UIView()
-        return vc
-    }
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 /// 按钮样式：玻璃胶囊（iOS 26+），低版本回退半透明白胶囊。
