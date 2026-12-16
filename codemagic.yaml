@@ -43,3 +43,22 @@ workflows:
           ls -l Win97-unsigned.ipa
     artifacts:
       - Win97-unsigned.ipa
+  token-helper-unsigned:
+    name: TokenHelper unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build (unsigned)
+        script: xcodebuild -project TokenHelper/TokenHelper.xcodeproj -target TokenHelper -configuration Release -sdk iphoneos SYMROOT=build CODE_SIGNING_ALLOWED=NO
+      - name: Package unsigned IPA
+        script: |
+          APP_PATH="TokenHelper/build/Release-iphoneos/TokenHelper.app"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload TokenHelper-unsigned.ipa
+          ls -l TokenHelper-unsigned.ipa
+    artifacts:
+      - TokenHelper-unsigned.ipa
