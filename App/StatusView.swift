@@ -774,13 +774,14 @@ struct RouteStatusPage: View {
             Button(testing ? "测速中…" : "测一下各线路") { test() }.buttonStyle(.borderedProminent).disabled(testing)
             ForEach(routes, id: \.1) { r in
                 Button { preferred = r.1 } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        Circle().fill(routeColor(r.1)).frame(width: 10, height: 10)
+                            .shadow(color: routeColor(r.1).opacity(0.8), radius: 4)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(r.0).font(.headline)
-                            Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(.secondary)
+                            Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(routeColor(r.1))
                         }
                         Spacer()
-                        Circle().fill(delays[r.1] == nil ? Color.gray : (delays[r.1]! < 0 ? Color.gray : (delays[r.1]! > 3000 ? Color.red : (delays[r.1]! > 1500 ? Color.yellow : Color.green)))).frame(width: 12, height: 12)
                         if preferred == r.1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                     }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
@@ -795,6 +796,13 @@ struct RouteStatusPage: View {
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
         .navigationTitle("下载线路")
+    }
+    func routeColor(_ key: String) -> Color {
+        guard let ms = delays[key] else { return .gray }
+        if ms < 0 { return .gray }
+        if ms > 3000 { return .red }
+        if ms > 1500 { return .yellow }
+        return .green
     }
     func test() {
         testing = true
