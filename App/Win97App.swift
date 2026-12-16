@@ -532,15 +532,24 @@ struct UpdateSheet: View {
         downloading = true
         downloadError = nil
         defer { downloading = false }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("Win97-\(remote.tag)-unsigned.ipa")
-            try data.write(to: dest, options: .atomic)
-            downloadedIPA = dest
-        } catch {
-            downloadError = "安装包没下下来：\(error.localizedDescription)，稍后再试。"
+        let fileName = url.lastPathComponent
+        var urls = MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/\(fileName)")
+        if !urls.contains(url) { urls.insert(url, at: 0) }
+        var lastError: Error?
+        for candidate in urls {
+            do {
+                var request = URLRequest(url: candidate)
+                request.timeoutInterval = 60
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200, data.count > 100_000 else { continue }
+                let dest = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Win97-\(remote.tag)-unsigned.ipa")
+                try data.write(to: dest, options: .atomic)
+                downloadedIPA = dest
+                return
+            } catch { lastError = error }
         }
+        downloadError = "安装包没下下来：\(lastError?.localizedDescription ?? "所有线路都不可用")，稍后再试。"
     }
 }
 
