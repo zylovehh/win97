@@ -293,7 +293,7 @@ struct ContentView: View {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("令牌助手日志.txt")
         do {
-            try Data(header + body).write(to: file, options: .atomic)
+            try Data((header + body).utf8).write(to: file, options: .atomic)
         } catch {
             appendLog("日志导出失败：\(error.localizedDescription)")
             return
