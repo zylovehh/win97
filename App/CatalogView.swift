@@ -439,7 +439,7 @@ struct CatalogView: View {
 
     /// 网格内容顶边要让开的高度：搜索 + 分类（+ 管理员行）展开时的总高。
     /// 内容垫这么高，顶栏浮在内容上边那一截正好盖住让开的空位；
-    /// 上滑时封面从分类栏下边穿过去（分类栏没实心底），但 ScrollView
+    /// 上滑时封面从分类栏下边穿过去（吸顶后分类栏带模糊底，字看得清），但 ScrollView
     /// 的框在药丸下边，封面结构上进不了药丸那一排。
     private var catalogHeaderTopInset: CGFloat {
         var height: CGFloat = 6 + 48 + 36 + 8
@@ -771,7 +771,7 @@ struct CatalogView: View {
     /// 从 discoverView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
     private var discoverFilterHeader: some View {
         // 上滑收起进度：搜索栏和管理员行按进度缩高淡出，分类栏顺势
-        // 顶到药丸下边固定；分类栏本身没实心底，封面从它下边穿过去看得见。
+        // 顶到药丸下边固定；吸顶后分类栏垫一层模糊底，封面穿过去时字不透。
         let collapse = catalogHeaderCollapse
         return VStack(spacing: 0) {
             // 搜索栏：高 40 + 下边 8 间距，一起按进度收没。
@@ -790,7 +790,9 @@ struct CatalogView: View {
             .clipped()
             .allowsHitTesting(collapse < 0.5)
 
-            // 分类栏：一直留着，上滑后就贴在药丸下边。
+            // 分类栏：一直留着，上滑后就贴在药丸下边。吸顶时垫模糊底
+            // （ultraThinMaterial 按收起进度淡入，另压一点黑），封面从
+            // 下边穿过去时分类字不透、不影响观看；没上滑时没底，跟原来一样。
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { category in
@@ -802,6 +804,13 @@ struct CatalogView: View {
                 .padding(.horizontal)
             }
             .frame(height: 36)
+            .background {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color.black.opacity(0.18)
+                }
+                .opacity(collapse)
+            }
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
             // 跟搜索栏一样上滑收起、回顶回来，不挡封面穿分类。
