@@ -1238,7 +1238,7 @@ private struct ImportDetailView: View {
                     .staggerAppear(index: 2)
 
                     HStack(spacing: 10) {
-                        Button(depthBusy ? "正在开启…" : (info.hasRenderingConfiguration ? "重新开启深景" : "开启深景")) { Task { await runEnableDepth() } }
+                        Button(depthBusy ? "正在开启…" : "开启深景") { Task { await runEnableDepth() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
                             .buttonStyle(PolishPressStyle())
