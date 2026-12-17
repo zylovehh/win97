@@ -24,14 +24,10 @@ jobs:
         run: xcodebuild -version
 
       - name: Build (unsigned)
-        run: >
-          xcodebuild
-          -project Zhushou/Zhushou.xcodeproj
-          -target Zhushou
-          -configuration Release
-          -sdk iphoneos
-          SYMROOT=build
-          CODE_SIGNING_ALLOWED=NO
+        run: |
+          set -o pipefail
+          xcodebuild -project Zhushou/Zhushou.xcodeproj -target Zhushou -configuration Release -sdk iphoneos SYMROOT=build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|warning: .*unused" || true
+          grep -q "BUILD SUCCEEDED" build.log
 
       - name: Package unsigned IPA
         run: |
