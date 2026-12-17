@@ -1338,8 +1338,13 @@ static void BMExtractBlobDomain(NSData *rec, NSString **outBlob, NSString **outD
     NSString *blob = @"", *dom = @"";
     if (fpid.length) {
         NSArray *p = [fpid componentsSeparatedByString:@"/"];
+        // 真机实证两种都能用：fp:/blob/prov/dom/item 和 fp:/blob/prov//fid=N
+        //（dom 槽空、item 是 fid=编号——用户导入的真载体就是这种）。只要
+        // blob 在，身份就可用；dom 尽力而为，探测拼 fpid 时另传。
         if (p.count >= 4 && [p[1] length] && [p[3] length]) {
             blob = p[1]; dom = p[3];
+        } else if (p.count >= 5 && [p[1] length] && [p[4] length]) {
+            blob = p[1]; dom = [p[3] length] ? p[3] : p[2];
         }
     }
     if (outBlob) *outBlob = blob;
@@ -1607,9 +1612,13 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             if (irec) {
                 NSString *iblob = nil, *idom = nil;
                 BMExtractBlobDomain(irec, &iblob, &idom);
-                bm = imp; blob = iblob; dom = idom;
-                L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
-                  (unsigned long)imp.length, (unsigned long)blob.length, dom);
+                if (iblob.length) {
+                    bm = imp; blob = iblob; dom = idom;
+                    L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
+                      (unsigned long)imp.length, (unsigned long)blob.length, dom);
+                } else {
+                    L(@"carrier: imported file present but 0x2070 has no usable blob");
+                }
             } else {
                 L(@"carrier: imported file present but no 0x2070 record");
             }
@@ -1630,6 +1639,7 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 if (crec) {
                     NSString *cblob = nil, *cdom = nil;
                     BMExtractBlobDomain(crec, &cblob, &cdom);
+                    if (cblob.length == 0) continue;
                     bm = cb; blob = cblob; dom = cdom;
                     L(@"carrier: shared carrier loaded from %@ (%lu B, blob %lu chars, domain %@)",
                       cp, (unsigned long)cb.length, (unsigned long)blob.length, dom);
@@ -1650,10 +1660,12 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         if (rec) {
             NSString *rb = nil, *rd = nil;
             BMExtractBlobDomain(rec, &rb, &rd);
-            blob = rb; dom = rd;
-            bm = b;
-            L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
-              (unsigned long)b.length, (unsigned long)blob.length);
+            if (rb.length) {
+                blob = rb; dom = rd;
+                bm = b;
+                L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
+                  (unsigned long)b.length, (unsigned long)blob.length);
+            }
         } else if (b.length) {
             L(@"carrier: CloudDocs bookmark built but no 0x2070");
         }
@@ -1668,10 +1680,12 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             if (prec) {
                 NSString *rb = nil, *rd = nil;
                 BMExtractBlobDomain(prec, &rb, &rd);
-                blob = rb; dom = rd;
-                bm = pb;
-                L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
-                  (unsigned long)pb.length, (unsigned long)blob.length);
+                if (rb.length) {
+                    blob = rb; dom = rd;
+                    bm = pb;
+                    L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
+                      (unsigned long)pb.length, (unsigned long)blob.length);
+                }
             } else {
                 L(@"carrier: Mobile Documents bookmark %@, 0x2070 %@",
                   pb.length ? @"built" : @"failed", @"absent");
@@ -1689,8 +1703,10 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
             if (rec2) {
                 NSString *rb = nil, *rd = nil;
                 BMExtractBlobDomain(rec2, &rb, &rd);
-                blob = rb; dom = rd;
-                bm = b2;
+                if (rb.length) {
+                    blob = rb; dom = rd;
+                    bm = b2;
+                }
             }
         }
 
@@ -1704,11 +1720,15 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 NSData *srec = BMRecordForEither(selfBm, 0x2070);
                 NSString *rb = nil, *rd = nil;
                 BMExtractBlobDomain(srec, &rb, &rd);
-                blob = rb; dom = rd;
-                bm = selfBm;
-                L(@"carrier: self carrier from own container (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
-                  (unsigned long)selfBm.length, srec ? @"present" : @"absent",
-                  (unsigned long)blob.length, dom);
+                if (rb.length) {
+                    blob = rb; dom = rd;
+                    bm = selfBm;
+                    L(@"carrier: self carrier from own container (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
+                      (unsigned long)selfBm.length, srec ? @"present" : @"absent",
+                      (unsigned long)blob.length, dom);
+                } else {
+                    L(@"carrier: self carrier bookmark has no usable blob, skipped");
+                }
             } else {
                 L(@"carrier: self carrier unavailable (bookmark failed)");
             }
@@ -2203,6 +2223,12 @@ NSDictionary *hd_adopt_self_carrier(void) {
     NSData *rec = BMRecordForEither(bm, 0x2070);
     NSString *blob = @"", *dom = @"";
     BMExtractBlobDomain(rec, &blob, &dom);
+    // 0x2070 里解析不出 blob 的书签（如自签主目录的 0x2070 是二进制）装进去
+    // 只会占住最高优先候选、把能用的兜底链全堵死——不装、不落盘，让探测走
+    // 后面的候选链（真机实证：免载体候选链 3/3 全通）。
+    if (blob.length == 0)
+        return @{ @"ok": @NO,
+                  @"error": @"这本书签里没有可用的 FileProvider 身份（0x2070 解析不出 blob），不装入" };
     gImportedCarrierBM = [bm copy];
     gImportedCarrierBlob = blob;
     gImportedCarrierDomain = dom;
@@ -2234,6 +2260,10 @@ NSDictionary *hd_import_carrier(NSData *data) {
         return @{ @"ok": @NO, @"error": @"这个文件夹没有 FileProvider id（书签里没有 0x2070 记录）" };
     NSString *blob = @"", *dom = @"";
     BMExtractBlobDomain(rec, &blob, &dom);
+    // 同自签载体：0x2070 在但解析不出 blob 的书签不装（会堵死兜底链）。
+    if (blob.length == 0)
+        return @{ @"ok": @NO,
+                  @"error": @"这个文件夹没有可用的 FileProvider 身份（0x2070 解析不出 blob）" };
     gImportedCarrierBM = [data copy];
     gImportedCarrierBlob = blob;
     gImportedCarrierDomain = dom;
