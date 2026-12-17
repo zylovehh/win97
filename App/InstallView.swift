@@ -4,6 +4,7 @@
 
 import SwiftUI
 import UIKit
+import WebKit
 
 enum PosterBoardLauncher {
     /// 唤出成功返回 true；接口不存在、类拿不到或调用报错一律 false，
