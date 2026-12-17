@@ -473,13 +473,17 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             return
         }
         player.updateMeters()
+        // 音量表读数跟着播放音量走：默认音量只有一成，读数被压低约 20 分贝，
+        // 律动量一直贴在低位，按钮看着就不动、飘音符也触发不了。
+        // 把音量压掉的分贝加回来，律动只跟歌曲本身强弱走，跟音量大小无关。
+        let volumeBoostDB = Float(-20 * log10(max(volume, 0.01)))
         // 所有声道都读，取最响的那个：平均电平看整体响度，峰值电平抓鼓点那一下。
         // 都是分贝（-160...0），-55dB 以下当没声，0dB 当满格；开方拉开小声段的差别。
         var avgDB: Float = -160
         var peakDB: Float = -160
         for ch in 0..<max(1, player.numberOfChannels) {
-            avgDB = max(avgDB, player.averagePower(forChannel: ch))
-            peakDB = max(peakDB, player.peakPower(forChannel: ch))
+            avgDB = max(avgDB, player.averagePower(forChannel: ch) + volumeBoostDB)
+            peakDB = max(peakDB, player.peakPower(forChannel: ch) + volumeBoostDB)
         }
         func norm(_ db: Float) -> Double {
             let v = min(1, max(0, (Double(db) + 55) / 55))

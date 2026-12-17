@@ -1593,7 +1593,7 @@ private struct MusicBounceButton: View {
     /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
     /// 停歌回 1 倍原大小。
     private var iconScale: CGFloat {
-        player.isPlaying ? 0.88 + pulse * 0.34 : 1
+        player.isPlaying ? 0.84 + pulse * 0.48 : 1
     }
 
     var body: some View {
@@ -1612,13 +1612,13 @@ private struct MusicBounceButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // 不挂隐式动画：律动量本身已经平滑、每 0.03 秒刷新，
+            // 再套弹簧会被新值不断打断重启，幅度被吃掉看着不动。直接跟值走。
             .scaleEffect(reduceMotion ? 1 : iconScale)
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: pulse)
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: player.isPlaying)
         }
         // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in
-            if player.isPlaying, !reduceMotion, player.beatPulse > 0.55 { spawnNote() }
+            if player.isPlaying, !reduceMotion, player.beatPulse > 0.32 { spawnNote() }
         }
         // 停歌/暂停：飘着的小音符马上消失，不等它们自己飘完。
         .onChange(of: player.isPlaying) { _, playing in
@@ -1661,7 +1661,8 @@ private struct FloatingNoteView: View {
     var body: some View {
         Text(note.symbol)
             .font(.system(size: 20, weight: .bold))
-            .foregroundStyle(.red)
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
             .opacity(opacity)
             .rotationEffect(.degrees(tilt))
             .offset(x: note.x + x, y: y)
