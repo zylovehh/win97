@@ -66,7 +66,7 @@ func ALGetGrappaToken(
 
 /// 全页背景：仓库里 App/app-background.jpg（网页上传的原图），
 /// 各页根视图垫在它上面，卡片用半透明底，背景才透得出来。
-/// 找不到图时回退纯黑，不会闪白屏。
+/// 找不到图时回退深蓝渐变 + 光晕，不会闪白屏。
 /// 图只解一次：static 只初始化一次，第一次用到时解开，之后各页复用同一张，
 /// 不再每次 body 都重新读盘解图（切页签时主线程上不再重复解图）。
 struct AppBackgroundView: View {
@@ -83,13 +83,37 @@ struct AppBackgroundView: View {
         if theme.themeID != .default {
             // 非默认主题：主题渐变 + 光晕（ThemeBackgroundView 里画）。
             ThemeBackgroundView()
-        } else if let image = Self.backgroundImage {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
         } else {
-            Color.black.ignoresSafeArea()
+            // 默认主题：背景图接近纯黑，液态玻璃没东西可折射、看着发灰。
+            // 图上叠一层提亮的深蓝底 + 彩色光晕（蓝/青/紫/粉紫，浓度压住别太亮），
+            // 原图纹理还透得出来，按钮走到哪都有颜色可透。图找不到时同一套底兜底，
+            // 不再纯黑。
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#0C1734"), Color(hex: "#15264C")],
+                               startPoint: .top, endPoint: .bottom)
+                if let image = Self.backgroundImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .opacity(0.55)
+                }
+                GeometryReader { geo in
+                    Circle().fill(Color(hex: "#2F6BFF8C")).frame(width: 400, height: 400).blur(radius: 85)
+                        .position(x: 30, y: 80)
+                    Circle().fill(Color(hex: "#00C2FF70")).frame(width: 380, height: 380).blur(radius: 85)
+                        .position(x: geo.size.width - 20, y: 180)
+                    Circle().fill(Color(hex: "#7A5CFF61")).frame(width: 400, height: 400).blur(radius: 90)
+                        .position(x: 20, y: geo.size.height - 70)
+                    Circle().fill(Color(hex: "#E05CFF47")).frame(width: 340, height: 340).blur(radius: 85)
+                        .position(x: geo.size.width - 10, y: geo.size.height * 0.52)
+                    Circle().fill(Color(hex: "#00C2FF40")).frame(width: 340, height: 340).blur(radius: 95)
+                        .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
+                }
+                LinearGradient(colors: [.white.opacity(0.07), .clear],
+                               startPoint: .top, endPoint: .center)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 }

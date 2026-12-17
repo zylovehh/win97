@@ -79,9 +79,9 @@ enum BuiltinThemes {
     static let midnight = ThemeDefinition(
         id: "midnight", name: "深蓝渐变",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#05070F"), backgroundBottom: Color(hex: "#0B1226"),
-            glows: [Color(hex: "#2F6BFF9E"), Color(hex: "#00C2FF66"), Color(hex: "#7A5CFF55"), Color(hex: "#00E0B03A")],
-            accent: Color(hex: "#5AA9FF"), card: Color(hex: "#1A2A5C33"), plain: Color(hex: "#05070F")),
+            backgroundTop: Color(hex: "#0C1734"), backgroundBottom: Color(hex: "#15264C"),
+            glows: [Color(hex: "#2F6BFFC2"), Color(hex: "#00C2FF94"), Color(hex: "#7A5CFF85"), Color(hex: "#E05CFF5C")],
+            accent: Color(hex: "#5AA9FF"), card: Color(hex: "#1A2A5C33"), plain: Color(hex: "#0C1734")),
         light: ThemeVariant(
             backgroundTop: Color(hex: "#EEF3FF"), backgroundBottom: Color(hex: "#DCE6FF"),
             glows: [Color(hex: "#7FA8FF80"), Color(hex: "#7FE0FF60"), Color(hex: "#B9A8FF55"), Color(hex: "#7FF0D040")],
@@ -100,9 +100,9 @@ enum BuiltinThemes {
     static let sunset = ThemeDefinition(
         id: "sunset", name: "暖橙渐变",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#140806"), backgroundBottom: Color(hex: "#2A0F12"),
-            glows: [Color(hex: "#FF6A3DA0"), Color(hex: "#FF2E7A70"), Color(hex: "#FFC24A55"), Color(hex: "#B34DFF3A")],
-            accent: Color(hex: "#FF8A4C"), card: nil, plain: Color(hex: "#140806")),
+            backgroundTop: Color(hex: "#221008"), backgroundBottom: Color(hex: "#3D1822"),
+            glows: [Color(hex: "#FF6A3DC2"), Color(hex: "#FF2E7A94"), Color(hex: "#FFC24A7A"), Color(hex: "#B34DFF5C")],
+            accent: Color(hex: "#FF8A4C"), card: nil, plain: Color(hex: "#221008")),
         light: ThemeVariant(
             backgroundTop: Color(hex: "#FFF4EC"), backgroundBottom: Color(hex: "#FFE3D6"),
             glows: [Color(hex: "#FFAA7A80"), Color(hex: "#FF8AB560"), Color(hex: "#FFD27A55"), Color(hex: "#D9A6FF40")],
@@ -120,9 +120,9 @@ enum BuiltinThemes {
     static let forest = ThemeDefinition(
         id: "forest", name: "森林渐变",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#06120A"), backgroundBottom: Color(hex: "#0A1F14"),
-            glows: [Color(hex: "#2ECC719E"), Color(hex: "#00E5A066"), Color(hex: "#A8E06355"), Color(hex: "#34D3993A")],
-            accent: Color(hex: "#4ADE80"), card: Color(hex: "#1A3A2A33"), plain: Color(hex: "#06120A")),
+            backgroundTop: Color(hex: "#0B2114"), backgroundBottom: Color(hex: "#143824"),
+            glows: [Color(hex: "#2ECC71C2"), Color(hex: "#00E5A094"), Color(hex: "#A8E0637A"), Color(hex: "#2DD4BF5C")],
+            accent: Color(hex: "#4ADE80"), card: Color(hex: "#1A3A2A33"), plain: Color(hex: "#0B2114")),
         light: ThemeVariant(
             backgroundTop: Color(hex: "#EFFBF3"), backgroundBottom: Color(hex: "#DCF5E4"),
             glows: [Color(hex: "#86EFAC80"), Color(hex: "#5EEAD460"), Color(hex: "#BEF26455"), Color(hex: "#6EE7B740")],
@@ -191,8 +191,8 @@ final class ThemeManager: ObservableObject {
             // 默认不套主题：给一套 App 原来的深色，背景图那页自己处理。
             return ThemeDefinition(
                 id: "default", name: "默认",
-                dark: ThemeVariant(backgroundTop: Color(hex: "#171A21"), backgroundBottom: Color(hex: "#101218"),
-                                   glows: [Color(hex: "#78829659"), Color(hex: "#5A647866"), Color(hex: "#46506440"), Color(hex: "#646E8233")],
+                dark: ThemeVariant(backgroundTop: Color(hex: "#1D2433"), backgroundBottom: Color(hex: "#141B2B"),
+                                   glows: [Color(hex: "#2F6BFF8C"), Color(hex: "#00C2FF70"), Color(hex: "#7A5CFF61"), Color(hex: "#E05CFF47")],
                                    accent: Color(hex: "#0A84FF"), card: nil, plain: Color(hex: "#000000")),
                 light: ThemeVariant(backgroundTop: .white, backgroundBottom: Color(hex: "#F2F2F7"),
                                     glows: [], accent: Color(hex: "#0A84FF"), card: nil, plain: .white),
@@ -201,9 +201,9 @@ final class ThemeManager: ObservableObject {
             let c = customColor
             return ThemeDefinition(
                 id: "custom", name: "自定颜色",
-                dark: ThemeVariant(backgroundTop: Color(hex: "#0B0F1C"), backgroundBottom: Color(hex: "#070A12"),
-                                   glows: [c.opacity(0.62), c.opacity(0.40), c.opacity(0.33), c.opacity(0.23)],
-                                   accent: c, card: nil, plain: Color(hex: "#070A12")),
+                dark: ThemeVariant(backgroundTop: Color(hex: "#131C36"), backgroundBottom: Color(hex: "#0E1730"),
+                                   glows: [c.opacity(0.76), c.opacity(0.58), c.opacity(0.50), c.opacity(0.38)],
+                                   accent: c, card: nil, plain: Color(hex: "#131C36")),
                 light: ThemeVariant(backgroundTop: Color(hex: "#F2F4F8"), backgroundBottom: Color(hex: "#E8ECF2"),
                                     glows: [c.opacity(0.50), c.opacity(0.38), c.opacity(0.33), c.opacity(0.25)],
                                     accent: c, card: nil, plain: .white),
@@ -273,15 +273,25 @@ struct ThemeBackgroundView: View {
                         LinearGradient(
                             colors: [variant.backgroundTop, variant.backgroundBottom],
                             startPoint: .top, endPoint: .bottom)
+                        // 彩色光晕衬液态玻璃：底太暗、光晕躲屏外时玻璃没东西可折射，
+                        // 看着就是一块灰。光晕拉进屏内、放大糊开，中间再补一团淡的，
+                        // 按钮走到哪都有颜色可透；浓度压住，别太亮抢字。
                         // 四团光晕：左上、右上、左下、右中。
-                        Circle().fill(variant.glows[0]).frame(width: 300, height: 300).blur(radius: 70)
-                            .position(x: -10, y: 10)
-                        Circle().fill(variant.glows[1]).frame(width: 300, height: 300).blur(radius: 70)
-                            .position(x: geo.size.width + 20, y: 40)
-                        Circle().fill(variant.glows[2]).frame(width: 300, height: 300).blur(radius: 70)
-                            .position(x: 0, y: geo.size.height + 20)
-                        Circle().fill(variant.glows[3]).frame(width: 300, height: 300).blur(radius: 70)
-                            .position(x: geo.size.width + 30, y: geo.size.height * 0.42)
+                        Circle().fill(variant.glows[0]).frame(width: 400, height: 400).blur(radius: 85)
+                            .position(x: 30, y: 80)
+                        Circle().fill(variant.glows[1]).frame(width: 380, height: 380).blur(radius: 85)
+                            .position(x: geo.size.width - 20, y: 180)
+                        Circle().fill(variant.glows[2]).frame(width: 400, height: 400).blur(radius: 90)
+                            .position(x: 20, y: geo.size.height - 70)
+                        Circle().fill(variant.glows[3]).frame(width: 340, height: 340).blur(radius: 85)
+                            .position(x: geo.size.width - 10, y: geo.size.height * 0.52)
+                        // 屏中淡光：详情页安装按钮、歌单卡都在中下段，补一团才有折射。
+                        Circle().fill(variant.glows[1].opacity(0.55))
+                            .frame(width: 340, height: 340).blur(radius: 95)
+                            .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
+                        // 顶部一层极淡的亮，玻璃上沿的高光才接得住背景。
+                        LinearGradient(colors: [.white.opacity(0.07), .clear],
+                                       startPoint: .top, endPoint: .center)
                     }
                 }
             }
