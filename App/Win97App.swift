@@ -308,6 +308,9 @@ struct RemoteVersion: Decodable {
     let installer: AppRelease?
     /// 镜像列表（服务器配置，挂了改这里不用发新版）；没有就用 App 内置兜底。
     let mirrors: MirrorList?
+    /// 注册/登录/投稿服务器地址（服务器配置，换域名改这里不用发新版）；
+    /// 没有就用 App 内置兜底。老 version.json 没有这节也能解。
+    let api: [String]?
     /// 钥匙助手那节（可选）：助手包直链，换助手只改服务器配置。
     let helper: AppRelease?
 
@@ -404,7 +407,7 @@ enum UpdateChecker {
                 request.timeoutInterval = 15
                 let (data, _) = try await URLSession.shared.data(for: request)
                 let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
-                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn)
+                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api)
                 return remote
             } catch {
                 continue

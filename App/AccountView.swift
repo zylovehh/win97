@@ -583,7 +583,7 @@ struct UserLoginView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
     private func auth(register: Bool) async {
-        let hosts = ["https://api.zytendies.cc.cd", "https://win97-submit.zy5226858.workers.dev"]
+        let hosts = MirrorConfig.api
         var lastError: Error?
         for host in hosts {
             let url = URL(string: host + "/" + (register ? "register" : "login"))!

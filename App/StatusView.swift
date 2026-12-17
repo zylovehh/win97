@@ -768,6 +768,7 @@ struct RouteStatusPage: View {
     @State private var testing = false
     let routes: [(String,String,String)] = [
         ("自动（默认）","","按默认优先级"),
+        ("腾讯加速","cdn.zytendies.cc.cd","https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("镜像一","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("镜像二","gcore.jsdelivr.net","https://gcore.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("镜像三","cdn.jsdmirror.com","https://cdn.jsdmirror.com/gh/zylovehh/win97-catalog@main/catalog.json"),

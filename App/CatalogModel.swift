@@ -112,13 +112,27 @@ enum MirrorConfig {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-cdn") ?? []
         return saved.isEmpty ? fallbackCDN : saved
     }
+    /// 注册/登录/投稿服务器地址：优先读服务器 version.json 里 api 那节
+    /// （每次打开 App 查更新时拉到就存本地），拉不到用内置兜底。
+    /// 以后换域名只改服务器配置，群友不用更新 App。
+    static let fallbackAPI = ["https://api.zytendies.cc.cd",
+                              "https://win97-submit.zy5226858.workers.dev"]
+    static var api: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-api-hosts") ?? []
+        return saved.isEmpty ? fallbackAPI : saved
+    }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?) {
+    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
         if let cdn, !cdn.isEmpty, cdn.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(cdn, forKey: "win97-mirror-cdn")
+        }
+        if let api, !api.isEmpty, api.allSatisfy({ $0.hasPrefix("https://") }) {
+            // 去掉末尾斜杠，免得拼地址时出现双斜杠。
+            let clean = api.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            UserDefaults.standard.set(clean, forKey: "win97-api-hosts")
         }
     }
 }

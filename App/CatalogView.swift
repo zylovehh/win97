@@ -3093,7 +3093,7 @@ struct SubmitWallpaperView: View {
     @State private var copied = false
 
     /// 投稿箱地址（云端小程序把关，包存七牛，管理员带密码审核）。
-    private let submitHosts = ["https://api.zytendies.cc.cd", "https://win97-submit.zy5226858.workers.dev"]
+    private var submitHosts: [String] { MirrorConfig.api }
 
     var body: some View {
         NavigationStack {

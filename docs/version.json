@@ -1,4 +1,8 @@
 {
+  "api": [
+    "https://api.zytendies.cc.cd",
+    "https://win97-submit.zy5226858.workers.dev"
+  ],
   "editor": {
     "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa",
     "number": 1.127,
