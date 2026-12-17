@@ -1500,6 +1500,9 @@ private struct LiquidGlassSegmented: ViewModifier {
 /// 形状是两头全圆的胶囊，玻璃透明，让底下的壁纸透出来。
 /// （internal：堆叠卡片的下载按钮也要用。）
 struct LiquidGlassBar: ViewModifier {
+    /// 满宽行（管理按钮等）在滚动里传 false，只留静态高光不抢上滑；
+    /// 小药丸（下载/播放按钮）保持 true，高光跟指尖。
+    var interactive: Bool = true
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
@@ -1510,7 +1513,7 @@ struct LiquidGlassBar: ViewModifier {
                     .clipShape(Capsule())
             }
         }
-        .lensGlass(Capsule())
+        .lensGlass(Capsule(), interactive: interactive)
     }
 }
 
@@ -1526,7 +1529,8 @@ private struct LiquidGlassSearch: ViewModifier {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
-        .lensGlass(RoundedRectangle(cornerRadius: 10))
+        // 搜索框在滚动内容里：静态高光，不抢上滑。
+        .lensGlass(RoundedRectangle(cornerRadius: 10), interactive: false)
     }
 }
 
@@ -2489,7 +2493,7 @@ private struct CatalogDetailView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .modifier(LiquidGlassBar())
+                        .modifier(LiquidGlassBar(interactive: false))
                         .buttonStyle(PressBounceButtonStyle())
                         .disabled(adminBusy)
                 }
@@ -2594,7 +2598,7 @@ private struct CatalogDetailView: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .modifier(LiquidGlassBar())
+            .modifier(LiquidGlassBar(interactive: false))
             .buttonStyle(PressBounceButtonStyle())
             .disabled(adminBusy)
     }

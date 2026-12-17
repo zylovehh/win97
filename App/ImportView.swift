@@ -22,7 +22,8 @@ private struct LiquidGlassCapsule: ViewModifier {
                 content.background(.white.opacity(0.06)).clipShape(Capsule())
             }
         }
-        .lensGlass(Capsule())
+        // 满宽胶囊在详情滚动里：静态高光，不抢上滑。
+        .lensGlass(Capsule(), interactive: false)
     }
 }
 

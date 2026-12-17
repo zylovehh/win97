@@ -706,7 +706,7 @@ struct CatalogPlaylistView: View {
                     } label: {
                         Label("添加本地歌曲", systemImage: "plus.circle")
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .playlistGlassCapsule(horizontalPadding: 14)
+                            .playlistGlassCapsule(horizontalPadding: 14, interactive: false)
                     }
                     .buttonStyle(PolishPressStyle())
                     .listRowBackground(Color.clear)
@@ -1012,10 +1012,10 @@ private struct SheetGlassBackground: ViewModifier {
 private extension View {
     /// 歌单里的液态玻璃胶囊：半透底 + 系统玻璃 + 透镜高光跟指尖偏折。
     /// 播放控制和添加本地歌曲共用，形状和透度保持一致。
-    func playlistGlassCapsule(horizontalPadding: CGFloat = 6) -> some View {
+    func playlistGlassCapsule(horizontalPadding: CGFloat = 6, interactive: Bool = true) -> some View {
         padding(.horizontal, horizontalPadding)
             .padding(.vertical, 9)
             .background(Color.white.opacity(0.08), in: Capsule())
-            .modifier(LiquidGlassBar())
+            .modifier(LiquidGlassBar(interactive: interactive))
     }
 }

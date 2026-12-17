@@ -21,7 +21,8 @@ struct GlassButtonStyle: ButtonStyle {
                     Capsule().fill(.white.opacity(0.06))
                 }
             }
-            .lensGlass(Capsule())
+            // 按钮在二级页滚动里：只留静态高光，挂拖动会吃掉上滑。
+            .lensGlass(Capsule(), interactive: false)
             // 点动特效：点下缩一点、松开弹簧弹回，跟底部 dock 栏的点动一样。
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.spring(response: 0.35, dampingFraction: 0.55), value: configuration.isPressed)

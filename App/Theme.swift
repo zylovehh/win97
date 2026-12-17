@@ -649,11 +649,14 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
                         .onChange(of: geo.size) { _, newSize in size = newSize }
                 }
             }
+            // 静态玻璃（滚动里的卡片）绝不挂拖动手势：满宽卡片一挂手势，
+            // 手指落在哪张卡上滚动就被它吃掉，整页上滑失效（状态页实测）。
+            // including .none 时手势根本不参与识别，滚动照常。
+            // 只有 interactive 的小件/固定栏才跟指尖。
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8, coordinateSpace: .local)
                     .onChanged { value in
-                        guard interactive, !reduceMotion,
-                              size.width > 0, size.height > 0 else { return }
+                        guard size.width > 0, size.height > 0 else { return }
                         touch = UnitPoint(
                             x: min(max(value.location.x / size.width, 0), 1),
                             y: min(max(value.location.y / size.height, 0), 1))
@@ -662,7 +665,8 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.60)) {
                             touch = nil
                         }
-                    })
+                    },
+                including: interactive && !reduceMotion ? .all : .none)
     }
 }
 
