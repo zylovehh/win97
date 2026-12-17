@@ -371,7 +371,10 @@ private struct StatusVPNPage: View {
     @State private var pairingChecking = false
 
     var body: some View {
-        ScrollView {
+        // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // 卡片 1：内置 VPN
                 VStack(alignment: .leading, spacing: 12) {
@@ -490,9 +493,10 @@ private struct StatusVPNPage: View {
                 .polishCard()
             }
             .padding()
-            .navigationTitle("回环 VPN")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .background(AppBackgroundView())
+        .navigationTitle("回环 VPN")
     }
 
     private func check() async {
@@ -557,32 +561,58 @@ struct StatusPairingPage: View {
     @State private var showPairingPicker = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(state.pairingDescription).font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("导入配对记录文件") { showPairingPicker = true }
-                    Button("删除") { state.removePairingFile() }
-                }.buttonStyle(GlassButtonStyle())
-                Button("下载 LocalDevVPN") {
-                    if let url = URL(string: "https://apps.apple.com/us/app/localdevvpn/id6755608044") {
-                        openURL(url)
+        // 背景单独铺满整屏垫最下层：这页内容又短又窄，背景挂滚动容器上
+        // 会跟着内容缩成一小块、不全屏。内容在背景上边滚。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            PolishIconBadge(systemName: "key")
+                            Text(state.pairingLoaded ? "已导入" : "未导入")
+                                .font(.headline)
+                            Spacer()
+                            Image(systemName: state.pairingLoaded ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                .foregroundStyle(state.pairingLoaded ? .green : .orange)
+                        }
+                        Text(state.pairingDescription).font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }.buttonStyle(GlassButtonStyle())
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .polishCard()
+                    HStack(spacing: 12) {
+                        Button { showPairingPicker = true } label: {
+                            Text("导入配对记录文件").frame(maxWidth: .infinity)
+                        }
+                        Button { state.removePairingFile() } label: {
+                            Text("删除").frame(maxWidth: .infinity)
+                        }
+                    }.buttonStyle(GlassButtonStyle())
+                    Button {
+                        if let url = URL(string: "https://apps.apple.com/us/app/localdevvpn/id6755608044") {
+                            openURL(url)
+                        }
+                    } label: {
+                        Text("下载 LocalDevVPN").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding()
-            .navigationTitle("配对记录")
-            .sheet(isPresented: $showPairingPicker) {
-                DocumentPicker(contentTypes: [.propertyList]) { url in
-                    showPairingPicker = false
-                    Task { @MainActor in
-                        state.importPairingFile(from: url)
-                    }
+        }
+        .navigationTitle("配对记录")
+        .sheet(isPresented: $showPairingPicker) {
+            DocumentPicker(contentTypes: [.propertyList]) { url in
+                showPairingPicker = false
+                Task { @MainActor in
+                    state.importPairingFile(from: url)
                 }
             }
         }
-        .background(AppBackgroundView())
     }
 }
 
@@ -595,7 +625,10 @@ private struct StatusTokenPage: View {
     @State private var presence: (container: Bool, media: Bool, fid: Bool, library: Bool) = (false, false, false, false)
 
     var body: some View {
-        ScrollView {
+        // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("怎么拿令牌").font(.headline)
@@ -644,10 +677,11 @@ private struct StatusTokenPage: View {
                 .polishCard()
             }
             .padding()
-            .navigationTitle("导入令牌")
-            .onAppear { presence = UniversalChannel.importedTokenPresence }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .background(AppBackgroundView())
+        .navigationTitle("导入令牌")
+        .onAppear { presence = UniversalChannel.importedTokenPresence }
     }
 
     private func save() {
@@ -666,20 +700,47 @@ private struct StatusHistoryPage: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if state.installHistory.isEmpty {
-                    Text("还没有成功安装的记录。").foregroundStyle(.secondary).font(.caption)
-                } else {
-                    ForEach(state.installHistory, id: \.self) { uuid in
-                        Text(uuid).font(.caption).textSelection(.enabled)
+        // 背景单独铺满整屏垫最下层：没记录时内容就一行字，背景挂滚动容器上
+        // 会跟着内容缩成一小块、不全屏。内容在背景上边滚。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if state.installHistory.isEmpty {
+                        PolishEmptyState(systemName: "archivebox",
+                                         title: "还没有成功安装的记录",
+                                         subtitle: "装好一张壁纸后，这里会留下记录。")
+                            .polishCard()
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(state.installHistory.enumerated()), id: \.element) { index, uuid in
+                                HStack(spacing: 10) {
+                                    PolishIconBadge(systemName: "checkmark.circle")
+                                    Text(uuid)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .textSelection(.enabled)
+                                    Spacer()
+                                }
+                                .padding(.vertical, 10)
+                                if index < state.installHistory.count - 1 {
+                                    Divider().background(Color.white.opacity(0.08))
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .polishCard()
+                        Text("共 \(state.installHistory.count) 条")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding()
-            .navigationTitle("已安装记录")
         }
-        .background(AppBackgroundView())
+        .navigationTitle("已安装记录")
     }
 }
 
@@ -692,7 +753,10 @@ private struct StatusLogPage: View {
     @State private var logFileURL: URL?
 
     var body: some View {
-        ScrollView {
+        // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if !state.statusMessage.isEmpty {
                     Text(state.statusMessage).foregroundStyle(.red).font(.caption)
@@ -706,10 +770,13 @@ private struct StatusLogPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
-            .navigationTitle("应用失败异常诊断日志")
-            .onAppear {
-                logFileURL = InstallLog.shared.makeShareableLogFile()
+            .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .navigationTitle("应用失败异常诊断日志")
+        .onAppear {
+            logFileURL = InstallLog.shared.makeShareableLogFile()
+        }
             // 右上角一键分享：以 .txt 文件形式把完整日志发出去（发给妹妹看也行）；
             // 文件生成不了时退回分享页面上显示的文本，不让按钮变哑巴。
             .toolbar {
@@ -727,8 +794,6 @@ private struct StatusLogPage: View {
                     }
                 }
             }
-        }
-        .background(AppBackgroundView())
     }
 
 }
@@ -739,7 +804,10 @@ private struct AuthorPage: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ScrollView {
+        // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
+        ZStack {
+            AppBackgroundView()
+            ScrollView {
             VStack(spacing: 24) {
                 Image("AuthorAvatar")
                     .resizable()
@@ -766,9 +834,10 @@ private struct AuthorPage: View {
                 .buttonStyle(PolishPressStyle())
             }
             .padding()
-            .navigationTitle("作者")
+            .frame(maxWidth: .infinity)
+            }
         }
-        .background(AppBackgroundView())
+        .navigationTitle("作者")
     }
 }
 
@@ -789,7 +858,10 @@ struct RouteStatusPage: View {
         ("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
     ]
     var body: some View {
-        ScrollView { VStack(spacing: 10) {
+        // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
+        ZStack {
+            AppBackgroundView()
+            ScrollView { VStack(spacing: 10) {
             Button {
                 test()
             } label: {
@@ -855,7 +927,7 @@ struct RouteStatusPage: View {
             }.padding(12).polishCard(cornerRadius: 14)
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
-        .background(AppBackgroundView())
+        }
         .navigationTitle("下载线路")
     }
     func routeColor(_ key: String) -> Color {

@@ -3408,6 +3408,7 @@ private struct BatchImportRow: View {
 /// 管理员审核后进目录。QQ 交流群号可一键复制，去群里投稿也行。
 struct SubmitWallpaperView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = ThemeManager.shared
     @State private var packageURL: URL?
     @State private var packageName = ""
     @State private var title = ""
@@ -3425,61 +3426,110 @@ struct SubmitWallpaperView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("把你的好壁纸分享给群友。选好壁纸包点上传，管理员审核没问题就进目录，大家都能下。")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                TextField("壁纸名字", text: $title)
-                    .textFieldStyle(.roundedBorder)
-                TextField("你的昵称（选填）", text: $nick)
-                    .textFieldStyle(.roundedBorder)
-                Button {
-                    showingPicker = true
-                } label: {
-                    Label(packageName.isEmpty ? "选壁纸包（.tendies）" : packageName,
-                          systemImage: "doc.badge.plus")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                Button {
-                    showingPreviewPicker = true
-                } label: {
-                    Label(previewName.isEmpty ? "选预览视频/图（没有可不填）" : previewName,
-                          systemImage: "play.rectangle")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    Task { await upload() }
-                } label: {
-                    if uploading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
-                    } else {
-                        Label("上传投稿", systemImage: "square.and.arrow.up")
+            // 背景单独铺满整屏垫最下层，表单在上边滚，键盘弹起不挤压。
+            ZStack {
+                AppBackgroundView()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // 说明卡：图标 + 一句话，不再光秃秃一行灰字。
+                        HStack(alignment: .top, spacing: 12) {
+                            PolishIconBadge(systemName: "square.and.arrow.up")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("分享好壁纸").font(.headline)
+                                Text("选好壁纸包点上传，管理员审核没问题就进目录，大家都能下。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                        }
+                        .padding(14)
+                        .polishCard()
+
+                        glassField("壁纸名字", text: $title)
+                        glassField("你的昵称（选填）", text: $nick)
+
+                        pickRow(icon: "doc.badge.plus",
+                                title: packageName.isEmpty ? "选壁纸包" : "已选壁纸包",
+                                subtitle: packageName.isEmpty ? ".tendies 文件" : packageName,
+                                picked: !packageName.isEmpty) {
+                            showingPicker = true
+                        }
+                        pickRow(icon: "play.rectangle",
+                                title: previewName.isEmpty ? "选预览视频/图" : "已选预览",
+                                subtitle: previewName.isEmpty ? "没有可不填" : previewName,
+                                picked: !previewName.isEmpty) {
+                            showingPreviewPicker = true
+                        }
+
+                        Button {
+                            Task { await upload() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if uploading {
+                                    ProgressView().tint(.white).controlSize(.small)
+                                    Text("正在上传…")
+                                } else {
+                                    Image(systemName: "square.and.arrow.up")
+                                    Text("上传投稿")
+                                }
+                            }
+                            .font(.headline)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 14)
+                            .background(theme.accentGradient, in: Capsule())
+                            .shadow(color: theme.accentColor.opacity(0.35), radius: 10, y: 4)
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        .disabled(packageURL == nil || uploading)
+                        .opacity(packageURL == nil && !uploading ? 0.45 : 1)
+
+                        if !message.isEmpty {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: message.contains("成功")
+                                      ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                    .foregroundStyle(message.contains("成功") ? .green : .orange)
+                                Text(message)
+                                    .font(.subheadline)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                            }
+                            .padding(14)
+                            .polishCard()
+                        }
+
+                        // QQ 群条：整行卡片，复制按钮是小玻璃胶囊。
+                        HStack(spacing: 10) {
+                            Image("QqPenguinBlue")
+                                .resizable().scaledToFit()
+                                .frame(width: 26, height: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("QQ 交流群").font(.subheadline.weight(.semibold))
+                                Text("153226955").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(copied ? "已复制" : "复制群号") {
+                                UIPasteboard.general.string = "153226955"
+                                copied = true
+                                PolishHaptic.tap()
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.white.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+                            .buttonStyle(PolishPressStyle())
+                        }
+                        .padding(14)
+                        .polishCard()
                     }
+                    .padding(20)
+                    // iPad 上表单别拉满整屏宽，居中一列；手机上就是满宽。
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .disabled(packageURL == nil || uploading)
-                if !message.isEmpty {
-                    Text(message).font(.subheadline)
-                }
-                HStack(spacing: 12) {
-                    Text("QQ 交流群：153226955")
-                        .font(.subheadline)
-                    Button(copied ? "已复制" : "复制群号") {
-                        UIPasteboard.general.string = "153226955"
-                        copied = true
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Spacer()
+                .scrollDismissesKeyboard(.interactively)
             }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(AppBackgroundView())
             .navigationTitle("上传壁纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3503,6 +3553,47 @@ struct SubmitWallpaperView: View {
                 }
             }
         }
+    }
+
+    /// 玻璃输入框：跟主题走的半透底 + 发丝边，不再是系统黑框。
+    private func glassField(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField("", text: text,
+                  prompt: Text(placeholder).foregroundStyle(.white.opacity(0.55)))
+            .font(.body)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14).padding(.vertical, 13)
+            .background(Color.black.opacity(0.22),
+                        in: RoundedRectangle(cornerRadius: 14))
+            .background(theme.cardBackground(for: .dark),
+                        in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .stroke(.white.opacity(0.16), lineWidth: 1))
+    }
+
+    /// 选文件行：图标块 + 标题/文件名 + 右边箭头，选好变对勾。
+    private func pickRow(icon: String, title: String, subtitle: String,
+                         picked: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                PolishIconBadge(systemName: icon,
+                                tint: picked ? .green : nil)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Image(systemName: picked ? "checkmark.circle.fill" : "chevron.right")
+                    .foregroundStyle(picked ? .green : .secondary)
+                    .font(.caption)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .polishCard()
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(PolishPressStyle())
     }
 
     /// 把包传到投稿箱：名字、昵称、文件一起发，成功失败都给一句话。
