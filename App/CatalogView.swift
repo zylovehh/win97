@@ -850,9 +850,9 @@ struct CatalogView: View {
             .allowsHitTesting(collapse < 0.5)
             }
 
-            // 分类栏：一直留着，上滑后就贴在药丸下边。吸顶时垫模糊底
-            // （ultraThinMaterial 按收起进度淡入，另压一点黑），封面从
-            // 下边穿过去时分类字不透、不影响观看；没上滑时没底，跟原来一样。
+            // 分类栏：一直留着，上滑后就贴在药丸下边。吸顶时垫深模糊底
+            // （ultraThickMaterial 按收起进度快速淡入，另压一层黑），封面从
+            // 下边穿过去时基本透不出来，分类字清楚；没上滑时没底，跟原来一样。
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { category in
@@ -875,8 +875,8 @@ struct CatalogView: View {
                                             startPoint: .leading, endPoint: .trailing))
                                             .shadow(color: .blue.opacity(0.45), radius: 8, y: 3)
                                     } else {
-                                        Capsule().fill(.white.opacity(0.08))
-                                            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+                                        Capsule().fill(.white.opacity(0.14))
+                                            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
                                     }
                                 }
                                 .scaleEffect(selected ? 1.05 : 1.0)
@@ -892,12 +892,12 @@ struct CatalogView: View {
                 // 模糊底向上多盖 6pt 到药丸底边：封面穿分类时，
                 // 分类和药丸之间那条缝里也不露封面字。
                 ZStack {
-                    Rectangle().fill(.regularMaterial)
-                    Color.black.opacity(0.35)
+                    Rectangle().fill(.ultraThickMaterial)
+                    Color.black.opacity(0.55)
                 }
                 .frame(height: 42)
                 .offset(y: -3)
-                .opacity(min(1, collapse * 1.6))
+                .opacity(min(1, collapse * 2.5))
             }
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
