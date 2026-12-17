@@ -73,7 +73,6 @@ struct ContentView: View {
     private let textAllPass = "链路通"
     private let textPartial = "部分通"
     private let textPartialDetail = "应用容器或相册媒体没点亮："
-    private let textBrokenDetail = "本机这套签名下，链路断在下面某一步"
     private let textNoFpid = "这个文件夹没有 FileProvider id"
     private let textConsumeFail = "consume 返回 -1：路径越界或被拒"
     private let textSystemLibraryNote = "（系统资料库受数据保护，伪造不了，不影响使用）"
@@ -178,11 +177,13 @@ struct ContentView: View {
             Text(finished && allPass ? textLinked : textNotLinked)
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
-            Text(subtitleLine)
-                .font(.system(size: 17))
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if !subtitleLine.isEmpty {
+                Text(subtitleLine)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -199,7 +200,7 @@ struct ContentView: View {
             .filter { tokens[$0.prefix] == nil }
             .map { $0.label }
             .joined(separator: "、")
-        return tokens.isEmpty ? textBrokenDetail : textPartialDetail + lit
+        return tokens.isEmpty ? "" : textPartialDetail + lit
     }
 
     private var restoringText: String {
