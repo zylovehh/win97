@@ -768,8 +768,6 @@ static NSDictionary *ExportPreamble(NSString *path, NSData **outBM, BOOL *outSir
     NSDictionary *signing = hd_signing_info();
     L(@"  signing: %@", signing[@"summary"]);
     BOOL siriPresent = [signing[@"siriEntitlement"] isEqualToString:@"present"];
-    if (siriPresent)
-        L(@"  注意：签名里带 Siri 权限（重签工具塞入）。已验证能通的配置是关掉它——路都失败时，在签名工具里关掉 Siri 权限重签再试。");
     if (outSiriPresent) *outSiriPresent = siriPresent;
 
     if (outBM) {
@@ -1084,8 +1082,6 @@ static NSDictionary *ExportViaPhotos(NSString *path, NSMutableArray<NSString *> 
 static NSDictionary *ExportFailSummary(NSArray<NSString *> *fails, BOOL siriPresent) {
     NSMutableString *err = [NSMutableString stringWithFormat:@"全部路都没拿到令牌：%@",
                             [fails componentsJoinedByString:@"；"]];
-    if (siriPresent)
-        [err appendString:@"。签名里带 Siri 权限，先在签名工具里关掉它重签再试。"];
     return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
 }
 
@@ -1138,11 +1134,63 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
         if (r) return r;
         NSMutableString *err = [NSMutableString stringWithFormat:@"%@没拿到令牌：%@", route,
                                 [fails componentsJoinedByString:@"；"]];
-        if (siriPresent)
-            [err appendString:@"。真机实证带不带 Siri 权限都能通，卡住多半是载体——有真载体文件就先「导入载体」再跑。"];
         return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
     } @catch (NSException *ex) {
         L(@"  路线 %@ 异常：%@", route ?: @"?", ex.reason ?: ex.name);
+        return @{ @"ok": @NO, @"stage": @"exception",
+                  @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
+    }
+}
+
+
+// —— box 式三根直领（hotg0g 专用）：选载体文件夹 → 直接领容器/媒体/资料库
+// 三个根。链路三步：VoiceShortcuts XPC 连接 → FileProvider bookmark（载体
+// 重写 fpid 为 fid=<根 inode>）→ sandbox_extension_consume 消费并验读写。
+// 不走旧三条路、不扫 inode。返回每根的 ok/token/error。
+NSDictionary *hd_box_roots(void) {
+    @try {
+        ReconnectIfLost();
+        if (!gProxy) {
+            NSDictionary *c = hd_connect();
+            if (![c[@"ok"] boolValue])
+                return @{ @"ok": @NO, @"stage": @"connect",
+                          @"error": c[@"error"] ?: @"connect failed" };
+        }
+        NSData *carrier = nil; NSString *blob = nil, *dom = nil;
+        if (!FPCarrier(&carrier, &blob, &dom) || !blob.length)
+            return @{ @"ok": @NO, @"stage": @"carrier",
+                      @"error": @"还没有载体，先选择载体文件夹" };
+        L(@"【书签】载体已就绪（%lu B），开始领三个根", (unsigned long)carrier.length);
+        NSArray *roots = @[
+            @[@"container", @"/private/var/mobile/Containers/Data/Application"],
+            @[@"media", @"/private/var/mobile/Media"],
+            @[@"library", @"/private/var/mobile/Library"],
+        ];
+        NSMutableDictionary *out = [NSMutableDictionary dictionary];
+        BOOL all = YES;
+        for (NSArray *r in roots) {
+            NSString *key = r[0], *path = r[1];
+            NSString *err = nil;
+            NSDictionary *res = FidAttempt(path, &err);
+            NSString *tok = res[@"token"] ?: @"";
+            int64_t handle = -1;
+            BOOL rw = NO;
+            if (tok.length) {
+                handle = ConsumeScope([tok dataUsingEncoding:NSASCIIStringEncoding]);
+                NSDictionary *st = hd_status(path);
+                rw = [st[@"listable"] boolValue] || [st[@"readable"] boolValue];
+                L(@"【消费】%@ sandbox_extension_consume -> %lld，读写校验 %@",
+                  path, handle, rw ? @"通" : @"未通");
+            }
+            BOOL ok = tok.length && handle > 0 && rw;
+            if (!ok) all = NO;
+            out[key] = @{ @"ok": @(ok), @"token": ok ? tok : @"",
+                          @"error": ok ? @"" : (err ?: @"领权失败"),
+                          @"tokenBytes": res[@"tokenBytes"] ?: @0 };
+        }
+        out[@"ok"] = @(all);
+        return out;
+    } @catch (NSException *ex) {
         return @{ @"ok": @NO, @"stage": @"exception",
                   @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
     }

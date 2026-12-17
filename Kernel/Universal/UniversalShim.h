@@ -52,6 +52,8 @@ NSDictionary *hd_import_token(NSString *path, NSString *token);
 // 本仓新增：分路导出。route 取 @"direct"（直路）/ @"fid"（索引路）/ @"photos"（照片路），
 // 只跑指定的一条路，令牌格式与 hd_export_token 完全一致。
 NSDictionary *hd_export_token_route(NSString *path, NSString *route);
+// box 式三根直领（hotg0g）：载体 fid 重写直接领容器/媒体/资料库并消费验读写。
+NSDictionary *hd_box_roots(void);
 
 // 本仓新增：落盘日志。返回最近 maxLines 行（旧→新），读不到返回空数组。
 // 闪退后重开 App，界面用它把「上次运行」的日志显示出来。

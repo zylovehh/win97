@@ -48,10 +48,10 @@ struct ContentView: View {
     @State private var autoStarted = false
 
     /// 探测路：界面显示的路径 / 垫层拿令牌的目标路径 / 路线标识 / 剪贴板前缀。
-    private let probes: [(label: String, target: String, route: String, prefix: String)] = [
-        ("/private/var/mobile/Containers", "/private/var/mobile/Containers/Data/Application", "photos", "container"),
-        ("/private/var/mobile/Media", "/private/var/mobile/Media", "photos", "media"),
-        ("/private/var/mobile/Library", "/private/var/mobile/Library", "fid", "library"),
+    private let probes: [(label: String, prefix: String)] = [
+        ("/private/var/mobile/Containers", "container"),
+        ("/private/var/mobile/Media", "media"),
+        ("/private/var/mobile/Library", "library"),
     ]
 
     // 界面文案：照截图逐字。
@@ -263,7 +263,7 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            if !tokens.isEmpty { copyKeyButton }
+            if finished && allPass { copyKeyButton }
         }
     }
 
@@ -386,7 +386,7 @@ struct ContentView: View {
     private var bottomButtons: some View {
         VStack(spacing: 12) {
             Button {
-                if hasCarrier { runProbe() } else { adoptSelfCarrier() }
+                if hasCarrier { runProbe() } else { showPicker = true }
             } label: {
                 Label(textRerun, systemImage: "arrow.clockwise")
                     .font(.title3.weight(.bold))
@@ -446,8 +446,6 @@ struct ContentView: View {
             carrierPath = Self.rememberedCarrierPath()
             restoring = true
             runProbe()
-        } else {
-            adoptSelfCarrier()
         }
     }
 
@@ -474,28 +472,6 @@ struct ContentView: View {
         let fmt = DateFormatter()
         fmt.dateFormat = "MM-dd HH:mm"
         lastRun = fmt.string(from: Date())
-    }
-
-    /// 自签载体：给自己的沙盒主目录造书签（options 0，不经文件选择器），
-    /// 书签自带 0x2070 真记录。装好后自动开跑。
-    private func adoptSelfCarrier() {
-        appendLog("【自签载体】开跑…")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let res = hd_adopt_self_carrier()
-            DispatchQueue.main.async {
-                if (res?["ok"] as? Bool) == true {
-                    hasCarrier = true
-                    carrierPath = Self.rememberedCarrierPath()
-                    carrierError = ""
-                    appendLog("【自签载体】真载体装好了（blob \(res?["blobChars"] as? Int ?? 0) 字符，domain \(res?["domain"] as? String ?? "?")）。")
-                    runProbe()
-                } else {
-                    carrierError = textNoFpid
-                    appendLog("【自签载体】装失败：\(res?["error"] as? String ?? "未知原因")",
-                              icon: "exclamationmark.circle.fill", color: .red, label: "失败")
-                }
-            }
-        }
     }
 
     /// 文件夹选择器回包：把选中的文件夹书签吃进垫层当载体。
@@ -529,8 +505,7 @@ struct ContentView: View {
         }
     }
 
-    /// 一键探测：连接 → 书签 → 三条路逐条拿读写沙盒扩展（令牌）。
-    /// 每条路一个硬超时：垫层万一卡死，界面也能脱身报失败。
+    /// box 式流程：连接 → 载体书签 → 直接领三个根（消费验读写）。
     private func runProbe() {
         guard !running else { return }
         running = true
@@ -541,57 +516,29 @@ struct ContentView: View {
             hd_set_logger { line in
                 DispatchQueue.main.async { appendLog(line ?? "") }
             }
-            // 步骤一：VoiceShortcuts XPC。
             let conn = hd_connect()
             if (conn?["ok"] as? Bool) == true {
-                appendLog("【连接】resume 成功，daemon 接受本次连接",
+                appendLog("【连接】VoiceShortcuts XPC resume 成功，daemon 接受本次连接",
                           icon: "checkmark.circle.fill", color: .green, label: "成功")
             } else {
-                appendLog("【连接】resume 失败：签名档位不对，或 daemon 拒绝该进程",
+                appendLog("【连接】VoiceShortcuts XPC resume 失败",
                           icon: "xmark.circle.fill", color: .red, label: "失败")
-                for p in probes {
-                    appendLog("【跳过】\(p.label)：\(textSkipped)",
-                              icon: "xmark.circle.fill", color: .red, label: "失败")
-                }
                 self.finishProbe()
                 return
             }
-            // 步骤二：FileProvider bookmark（载体已在启动 / 自签时装好）。
-            appendLog("【书签】自带 bookmark 已就绪，fpid 重写完成",
+            appendLog("【书签】FileProvider bookmark 已就绪，fpid 重写完成",
                       icon: "checkmark.circle.fill", color: .green, label: "成功")
-            // 步骤三到五：三条探测路。
+            let res = hd_box_roots()
             for p in self.probes {
-                appendLog("----- \(p.label)开始（route \(p.route)）-----")
-                let box = RouteResultBox()
-                let sem = DispatchSemaphore(value: 0)
-                DispatchQueue.global(qos: .userInitiated).async {
-                    box.value = hd_export_token_route(p.target, p.route)
-                    sem.signal()
-                }
-                // Library 的 fid 路含编号扫描，预算放宽到 120 秒。
-                let budget: TimeInterval = p.route == "fid" ? 120 : 30
-                if sem.wait(timeout: .now() + budget) == .timedOut {
-                    appendLog("【失败】\(p.label)：超过 \(Int(budget)) 秒没跑完，放弃等待。",
-                              icon: "xmark.circle.fill", color: .red, label: "失败")
-                    continue
-                }
-                let res = box.value
-                if (res?["ok"] as? Bool) == true,
-                   let tok = res?["token"] as? String, !tok.isEmpty {
-                    self.setMainState {
-                        self.tokens[p.prefix] = tok
-                    }
-                    appendLog("【令牌】\(p.label)到手（\(res?["tokenClass"] as? String ?? "?")，\(res?["tokenBytes"] as? Int ?? 0) 字节）。",
+                let one = res?[p.prefix] as? [String: Any]
+                if (one?["ok"] as? Bool) == true,
+                   let tok = one?["token"] as? String, !tok.isEmpty {
+                    self.setMainState { self.tokens[p.prefix] = tok }
+                    appendLog("【消费】\(p.label) sandbox_extension_consume 成功，读写已授权",
                               icon: "checkmark.circle.fill", color: .green, label: "成功")
                 } else {
-                    appendLog("【失败】\(p.label)：\(res?["error"] as? String ?? res?["detail"] as? String ?? "未知原因")",
+                    appendLog("【失败】\(p.label)：\(one?["error"] as? String ?? res?["error"] as? String ?? "未知原因")",
                               icon: "xmark.circle.fill", color: .red, label: "失败")
-                }
-            }
-            // Library 通了补一条系统资料库说明（照参考探测逐字）。
-            self.setMainState {
-                if self.tokens["library"] != nil {
-                    self.appendLog(self.textSystemLibraryNote)
                 }
             }
             self.finishProbe()
