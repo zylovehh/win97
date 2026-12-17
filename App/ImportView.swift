@@ -75,7 +75,7 @@ private struct FlowingGlassEdge: View {
             ZStack {
                 // 光晕层：粗一点、糊开，玻璃边缘透光的感觉。
                 Capsule().stroke(flow, lineWidth: 3)
-                    .blur(radius: 5).opacity(0.8)
+                    .blur(radius: 3).opacity(0.35)
                 // 清晰边：真正环绕的那道流光。
                 Capsule().stroke(flow, lineWidth: 1.4)
                 // 顶部固定高光：光源在上，玻璃上沿永远亮一线。
@@ -90,19 +90,12 @@ private struct FlowingGlassEdge: View {
     }
 }
 
-/// 清透玻璃胶囊底：无染色，只有一层极淡的白和上沿微光，
-/// 底下的深色背景能透出来。选中药丸和安装按钮共用。
+/// 清透胶囊底：里边完全透明，不填色、不叠玻璃折射，
+/// 底下的背景原样透出来。选中药丸和安装按钮共用。
 private struct ClearGlassCapsuleFill: View {
     var body: some View {
         Capsule()
-            .fill(.white.opacity(0.05))
-            .overlay {
-                Capsule().fill(LinearGradient(
-                    stops: [.init(color: .white.opacity(0.10), location: 0),
-                            .init(color: .clear, location: 0.55)],
-                    startPoint: .top, endPoint: .bottom))
-            }
-            .clearGlassCapsule()
+            .fill(Color.clear)
     }
 }
 
@@ -1324,7 +1317,7 @@ private struct ImportDetailView: View {
                                                 // 选中药丸：清透无色玻璃，只有这里
                                                 // 有光圈环绕，切换时整颗滑过去。
                                                 ClearGlassCapsuleFill()
-                                                    .overlay { FlowingGlassEdge(colors: [.green, .cyan]) }
+                                                    .overlay { FlowingGlassEdge(colors: [.white, .white]) }
                                                     .matchedGeometryEffect(id: "methodPill", in: methodNS)
                                             }
                                         }
@@ -1336,9 +1329,9 @@ private struct ImportDetailView: View {
                             }
                         }
                         .padding(3)
-                        // 分段外框清透玻璃：不染色、不描边，
-                        // 选中药丸在玻璃槽里滑动。
-                        .clearGlassCapsule()
+                        // 分段外框里边完全透明：不叠玻璃折射，
+                        // 只留一圈淡淡发丝边，选中药丸在里边滑动。
+                        .overlay { Capsule().stroke(.white.opacity(0.15), lineWidth: 1) }
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
@@ -1372,9 +1365,10 @@ private struct ImportDetailView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        // 安装按钮清透无色玻璃：不染色、不环绕光圈，
-                        // 光圈只留给安装方式选中项。
+                        // 安装按钮里边完全透明：不填色、不环绕光圈，
+                        // 只留一圈淡淡发丝边认轮廓。
                         .background { ClearGlassCapsuleFill() }
+                        .overlay { Capsule().stroke(.white.opacity(0.22), lineWidth: 1) }
                         .opacity(state.packageData == nil ? 0.45 : 1)
                     }
                     .buttonStyle(PolishPressStyle())
