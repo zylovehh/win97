@@ -459,15 +459,6 @@ private struct StackCard: View {
             if contentOpacity > 0.02 {
                 VStack {
                     HStack {
-                        if coverVideoURL != nil {
-                            Button {
-                                playingVideo.toggle()
-                            } label: {
-                                Image(systemName: playingVideo ? "pause.fill" : "play.fill")
-                                    .foregroundStyle(.white)
-                            }
-                            .buttonStyle(RoundGlassButtonStyle())
-                        }
                         Spacer()
                         Button {
                             favorites.toggle(item.id)
@@ -483,6 +474,17 @@ private struct StackCard: View {
                             }
                             .buttonStyle(RoundGlassButtonStyle())
                             .disabled(adminBusy)
+                        }
+                        // 播放键在右上角：点一下播一遍，再点停住回到封面；
+                        // 播完自己停、回到封面，播放图标再现，不循环。
+                        if coverVideoURL != nil {
+                            Button {
+                                playingVideo.toggle()
+                            } label: {
+                                Image(systemName: playingVideo ? "pause.fill" : "play.fill")
+                                    .foregroundStyle(.white)
+                            }
+                            .buttonStyle(RoundGlassButtonStyle())
                         }
                     }
                     .padding(8)
@@ -506,26 +508,30 @@ private struct StackCard: View {
                             + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
                             .font(.caption).foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
-                        // 下载按钮只跟正中间那张大卡走，贴在卡片下部内侧。
-                        Button {
-                            Task { await onDownload() }
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if downloading {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                                        .foregroundStyle(.white)
-                                        .font(.subheadline.weight(.semibold))
+                        // 下载药丸只跟正中间那张大卡走，老位置（卡片下部居中）不变，
+                        // 宽度只刚包住图标+字，不再整条拉满。
+                        HStack {
+                            Spacer()
+                            Button {
+                                Task { await onDownload() }
+                            } label: {
+                                Group {
+                                    if downloading {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
+                                            .foregroundStyle(.white)
+                                            .font(.subheadline.weight(.semibold))
+                                    }
                                 }
-                                Spacer()
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .modifier(LiquidGlassBar())
                             }
-                            .padding(.vertical, 10)
-                            .modifier(LiquidGlassBar())
+                            .buttonStyle(StackPressBounceButtonStyle())
+                            .disabled(downloading)
+                            Spacer()
                         }
-                        .buttonStyle(StackPressBounceButtonStyle())
-                        .disabled(downloading)
                     }
                     .padding(10)
                     .fontDesign(.rounded)
@@ -543,6 +549,9 @@ private struct StackCard: View {
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: radius))
+        .onChange(of: isCenter) { _, center in
+            if !center { playingVideo = false }
+        }
         if isCenter {
             NavigationLink(value: item.id) {
                 cardContent
@@ -555,14 +564,21 @@ private struct StackCard: View {
         }
     }
 
-    /// 封面：图就显示图，视频就播视频当封面（跟网格卡片一样，默认就播，
-    /// 不播就露底色、只剩首字，看着像坏掉的粉块），没图没视频才透明。
+    /// 封面：默认只显示静态封面，点了右上播放键才播一遍预览（不循环），
+    /// 播完停住回到封面样子；封面本身是视频、没静态图时停在首帧当封面，不自动播。
     @ViewBuilder
     private var coverView: some View {
-        if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
+        if playingVideo, let url = coverVideoURL {
+            ZStack {
+                if hasImageCover {
+                    CachedCoverImage(urlString: item.thumbnailURL)
+                }
+                InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
+            }
+        } else if hasImageCover {
             CachedCoverImage(urlString: item.thumbnailURL)
         } else if let url = coverVideoURL {
-            InlineVideoCover(url: url)
+            InlineVideoCover(url: url, autoPlay: false)
         } else {
             Color.clear
         }

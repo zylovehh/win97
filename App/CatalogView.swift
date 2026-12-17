@@ -979,7 +979,7 @@ final class FavoritesStore: ObservableObject {
 
 /// 一张壁纸卡片，对齐原版“交互壁纸”页样式：
 /// 全幅图进圆角手机框（9:19.5，缩略图本身就是全幅图，不再是黑底抠图或带时钟的锁屏截图），
-/// 标题、标签、下载条都压在图内底部，左上播放键、右上收藏心。
+/// 标题、标签、下载条都压在图内底部，播放键、收藏心都在右上。
 /// 卡片高度只由图片比例定，两列卡片上下对齐，不再一高一低。
 private struct CatalogCard: View {
     let item: CatalogItem
@@ -1017,21 +1017,23 @@ private struct CatalogCard: View {
             .overlay {
                 ZStack {
                     if playingVideo, let url = coverVideoURL {
-                        // 点了播放键：卡片里静音循环播预览视频。
+                        // 点了播放键才播：卡片里静音播一遍预览视频，不循环；
+                        // 播完自动停、回到封面样子，播放键变回播放图标。
                         // 底下先垫一张静态封面：视频从网上拉、头几帧没到之前，
                         // 卡片不会黑着没反应，先看着静态图，等视频到了再盖上去。
                         ZStack {
                             if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
                                 CachedCoverImage(urlString: item.thumbnailURL)
                             }
-                            InlineVideoCover(url: url)
+                            InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
                         }
                     } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
                         // 默认显示 JPG 静态封面（走本地磁盘缓存），不自动播视频。
                         CachedCoverImage(urlString: item.thumbnailURL)
                     } else if let url = coverVideoURL {
-                        // 封面本身就是视频、没有静态 JPG 可显示时，照旧播视频当封面。
-                        InlineVideoCover(url: url)
+                        // 封面本身就是视频、没有静态 JPG 可显示时，只停在视频首帧当封面，
+                        // 不自动播；点了右上播放键才播。
+                        InlineVideoCover(url: url, autoPlay: false)
                     } else {
                         placeholder
                     }
@@ -1048,17 +1050,6 @@ private struct CatalogCard: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                // 有视频的显示播放键：点一下在卡片里播，再点停住（默认只显示静态封面）。
-                if coverVideoURL != nil {
-                    Button {
-                        playingVideo.toggle()
-                    } label: {
-                        Image(systemName: playingVideo ? "pause.fill" : "play.fill")
-                            .font(.system(size: compact ? 12 : 17))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
-                }
                 Spacer()
                 Button {
                     favorites.toggle(item.id)
@@ -1077,6 +1068,18 @@ private struct CatalogCard: View {
                     }
                     .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
                     .disabled(adminBusy)
+                }
+                // 播放键在右上角：有视频才显示，点一下在卡片里播一遍，
+                // 再点停住回到封面；播完自己停、回到封面，播放图标再现。
+                if coverVideoURL != nil {
+                    Button {
+                        playingVideo.toggle()
+                    } label: {
+                        Image(systemName: playingVideo ? "pause.fill" : "play.fill")
+                            .font(.system(size: compact ? 12 : 17))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
                 }
             }
             .padding(compact ? 5 : 8)
@@ -1100,27 +1103,29 @@ private struct CatalogCard: View {
                 Text(item.tags.map { "#\($0)" }.joined(separator: " ")
                     + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
-                // 下载条：液态玻璃胶囊，压在预览图下方（图内底部），样式对齐用户给的参考图：
-                // 两头全圆的胶囊、更透的玻璃、圆体字、圆圈箭头图标。
-                Button {
-                    Task { await onDownload() }
-                } label: {
-                    HStack {
-                        Spacer()
-                        if downloading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                                .foregroundStyle(.white)
-                                .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住图标+字，不再整条拉满。
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await onDownload() }
+                    } label: {
+                        Group {
+                            if downloading {
+                                ProgressView().tint(.white)
+                            } else {
+                                Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
+                                    .foregroundStyle(.white)
+                                    .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                            }
                         }
-                        Spacer()
+                        .padding(.horizontal, compact ? 12 : 16)
+                        .padding(.vertical, compact ? 6 : 10)
+                        .modifier(LiquidGlassBar())
                     }
-                    .padding(.vertical, compact ? 6 : 10)
-                    .modifier(LiquidGlassBar())
+                    .buttonStyle(PressBounceButtonStyle())
+                    .disabled(downloading)
+                    Spacer()
                 }
-                .buttonStyle(PressBounceButtonStyle())
-                .disabled(downloading)
             }
             .padding(compact ? 6 : 10)
             .fontDesign(.rounded)
@@ -1146,27 +1151,39 @@ private struct CatalogCard: View {
     }
 }
 
-/// 卡片内嵌视频封面：静音、无控件、无缝循环播放。
+/// 卡片内嵌视频封面：静音、无控件。手动点了播放才播（autoPlay=true），
+/// 只播一遍不循环，播完回调 onFinished，外面回到封面样子；
+/// autoPlay=false 时停在首帧当静态封面，不自己播。
 /// （internal：堆叠卡片也要用。）
 struct InlineVideoCover: UIViewRepresentable {
     let url: URL
+    var autoPlay: Bool = true
+    var onFinished: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> UIView {
         let view = PlayerContainerView()
-        let queuePlayer = AVQueuePlayer()
-        queuePlayer.isMuted = true
+        let player = AVPlayer()
+        player.isMuted = true
+        player.actionAtItemEnd = .pause
         let item = AVPlayerItem(url: url)
-        context.coordinator.looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
-        context.coordinator.player = queuePlayer
-        // 主链（jsDelivr）播不起来就换同一文件的 raw 直链：有的手机网络到不了 jsDelivr，
+        player.replaceCurrentItem(with: item)
+        context.coordinator.player = player
+        context.coordinator.autoPlay = autoPlay
+        context.coordinator.onFinished = onFinished
+        // 主链播不起来就换同一文件的 raw 直链：有的手机网络到不了主链，
         // 封面视频会一直黑着。备用链由 Coordinator 在 status 变 failed 时换上。
         context.coordinator.fallbackURL = CatalogStore.rawGitHubURL(from: url.absoluteString)
-        context.coordinator.observeItem(item, player: queuePlayer)
-        // App 切到后台（锁屏也算）就停播，回来再播：封面视频不能在后台还占着播放器，
-        // 不然锁屏上会冒出一个“未在播放”的播放器。
-        context.coordinator.observeBackground(queuePlayer)
-        queuePlayer.play()
-        let layer = AVPlayerLayer(player: queuePlayer)
+        context.coordinator.observeItem(item, player: player)
+        // App 切到后台（锁屏也算）就停播，回来只续播手动点开的那遍：
+        // 封面视频不能在后台还占着播放器，不然锁屏上会冒出一个“未在播放”的播放器。
+        context.coordinator.observeBackground(player)
+        if autoPlay {
+            player.play()
+        } else {
+            player.pause()
+            player.seek(to: .zero)
+        }
+        let layer = AVPlayerLayer(player: player)
         layer.videoGravity = .resizeAspectFill
         layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1) // layoutSubviews 会铺满
         view.layer.addSublayer(layer)
@@ -1174,21 +1191,42 @@ struct InlineVideoCover: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onFinished = onFinished
+        guard context.coordinator.autoPlay != autoPlay,
+              let player = context.coordinator.player else { return }
+        context.coordinator.autoPlay = autoPlay
+        if autoPlay {
+            player.seek(to: .zero)
+            player.play()
+        } else {
+            player.pause()
+            player.seek(to: .zero)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.player?.pause()
+        coordinator.player?.replaceCurrentItem(with: nil)
+        coordinator.player = nil
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
-        var looper: AVPlayerLooper?
-        var player: AVQueuePlayer?
+        var player: AVPlayer?
+        var autoPlay = false
+        var onFinished: (() -> Void)?
         var fallbackURL: URL?
         private var triedFallback = false
         private var statusObservation: NSKeyValueObservation?
         private var observers: [NSObjectProtocol] = []
+        private var backgroundObserved = false
 
-        /// 主链播不起来（status 变 failed）就换备用链，只换一次。
+        /// 主链播不起来（status 变 failed）就换备用链，只换一次；
+        /// 播到结尾就停住、回到开头，并回调外面回到封面样子（不循环）。
         /// 回调可能不在主线程，换播放器那步回到主线程做。
-        func observeItem(_ item: AVPlayerItem, player: AVQueuePlayer) {
+        func observeItem(_ item: AVPlayerItem, player: AVPlayer) {
             statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 guard item.status == .failed else { return }
                 DispatchQueue.main.async { [weak self] in
@@ -1196,22 +1234,39 @@ struct InlineVideoCover: UIViewRepresentable {
                           let fallback = self.fallbackURL else { return }
                     self.triedFallback = true
                     let fallbackItem = AVPlayerItem(url: fallback)
-                    self.looper = AVPlayerLooper(player: player, templateItem: fallbackItem)
+                    player.replaceCurrentItem(with: fallbackItem)
                     self.observeItem(fallbackItem, player: player)
-                    player.play()
+                    if self.autoPlay {
+                        player.play()
+                    } else {
+                        player.pause()
+                        player.seek(to: .zero)
+                    }
                 }
             }
+            observers.append(NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.player?.pause()
+                self.player?.seek(to: .zero)
+                self.autoPlay = false
+                self.onFinished?()
+            })
         }
 
-        /// 后台停播、回前台续播（只管自己的播放器）。
-        func observeBackground(_ player: AVQueuePlayer) {
-            guard observers.isEmpty else { return }
+        /// 后台停播、回前台只续播手动点开的那遍（只管自己的播放器）。
+        func observeBackground(_ player: AVPlayer) {
+            guard !backgroundObserved else { return }
+            backgroundObserved = true
             observers.append(NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
             ) { _ in player.pause() })
             observers.append(NotificationCenter.default.addObserver(
                 forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-            ) { _ in player.play() })
+            ) { [weak self] _ in
+                if self?.autoPlay == true { player.play() }
+            })
         }
 
         deinit {
@@ -1318,7 +1373,7 @@ struct RoundGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// 顶行右边的音乐按钮：液态玻璃圆钮，音符图标；放歌时跟着音量上下跳动+轻微缩放，
+/// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；放歌时跟着音量上下跳动+轻微缩放，
 /// 停了就停在原位；点一下弹歌单。跳动幅度直接读播放器的音量表读数（level 0...1），
 /// 音量表 0.08 秒刷一次，按钮就跟着 0.08 秒缓动一次，连起来就是跟着音乐跳。
 /// 放歌的时候每 0.8 秒飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
@@ -1337,9 +1392,12 @@ private struct MusicBounceButton: View {
             .allowsHitTesting(false)
             Button(action: action) {
                 Image(systemName: "music.note")
+                    .font(.system(size: 22))
                     .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(RoundGlassButtonStyle())
+            .buttonStyle(.plain)
             .offset(y: player.isPlaying ? -player.level * 8 : 0)
             // 跳动只缩小再放大回按钮本身大小，不超过按钮：音量越大缩得越小（最小 0.86），
             // 音量小了就弹回原大，永远不大过按钮本身。
@@ -1530,7 +1588,7 @@ private struct AddWallpaperView: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                Text("缩略图和预览视频都可选：选了视频就用视频当封面（卡片里直接循环播放）；没视频才会用图或包里的图自动生成封面；预览视频不选也能下载安装。")
+                Text("缩略图和预览视频都可选：选了视频就用视频当封面（卡片里点播放才播一遍）；没视频才会用图或包里的图自动生成封面；预览视频不选也能下载安装。")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("增加到目录") { Task { await add() } }
                     .buttonStyle(.borderedProminent)
