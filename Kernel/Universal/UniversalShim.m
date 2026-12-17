@@ -1146,8 +1146,13 @@ NSDictionary *hd_box_roots(void) {
         BOOL all = YES;
         for (NSArray *r in roots) {
             NSString *key = r[0], *path = r[1];
+            // 照现成做法：容器/媒体走 PhotosFileProvider 穿越，资料库走 fid。
             NSString *err = nil;
-            NSDictionary *res = FidAttempt(path, &err);
+            NSMutableArray *fails = [NSMutableArray array];
+            NSDictionary *res = [key isEqualToString:@"library"]
+                ? FidAttempt(path, &err)
+                : ExportViaPhotos(path, fails);
+            if (!res && fails.count) err = [fails componentsJoinedByString:@"；"];
             NSString *tok = res[@"token"] ?: @"";
             int64_t handle = -1;
             BOOL rw = NO;
