@@ -60,15 +60,16 @@ struct QQGroupBar: View {
                 openURL(url)
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image("QqPenguinBlue")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 28, height: 28)
                 FlowingGradientText(text: "壁纸交流群")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            // 与下载地址按钮同等大小：等宽平分一行、等高 44，图标同为 28。
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
@@ -78,9 +79,12 @@ struct QQGroupBar: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle")
+                    .font(.system(size: 24))
+                    .frame(width: 28, height: 28)
                 FlowingGradientText(text: "下载地址")
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
