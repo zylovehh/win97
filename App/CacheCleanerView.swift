@@ -144,10 +144,10 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
         super.init()
         engine.delegate = self
         ownItems = [
-            OwnCacheSubItem(id: "video", name: "预览视频", detail: "App 里缓存的壁纸预览视频", color: Color(hex: "#5AA9FF"), glyph: "视", bytes: 0, selected: true),
-            OwnCacheSubItem(id: "cover", name: "封面图", detail: "目录封面缩略图（上限 50 MB）", color: Color(hex: "#00C2A8"), glyph: "封", bytes: 0, selected: true),
-            OwnCacheSubItem(id: "catalog", name: "目录数据", detail: "目录表（catalog.json）", color: Color(hex: "#7A5CFF"), glyph: "目", bytes: 0, selected: true),
-            OwnCacheSubItem(id: "tmp", name: "临时文件", detail: "App 临时目录里的文件", color: Color(hex: "#FF8A4C"), glyph: "临", bytes: 0, selected: true),
+            OwnCacheSubItem(id: "video", name: "预览视频", detail: "App 里缓存的壁纸预览视频", color: ThemeManager.shared.tileColor(0), glyph: "视", bytes: 0, selected: true),
+            OwnCacheSubItem(id: "cover", name: "封面图", detail: "目录封面缩略图（上限 50 MB）", color: ThemeManager.shared.tileColor(1), glyph: "封", bytes: 0, selected: true),
+            OwnCacheSubItem(id: "catalog", name: "目录数据", detail: "目录表（catalog.json）", color: ThemeManager.shared.tileColor(2), glyph: "目", bytes: 0, selected: true),
+            OwnCacheSubItem(id: "tmp", name: "临时文件", detail: "App 临时目录里的文件", color: ThemeManager.shared.tileColor(3), glyph: "临", bytes: 0, selected: true),
         ]
     }
 
@@ -411,7 +411,7 @@ struct CacheCleanerView: View {
                     Button("全不选") { model.setAllSelected(false) }
                 }
                 .font(.subheadline)
-                .foregroundStyle(Color(hex: "#5AA9FF"))
+                .foregroundStyle(ThemeManager.shared.accentColor)
 
                 // 列表。
                 VStack(spacing: 0) {
@@ -564,7 +564,7 @@ struct CacheCleanerView: View {
                     model.ownExpanded.toggle()
                 } label: {
                     HStack(spacing: 12) {
-                        appIconTile(fallbackGlyph: "壁", color: Color(hex: "#34C759"))
+                        appIconTile(fallbackGlyph: "壁", color: ThemeManager.shared.accentColor)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("壁纸匣（本 App）").font(.headline)
                             Text("缓存 \(wqSizeText(ownCacheBytes)) · 临时文件 \(wqSizeText(ownTempBytes))")
@@ -695,13 +695,13 @@ struct CacheCleanerView: View {
     private func selectionCircle(selected: Bool, partial: Bool) -> some View {
         ZStack {
             Circle()
-                .stroke(selected || partial ? Color(hex: "#5AA9FF") : .secondary.opacity(0.5), lineWidth: 1.5)
+                .stroke(selected || partial ? ThemeManager.shared.accentColor : .secondary.opacity(0.5), lineWidth: 1.5)
                 .frame(width: 24, height: 24)
             if selected {
-                Circle().fill(Color(hex: "#5AA9FF")).frame(width: 24, height: 24)
+                Circle().fill(ThemeManager.shared.accentColor).frame(width: 24, height: 24)
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
             } else if partial {
-                Circle().fill(Color(hex: "#5AA9FF")).frame(width: 12, height: 12)
+                Circle().fill(ThemeManager.shared.accentColor).frame(width: 12, height: 12)
             }
         }
     }
@@ -727,7 +727,7 @@ struct CacheCleanerView: View {
                 .background(.white.opacity(0.12), in: Capsule())
             }
             .padding(24)
-            .background(Color(hex: "#1C1E24"), in: RoundedRectangle(cornerRadius: 16))
+            .polishCard()
             .padding(.horizontal, 40)
         }
     }

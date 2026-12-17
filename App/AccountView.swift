@@ -321,7 +321,7 @@ private struct FloatingLabelField: View {
             .focused($focused)
             .font(.system(size: 16, weight: .medium))
             .foregroundStyle(.white)
-            .tint(.cyan)
+            .tint(ThemeManager.shared.accentColor)
             .keyboardType(keyboardType)
             .textContentType(contentType)
             .textInputAutocapitalization(autocapitalization)
@@ -333,8 +333,7 @@ private struct FloatingLabelField: View {
     private var borderStyle: AnyShapeStyle {
         if isError { return AnyShapeStyle(Color.red.opacity(0.9)) }
         if focused {
-            return AnyShapeStyle(LinearGradient(colors: [.blue, .cyan],
-                                                startPoint: .leading, endPoint: .trailing))
+            return AnyShapeStyle(ThemeManager.shared.accentGradient)
         }
         return AnyShapeStyle(Color.white.opacity(0.14))
     }
@@ -343,14 +342,14 @@ private struct FloatingLabelField: View {
         HStack(spacing: 10) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isError ? .red : (floated ? .cyan : .white.opacity(0.45)))
+                .foregroundStyle(isError ? .red : (floated ? ThemeManager.shared.accentColor : .white.opacity(0.45)))
                 .frame(width: 22)
             ZStack(alignment: .leading) {
                 Text(title)
                     .font(.system(size: floated ? 11 : 16,
                                   weight: floated ? .semibold : .regular))
                     .foregroundStyle(isError ? .red
-                                     : (focused ? .cyan : .white.opacity(0.45)))
+                                     : (focused ? ThemeManager.shared.accentColor : .white.opacity(0.45)))
                     .lineLimit(1)
                     .offset(y: floated ? -15 : 0)
                     .allowsHitTesting(false)
@@ -407,7 +406,7 @@ private struct FloatingLabelField: View {
                 .stroke(borderStyle, lineWidth: isError || focused ? 1.6 : 1)
         }
         .shadow(color: isError ? .red.opacity(0.35)
-               : (focused ? .cyan.opacity(0.25) : .clear),
+               : (focused ? ThemeManager.shared.accentColor.opacity(0.25) : .clear),
                 radius: 10, y: 4)
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .onTapGesture { focused = true }
@@ -457,11 +456,9 @@ private struct AuthHeader: View {
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 64, height: 64)
-                .background(LinearGradient(colors: [.blue, .cyan, .purple],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: Circle())
+                .background(ThemeManager.shared.accentGradient, in: Circle())
                 .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
-                .shadow(color: .cyan.opacity(0.35), radius: 14, y: 6)
+                .shadow(color: ThemeManager.shared.accentColor.opacity(0.35), radius: 14, y: 6)
             Text(title).font(.title3).bold()
             Text(subtitle)
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -526,10 +523,8 @@ private struct LoginPage: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
-                        .background(LinearGradient(colors: [.blue, .cyan],
-                                                   startPoint: .leading, endPoint: .trailing),
-                                    in: Capsule())
-                        .shadow(color: .cyan.opacity(0.3), radius: 10, y: 5)
+                        .background(ThemeManager.shared.accentGradient, in: Capsule())
+                        .shadow(color: ThemeManager.shared.accentColor.opacity(0.3), radius: 10, y: 5)
                     }
                     .buttonStyle(PolishPressStyle())
                 }
@@ -540,7 +535,7 @@ private struct LoginPage: View {
                 // 用验证码登入：十分钟有效，用一次作废；登进来是临时身份，看不到钥匙、改不了目录。
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
-                        PolishIconBadge(systemName: "number", tint: .cyan)
+                        PolishIconBadge(systemName: "number")
                         VStack(alignment: .leading, spacing: 2) {
                             Text("用验证码登入").font(.subheadline).bold()
                             Text("十分钟有效，用一次作废。")
@@ -791,6 +786,7 @@ private struct AdminPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         }
+        .background(AppBackgroundView())
         .navigationTitle("我的账号")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { tokenSaved = store.hasToken }
@@ -934,8 +930,8 @@ struct UserLoginView: View {
                                 }
                                 .font(.headline).foregroundStyle(.white)
                                 .frame(maxWidth: .infinity).padding(.vertical, 15)
-                                .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
-                                .shadow(color: .cyan.opacity(0.3), radius: 10, y: 5)
+                                .background(ThemeManager.shared.accentGradient, in: Capsule())
+                                .shadow(color: ThemeManager.shared.accentColor.opacity(0.3), radius: 10, y: 5)
                                 .opacity(busy ? 0.6 : 1)
                             }
                             .buttonStyle(PolishPressStyle())

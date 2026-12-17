@@ -809,10 +809,8 @@ struct CatalogView: View {
                             .frame(height: 32)
                             .background {
                                 if selected {
-                                    Capsule().fill(LinearGradient(
-                                        colors: [.blue, .cyan],
-                                        startPoint: .leading, endPoint: .trailing))
-                                        .shadow(color: .blue.opacity(0.45), radius: 8, y: 3)
+                                    Capsule().fill(ThemeManager.shared.accentGradient)
+                                        .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 8, y: 3)
                                 } else {
                                     Capsule().fill(.white.opacity(0.14))
                                         .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
@@ -1800,6 +1798,7 @@ private struct AddWallpaperView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("增加壁纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2235,6 +2234,7 @@ private struct ReplaceVideoView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("换视频")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2441,10 +2441,8 @@ private struct CatalogDetailView: View {
                     }
                     .font(.headline).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(LinearGradient(colors: [.blue, .cyan, .teal],
-                                               startPoint: .leading, endPoint: .trailing),
-                                in: Capsule())
-                    .shadow(color: .cyan.opacity(0.35), radius: 12, y: 5)
+                    .background(ThemeManager.shared.accentGradient, in: Capsule())
+                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.35), radius: 12, y: 5)
                 }
                 .buttonStyle(PolishPressStyle())
                 .disabled(store.downloadingIDs.contains(live.id))
@@ -2690,6 +2688,7 @@ private struct ReplacePackageView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("换壁纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2803,6 +2802,7 @@ private struct RenameView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("换名字")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2900,6 +2900,7 @@ private struct RetagView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("换标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3111,6 +3112,7 @@ struct BatchImportView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("批量导入壁纸包")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3344,7 +3346,7 @@ private struct BatchImportRow: View {
                 case .pending:
                     EmptyView()
                 case .uploading:
-                    Text("正在上传…").font(.caption2).foregroundStyle(.blue)
+                    Text("正在上传…").font(.caption2).foregroundStyle(ThemeManager.shared.accentColor)
                 case .done:
                     Text("✓ 已上传").font(.caption2).foregroundStyle(.green)
                 case .skipped(let reason):
@@ -3359,7 +3361,7 @@ private struct BatchImportRow: View {
                 .controlSize(.small)
         }
         .padding(8)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+        .polishCard(cornerRadius: 12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         .task(id: item.id) {
             // 封面后台生成：只生成一次，生成完再显示（只渲染看得见的行，并发有限）。
@@ -3445,6 +3447,7 @@ struct SubmitWallpaperView: View {
                 Spacer()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("上传壁纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3619,6 +3622,7 @@ private struct EditWallpaperView: View {
                 }
                 .padding()
             }
+            .background(AppBackgroundView())
             .navigationTitle("编辑壁纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -126,6 +126,7 @@ private enum AppPhase {
 
 struct ContentView: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var theme = ThemeManager.shared
     @StateObject private var accountStore = AccountStore()
     @State private var phase: AppPhase = .hello
     /// 有新版时这里有值，弹检查更新弹窗；没有新版是 nil。
@@ -171,6 +172,8 @@ struct ContentView: View {
                 CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
             }
         }
+        // 全 App 统一主题风格：开关、链接、进度、选中态都跟主题强调色走。
+        .tint(theme.accentColor)
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: showUpdateSheet)
         .onChange(of: scenePhase) { newPhase in
             guard newPhase == .active, phase == .main, lastUpdateCheckFailed else { return }
@@ -273,6 +276,7 @@ struct ContentView: View {
 /// 点哪个就把 selectedTab 设成对应序号（0 目录、1 导入、2 深景、3 状态）。
 private struct FloatingTabPill: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var theme = ThemeManager.shared
     @Namespace private var pillNS
 
     private let labels = ["目录", "导入", "管理", "状态"]
@@ -307,9 +311,8 @@ private struct FloatingTabPill: View {
                 .background {
                     if state.selectedTab == index {
                         Capsule()
-                            .fill(LinearGradient(colors: [.blue.opacity(0.85), .cyan.opacity(0.7)],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .shadow(color: .cyan.opacity(0.35), radius: 8, y: 3)
+                            .fill(theme.accentGradient)
+                            .shadow(color: theme.accentColor.opacity(0.35), radius: 8, y: 3)
                             .matchedGeometryEffect(id: "tabPill", in: pillNS)
                     }
                 }
@@ -323,7 +326,8 @@ private struct FloatingTabPill: View {
         // V1 的白 0.06 在深色涂鸦底上几乎隐形；glassEffect(.clear) 在 26 上也太透，都不用了。
         .background {
             Capsule()
-                .fill(Color(white: 0.12).opacity(0.9))
+                .fill(Color.black.opacity(0.45))
+                .overlay(Capsule().fill(theme.cardBackground(for: .dark)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
         }
         .padding(.bottom, 16)
@@ -541,8 +545,7 @@ struct UpdateSheet: View {
                     }
                 }
                 .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .polishCard()
                 // 保存或分享安装包：按钮只包着字，不拉满宽，居中放。
                 HStack {
                     Spacer()

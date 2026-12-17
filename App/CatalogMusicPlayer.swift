@@ -799,7 +799,7 @@ struct CatalogPlaylistView: View {
         }
         .buttonStyle(PolishPressStyle())
         .listRowBackground(player.currentTrack?.id == track.id
-                           ? Color.blue.opacity(0.22) : Color.white.opacity(0.10))
+                           ? ThemeManager.shared.accentColor.opacity(0.22) : Color.white.opacity(0.10))
         .accessibilityLabel("\(track.title)，\(track.artist)\(player.currentTrack?.id == track.id ? "，正在播放" : "")")
     }
 
@@ -864,8 +864,7 @@ struct CatalogPlaylistView: View {
             HStack(spacing: 14) {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: [.blue, .purple, .pink],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .fill(ThemeManager.shared.accentGradient)
                     Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
                     Image(systemName: "music.note")
                         .font(.system(size: 20, weight: .bold))
@@ -874,7 +873,7 @@ struct CatalogPlaylistView: View {
                         .offset(y: -(player.groove * 2 + player.beatPulse))
                 }
                 .frame(width: 64, height: 64)
-                .shadow(color: .purple.opacity(0.45), radius: 14, y: 6)
+                .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 14, y: 6)
                 .rotationEffect(.degrees(player.isPlaying ? player.playbackPosition * 12 : 0))
                 .animation(.linear(duration: 0.3), value: player.playbackPosition)
                 VStack(alignment: .leading, spacing: 3) {
@@ -896,8 +895,7 @@ struct CatalogPlaylistView: View {
                                     + player.beatPulse * (i % 2 == 0 ? 0.16 : 0.08)
                                 : 0.18
                             Capsule()
-                                .fill(LinearGradient(colors: [.cyan, .blue],
-                                                     startPoint: .bottom, endPoint: .top))
+                                .fill(ThemeManager.shared.secondaryGradient)
                                 .frame(width: 4, height: max(4, 22 * min(max(wave, 0.12), 1)))
                         }
                     }
@@ -913,7 +911,7 @@ struct CatalogPlaylistView: View {
                         get: { min(player.playbackPosition, duration) },
                         set: { player.seek(to: $0) }),
                     in: 0...duration)
-                .tint(.cyan)
+                .tint(ThemeManager.shared.accentColor)
                 .disabled(track == nil)
                 HStack {
                     Text(timeText(player.playbackPosition))
@@ -997,6 +995,8 @@ private struct SheetGlassBackground: ViewModifier {
         content.presentationBackground {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
+                // 带一层主题色，歌单弹窗也跟主题风格走，仍透出后边目录。
+                ThemeManager.shared.accentColor.opacity(0.14)
                 Color.black.opacity(0.18)
             }
         }

@@ -405,7 +405,7 @@ private struct ReceiptManageView: View {
                     }
                     if !groups.systemish.isEmpty {
                         sectionHeader("systemish", "大概率是系统的（\(systemishCount)）",
-                                      note: "跟系统最早一批同一时期，建议别动", color: .blue)
+                                      note: "跟系统最早一批同一时期，建议别动", color: ThemeManager.shared.accentColor)
                         if !foldedGroups.contains("systemish") {
                             ForEach(groups.systemish) { entry in
                                 liveRow(entry)
@@ -426,7 +426,7 @@ private struct ReceiptManageView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                        .polishCard(cornerRadius: 10)
                         .overlay(RoundedRectangle(cornerRadius: 10)
                             .stroke((resultOK == true ? Color.green : Color.red).opacity(0.6), lineWidth: 1))
                 }
@@ -485,6 +485,7 @@ private struct ReceiptManageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+        .background(AppBackgroundView())
         .navigationTitle("管理刷入的壁纸")
         .onAppear { scan(forceReload: false) }
         .refreshable { scan(forceReload: true) }
@@ -689,7 +690,7 @@ private struct ReceiptManageView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            .polishCard(cornerRadius: 10)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.08), lineWidth: 1))
             .contentShape(Rectangle())
             .onTapGesture { detailEntry = entry }
@@ -792,7 +793,7 @@ private struct ReceiptManageView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+        .polishCard(cornerRadius: 12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 

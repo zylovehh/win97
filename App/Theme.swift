@@ -255,6 +255,48 @@ final class ThemeManager: ObservableObject {
         if let card = variant.card { return card }
         return variant.accent.opacity(0.14)
     }
+
+    // 全 App 统一走主题风格：各页不再写死蓝/青，强调色、主按钮渐变、
+    // 卡片底都从这里取，换主题整 App 一起换。App 强制深色，取 dark 那套。
+    /// 当前主题强调色（图标、选中、链接、开关、进度）。
+    var accentColor: Color { currentDefinition.dark.accent }
+    /// 主按钮渐变：用主题卡片轮换的第一对色（不透明，白字清楚）；
+    /// 默认/自定没有或现算时退回强调色到光晕色。
+    var accentGradient: LinearGradient {
+        if let pair = currentDefinition.tiles.first {
+            return LinearGradient(colors: [pair.0, pair.1],
+                                  startPoint: .leading, endPoint: .trailing)
+        }
+        let variant = currentDefinition.dark
+        let second = variant.glows.count > 1 ? variant.glows[1] : variant.accent
+        return LinearGradient(colors: [variant.accent, second],
+                              startPoint: .leading, endPoint: .trailing)
+    }
+    /// 轮换色第 i 个（分类小图标等）：跟主题 tiles 走，没有就用强调色。
+    func tileColor(_ index: Int) -> Color {
+        let tiles = currentDefinition.tiles
+        guard !tiles.isEmpty else { return accentColor }
+        return tiles[((index % tiles.count) + tiles.count) % tiles.count].0
+    }
+    /// 流动渐变色串（QQ 群/下载地址流动字）：主题轮换色首尾相接循环。
+    var flowingColors: [Color] {
+        let tiles = currentDefinition.tiles
+        if !tiles.isEmpty {
+            let colors = tiles.flatMap { [$0.0, $0.1] }
+            return colors + [colors[0]]
+        }
+        let variant = currentDefinition.dark
+        return [variant.accent] + variant.glows + [variant.accent]
+    }
+    /// 次渐变（唱片、波形等第二处显眼色）：轮换第二对，没有就用主渐变。
+    var secondaryGradient: LinearGradient {
+        let tiles = currentDefinition.tiles
+        if tiles.count > 1 {
+            return LinearGradient(colors: [tiles[1].0, tiles[1].1],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        return accentGradient
+    }
 }
 
 // MARK: - 主题背景
@@ -490,9 +532,14 @@ struct PolishPressStyle: ButtonStyle {
 /// 各页菜单行/信息区统一套，密度比原来 padding 16 的大卡紧一圈。
 struct PolishCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
+    @ObservedObject private var theme = ThemeManager.shared
     func body(content: Content) -> some View {
         content
-            .background(Color.black.opacity(0.35),
+            // 卡片底跟主题走：压一层淡黑保字清楚，底下透主题卡色，
+            // 换主题所有卡片一起换，不再全 App 一块死黑。
+            .background(Color.black.opacity(0.22),
+                        in: RoundedRectangle(cornerRadius: cornerRadius))
+            .background(theme.cardBackground(for: .dark),
                         in: RoundedRectangle(cornerRadius: cornerRadius))
             // 静态透镜高光：只留左上柔亮斑，不再叠一圈亮边。
             .lensGlass(RoundedRectangle(cornerRadius: cornerRadius), interactive: false)
@@ -533,15 +580,18 @@ private struct StaggerAppearModifier: ViewModifier {
 /// 菜单行图标块：图标放进带主题色淡底的圆角方块里，一排看过去有节奏。
 struct PolishIconBadge: View {
     let systemName: String
-    var tint: Color = .blue
+    /// 不传就用主题强调色，各页菜单图标统一跟主题走。
+    var tint: Color? = nil
+    @ObservedObject private var theme = ThemeManager.shared
     var body: some View {
+        let color = tint ?? theme.accentColor
         Image(systemName: systemName)
             .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(tint)
+            .foregroundStyle(color)
             .frame(width: 34, height: 34)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(tint.opacity(0.28), lineWidth: 1))
+                .stroke(color.opacity(0.28), lineWidth: 1))
     }
 }
 
@@ -550,14 +600,15 @@ struct PolishEmptyState: View {
     let systemName: String
     let title: String
     var subtitle: String? = nil
+    @ObservedObject private var theme = ThemeManager.shared
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemName)
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(theme.accentColor.opacity(0.85))
                 .frame(width: 64, height: 64)
-                .background(.white.opacity(0.06), in: Circle())
-                .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 1))
+                .background(theme.accentColor.opacity(0.12), in: Circle())
+                .overlay(Circle().stroke(theme.accentColor.opacity(0.25), lineWidth: 1))
             Text(title).font(.subheadline.weight(.semibold))
             if let subtitle {
                 Text(subtitle)
@@ -575,12 +626,13 @@ struct PolishEmptyState: View {
 /// 骨架占位块：加载时先占住形状，扫光提示「在来」，布局不跳。
 struct PolishSkeletonBlock: View {
     var cornerRadius: CGFloat = 16
+    @ObservedObject private var theme = ThemeManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sweep = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(.white.opacity(0.07))
+            .fill(theme.accentColor.opacity(0.10))
             .overlay {
                 if !reduceMotion {
                     GeometryReader { geo in

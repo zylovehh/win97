@@ -185,10 +185,8 @@ struct ImportView: View {
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(LinearGradient(colors: [.blue, .cyan],
-                                                           startPoint: .leading, endPoint: .trailing),
-                                            in: Capsule())
-                                .shadow(color: .blue.opacity(0.4), radius: 10, y: 4)
+                                .background(ThemeManager.shared.accentGradient, in: Capsule())
+                                .shadow(color: ThemeManager.shared.accentColor.opacity(0.4), radius: 10, y: 4)
                         }
                         .buttonStyle(PolishPressStyle())
                         Button("获取更多壁纸") { state.selectedTab = 0; PolishHaptic.tap() }
@@ -278,7 +276,7 @@ struct ImportView: View {
                                         Spacer()
                                         Image(systemName: containerSelection.contains(opt.descriptorUUID)
                                               ? "checkmark.circle.fill" : "circle")
-                                            .foregroundStyle(containerSelection.contains(opt.descriptorUUID) ? .blue : .secondary)
+                                            .foregroundStyle(containerSelection.contains(opt.descriptorUUID) ? ThemeManager.shared.accentColor : .secondary)
                                             .contentTransition(.symbolEffect(.replace))
                                     }
                                 }
@@ -1398,7 +1396,7 @@ private struct ImportDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(12)
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                        .polishCard(cornerRadius: 12)
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     if !state.statusMessage.isEmpty {
@@ -1476,7 +1474,7 @@ private struct ImportDetailView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .padding(12)
-                            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                            .polishCard(cornerRadius: 12)
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                         }
                         } else {

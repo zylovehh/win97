@@ -36,7 +36,7 @@ struct FlowingGradientText: View {
                 .font(.subheadline.weight(.light))
                 .foregroundStyle(
                     LinearGradient(
-                        colors: [.cyan, .teal, .blue, .indigo, .purple, .pink, .red, .orange, .yellow, .green, .cyan],
+                        colors: ThemeManager.shared.flowingColors,
                         startPoint: UnitPoint(x: phase, y: 0.5),
                         endPoint: UnitPoint(x: phase + 1, y: 0.5)
                     )
@@ -66,7 +66,7 @@ struct QQGroupBar: View {
             // 与下载地址按钮同等大小：等宽平分一行、等高 44，图标同为 28。
             .frame(maxWidth: .infinity)
             .frame(height: 44)
-            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            .polishCard(cornerRadius: 12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(PolishPressStyle())
@@ -81,7 +81,7 @@ struct QQGroupBar: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 44)
-            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            .polishCard(cornerRadius: 12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(PolishPressStyle())
@@ -490,6 +490,7 @@ private struct StatusVPNPage: View {
                 .polishCard()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("回环 VPN")
         }
     }
@@ -571,6 +572,7 @@ struct StatusPairingPage: View {
                 }.buttonStyle(GlassButtonStyle())
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("配对记录")
             .sheet(isPresented: $showPairingPicker) {
                 DocumentPicker(contentTypes: [.propertyList]) { url in
@@ -642,6 +644,7 @@ private struct StatusTokenPage: View {
                 .polishCard()
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("导入令牌")
             .onAppear { presence = UniversalChannel.importedTokenPresence }
         }
@@ -674,6 +677,7 @@ private struct StatusHistoryPage: View {
                 }
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("已安装记录")
         }
     }
@@ -702,6 +706,7 @@ private struct StatusLogPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("应用失败异常诊断日志")
             .onAppear {
                 logFileURL = InstallLog.shared.makeShareableLogFile()
@@ -756,11 +761,12 @@ private struct AuthorPage: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(Color.blue, in: Capsule())
+                    .background(ThemeManager.shared.accentGradient, in: Capsule())
                 }
                 .buttonStyle(PolishPressStyle())
             }
             .padding()
+            .background(AppBackgroundView())
             .navigationTitle("作者")
         }
     }
@@ -793,7 +799,7 @@ struct RouteStatusPage: View {
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                .background(ThemeManager.shared.accentGradient, in: Capsule())
             }
             .buttonStyle(PolishPressStyle()).disabled(testing)
             ForEach(Array(routes.enumerated()), id: \.element.1) { index, r in
@@ -844,11 +850,12 @@ struct RouteStatusPage: View {
                 Text("目录服务器链接").font(.headline)
                 TextField("https://你的服务器/目录", text: $catalogServer)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(10).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(10).polishCard(cornerRadius: 10)
                 Text("填了优先走这个服务器拉目录，空着走默认线路。以后换服务器只改这里，不用更新 App。").font(.caption).foregroundStyle(.secondary)
             }.padding(12).polishCard(cornerRadius: 14)
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
+        .background(AppBackgroundView())
         .navigationTitle("下载线路")
     }
     func routeColor(_ key: String) -> Color {
