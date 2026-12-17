@@ -1,16 +1,32 @@
 {
   "editor": {
-    "ipa": "https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.3-unsigned.ipa",
-    "number": 1.126,
-    "tag": "V1.1.3"
+    "ipa": "https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-unsigned.ipa",
+    "number": 1.127,
+    "tag": "V1.1.4"
+  },
+  "helper": {
+    "ipa": "https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TokenHelper-unsigned.ipa",
+    "tag": "hotg0g V1.0.1"
   },
   "installer": {
-    "ipa": "https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.1-unsigned.ipa",
-    "number": 3.011,
-    "tag": "V3.1.1"
+    "ipa": "https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa",
+    "number": 3.012,
+    "tag": "V3.1.2"
   },
-  "number": 3.011,
-  "tag": "V3.1.1",
+  "mirrors": {
+    "proxy": [
+      "https://gh-proxy.com/",
+      "https://ghproxy.net/"
+    ],
+    "cdn": [
+      "https://cdn.jsdmirror.com/gh/",
+      "https://fastly.jsdelivr.net/gh/",
+      "https://gcore.jsdelivr.net/gh/",
+      "https://cdn.jsdelivr.net/gh/"
+    ]
+  },
+  "number": 3.012,
+  "tag": "V3.1.2",
   "url": "https://zylovehh.github.io/win97/",
   "viewer": {
     "number": 1.4,
