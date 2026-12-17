@@ -7,6 +7,7 @@
 // 靠的是 GitHub token（只有用户有），别人就算登上了这台手机的界面也推不动。
 
 import SwiftUI
+import UIKit
 import CryptoKit
 import Security
 import UniformTypeIdentifiers
@@ -262,66 +263,388 @@ struct AccountView: View {
     }
 }
 
+// MARK: - 登录注册共用件（浮动标签 + 错误抖动）
+
+/// 输入框抖动：trigger 每加一，左右摆两下回到原位（输错时用）。
+/// 开了「减弱动态效果」就不摆，只剩红框和提示。
+private struct ShakeEffect: GeometryEffect {
+    var animatableData: CGFloat
+    let enabled: Bool
+
+    init(trigger: Int, enabled: Bool) {
+        animatableData = CGFloat(trigger)
+        self.enabled = enabled
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard enabled else { return ProjectionTransform(.identity) }
+        let x = 7 * sin(animatableData * .pi * 4)
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
+    }
+}
+
+/// 输错时的震动：跟系统输错密码一个手感。
+private func authErrorHaptic() {
+    UINotificationFeedbackGenerator().notificationOccurred(.error)
+}
+
+/// 浮动标签输入框：没填时标签就是占位字居中放着，
+/// 点进去或填了字，标签上浮缩小到左上角，输入字落到下半截。
+/// 输错时红框 + 抖动（shakeTrigger 加一就抖一次）。
+private struct FloatingLabelField: View {
+    let title: String
+    let systemImage: String
+    @Binding var text: String
+    var secure = false
+    var keyboardType: UIKeyboardType = .default
+    var contentType: UITextContentType? = nil
+    var autocapitalization: TextInputAutocapitalization = .never
+    var autocorrectionDisabled = false
+    var isError = false
+    var shakeTrigger = 0
+    /// 父页想把焦点送进来时把这个数加一（回车跳下一格用）。
+    var focusTrigger = 0
+    /// 父页想收键盘时把这个数加一。
+    var blurTrigger = 0
+    var submitLabel: SubmitLabel = .done
+    var onSubmit: () -> Void = {}
+
+    @FocusState private var focused: Bool
+    @State private var showPassword = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var floated: Bool { focused || !text.isEmpty }
+
+    /// 输入框统一样式：焦点、字体、键盘、回车都套在这里。
+    private func styled<Field: View>(_ field: Field) -> some View {
+        field
+            .focused($focused)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(.white)
+            .tint(.cyan)
+            .keyboardType(keyboardType)
+            .textContentType(contentType)
+            .textInputAutocapitalization(autocapitalization)
+            .autocorrectionDisabled(autocorrectionDisabled)
+            .submitLabel(submitLabel)
+            .onSubmit(onSubmit)
+    }
+
+    private var borderStyle: AnyShapeStyle {
+        if isError { return AnyShapeStyle(Color.red.opacity(0.9)) }
+        if focused {
+            return AnyShapeStyle(LinearGradient(colors: [.blue, .cyan],
+                                                startPoint: .leading, endPoint: .trailing))
+        }
+        return AnyShapeStyle(Color.white.opacity(0.14))
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isError ? .red : (floated ? .cyan : .white.opacity(0.45)))
+                .frame(width: 22)
+            ZStack(alignment: .leading) {
+                Text(title)
+                    .font(.system(size: floated ? 11 : 16,
+                                  weight: floated ? .semibold : .regular))
+                    .foregroundStyle(isError ? .red
+                                     : (focused ? .cyan : .white.opacity(0.45)))
+                    .lineLimit(1)
+                    .offset(y: floated ? -15 : 0)
+                    .allowsHitTesting(false)
+                Group {
+                    if secure && !showPassword {
+                        styled(SecureField("", text: $text))
+                    } else {
+                        styled(TextField("", text: $text))
+                    }
+                }
+                .offset(y: floated ? 9 : 0)
+                .accessibilityLabel(title)
+            }
+            if secure {
+                Button {
+                    showPassword.toggle()
+                } label: {
+                    Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showPassword ? "隐藏密码" : "显示密码")
+            } else if focused && !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.4))
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 60)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.white.opacity(focused ? 0.10 : 0.07))
+                if isError {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color.red.opacity(0.08))
+                }
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(borderStyle, lineWidth: isError || focused ? 1.6 : 1)
+        }
+        .shadow(color: isError ? .red.opacity(0.35)
+               : (focused ? .cyan.opacity(0.25) : .clear),
+                radius: 10, y: 4)
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .onTapGesture { focused = true }
+        .modifier(ShakeEffect(trigger: shakeTrigger, enabled: !reduceMotion))
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: floated)
+        .animation(.easeInOut(duration: 0.2), value: focused)
+        .animation(.easeInOut(duration: 0.2), value: isError)
+        .onChange(of: focusTrigger) { _, _ in focused = true }
+        .onChange(of: blurTrigger) { _, _ in focused = false }
+    }
+}
+
+/// 错误/成功提示条：从上边滑出来，不再只是一行红字。
+private struct AuthMessageHint: View {
+    let text: String
+    var isError = true
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.circle.fill"
+                                      : "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+            Text(text)
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(isError ? .red : .green)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background((isError ? Color.red : Color.green).opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke((isError ? Color.red : Color.green).opacity(0.35), lineWidth: 1))
+    }
+}
+
+/// 登录注册页头：渐变图标圆 + 标题 + 一句说明。
+private struct AuthHeader: View {
+    let systemImage: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(LinearGradient(colors: [.blue, .cyan, .purple],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                .shadow(color: .cyan.opacity(0.35), radius: 14, y: 6)
+            Text(title).font(.title3).bold()
+            Text(subtitle)
+                .font(.subheadline).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// 登入表单：只认提前写好的那一个账号，没有注册、找回入口。
 private struct LoginPage: View {
     @ObservedObject var store: AccountStore
     @State private var username = ""
     @State private var password = ""
     @State private var error = ""
+    @State private var usernameError = false
+    @State private var passwordError = false
+    @State private var shake = 0
+    @State private var passwordFocus = 0
     @State private var code = ""
     @State private var codeError = ""
+    @State private var codeFieldError = false
+    @State private var codeShake = 0
     @AppStorage("win97-user-nick") private var userNick = ""
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 4) {
-                Text("换一张壁纸，换一个心情")
-                    .font(.title3).bold()
-                Text("你好我好大家好")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            .padding(.bottom, 8)
-            TextField("账号", text: $username)
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .textContentType(.username)
-            SecureField("密码", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .textContentType(.password)
-            if !error.isEmpty { Text(error).foregroundStyle(.red).font(.caption) }
-            Button("登入") {
-                if let message = store.login(username: username, password: password) {
-                    error = message
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(username.isEmpty || password.isEmpty)
-            Divider()
-            // 用验证码登入：十分钟有效，用一次作废；登进来是临时身份，看不到钥匙、改不了目录。
-            VStack(alignment: .leading, spacing: 8) {
-                Text("用验证码登入").font(.subheadline).bold()
-                Text("十分钟有效，用一次作废。")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                TextField("6 位验证码", text: $code)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                if !codeError.isEmpty { Text(codeError).foregroundStyle(.red).font(.caption) }
-                Button("用验证码登入") {
-                    if let message = store.loginWithCode(code) {
-                        codeError = message
+        ScrollView {
+            VStack(spacing: 18) {
+                AuthHeader(systemImage: "photo.stack.fill",
+                           title: "换一张壁纸，换一个心情",
+                           subtitle: "你好我好大家好")
+                    .staggerAppear(index: 0)
+
+                VStack(spacing: 14) {
+                    FloatingLabelField(title: "账号", systemImage: "person.fill",
+                                       text: $username,
+                                       contentType: .username,
+                                       autocorrectionDisabled: true,
+                                       isError: usernameError,
+                                       shakeTrigger: shake,
+                                       submitLabel: .next,
+                                       onSubmit: { passwordFocus += 1 })
+                    FloatingLabelField(title: "密码", systemImage: "lock.fill",
+                                       text: $password, secure: true,
+                                       contentType: .password,
+                                       autocorrectionDisabled: true,
+                                       isError: passwordError,
+                                       shakeTrigger: shake,
+                                       focusTrigger: passwordFocus,
+                                       submitLabel: .go,
+                                       onSubmit: submitLogin)
+                    if !error.isEmpty {
+                        AuthMessageHint(text: error)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    Button(action: submitLogin) {
+                        HStack(spacing: 8) {
+                            Text("登入").font(.headline)
+                            Image(systemName: "arrow.right.circle.fill")
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(LinearGradient(colors: [.blue, .cyan],
+                                                   startPoint: .leading, endPoint: .trailing),
+                                    in: Capsule())
+                        .shadow(color: .cyan.opacity(0.3), radius: 10, y: 5)
+                    }
+                    .buttonStyle(PolishPressStyle())
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(code.count != 6)
+                .padding(18)
+                .polishCard(cornerRadius: 20)
+                .staggerAppear(index: 1)
+
+                // 用验证码登入：十分钟有效，用一次作废；登进来是临时身份，看不到钥匙、改不了目录。
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        PolishIconBadge(systemName: "number", tint: .cyan)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("用验证码登入").font(.subheadline).bold()
+                            Text("十分钟有效，用一次作废。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    FloatingLabelField(title: "6 位验证码", systemImage: "number",
+                                       text: $code,
+                                       keyboardType: .numberPad,
+                                       contentType: .oneTimeCode,
+                                       autocorrectionDisabled: true,
+                                       isError: codeFieldError,
+                                       shakeTrigger: codeShake,
+                                       submitLabel: .go,
+                                       onSubmit: submitCode)
+                    if !codeError.isEmpty {
+                        AuthMessageHint(text: codeError)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    Button(action: submitCode) {
+                        Text("用验证码登入")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(.white.opacity(0.08), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    }
+                    .buttonStyle(PolishPressStyle())
+                }
+                .padding(18)
+                .polishCard(cornerRadius: 20)
+                .staggerAppear(index: 2)
             }
-            Spacer()
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
         }
-        .padding()
+        .background(AppBackgroundView())
         .navigationTitle("登入")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: username) { _, _ in clearLoginError() }
+        .onChange(of: password) { _, _ in clearLoginError() }
+        .onChange(of: code) { _, _ in
+            guard codeFieldError || !codeError.isEmpty else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                codeFieldError = false
+                codeError = ""
+            }
+        }
     }
 
+    private func clearLoginError() {
+        guard usernameError || passwordError || !error.isEmpty else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            usernameError = false
+            passwordError = false
+            error = ""
+        }
+    }
+
+    private func submitLogin() {
+        usernameError = username.trimmingCharacters(in: .whitespaces).isEmpty
+        passwordError = password.isEmpty
+        if usernameError || passwordError {
+            showLoginError("先把账号和密码填好。")
+            return
+        }
+        if let message = store.login(username: username, password: password) {
+            usernameError = true
+            passwordError = true
+            showLoginError(message)
+        }
+    }
+
+    private func showLoginError(_ text: String) {
+        authErrorHaptic()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+            error = text
+            shake += 1
+        }
+    }
+
+    private func submitCode() {
+        if code.trimmingCharacters(in: .whitespaces).count != 6 {
+            codeFieldError = true
+            showCodeError("验证码要填 6 位。")
+            return
+        }
+        if let message = store.loginWithCode(code) {
+            codeFieldError = true
+            showCodeError(message)
+        }
+    }
+
+    private func showCodeError(_ text: String) {
+        authErrorHaptic()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+            codeError = text
+            codeShake += 1
+        }
+    }
 }
 
 /// 管理员页：登入后显示，含 GitHub token（改目录仓库时用，只存本机钥匙串）。
@@ -550,57 +873,189 @@ struct UserLoginView: View {
     @State private var account = ""
     @State private var password = ""
     @State private var message = ""
+    @State private var messageIsError = false
+    @State private var accountError = false
+    @State private var passwordError = false
+    @State private var shake = 0
+    @State private var accountFocus = 0
+    @State private var passwordFocus = 0
+    @State private var passwordBlur = 0
     @AppStorage("win97-user-nick") private var userNick = ""
     @State private var busy = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if userNick.isEmpty {
-                TextField("昵称（注册时填）", text: $nick).textFieldStyle(.roundedBorder)
-                TextField("账号（手机号或邮箱）", text: $account)
-                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never)
-                SecureField("密码（至少 6 位）", text: $password).textFieldStyle(.roundedBorder)
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await auth(register: true) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if busy { ProgressView().tint(.white).controlSize(.small) }
-                            Text(busy ? "正在处理…" : "注册")
+        ScrollView {
+            VStack(spacing: 18) {
+                AuthHeader(systemImage: "person.crop.circle.fill",
+                           title: userNick.isEmpty ? "欢迎回来" : "你好，\(userNick)",
+                           subtitle: userNick.isEmpty
+                               ? "注册或登录后就能下载壁纸，登录状态存在本机。"
+                               : "已经登录，可以去目录下载壁纸了。")
+                    .staggerAppear(index: 0)
+
+                if userNick.isEmpty {
+                    VStack(spacing: 14) {
+                        FloatingLabelField(title: "昵称（注册时填）",
+                                           systemImage: "person.fill",
+                                           text: $nick,
+                                           contentType: .nickname,
+                                           autocapitalization: .words,
+                                           submitLabel: .next,
+                                           onSubmit: { accountFocus += 1 })
+                        FloatingLabelField(title: "账号（手机号或邮箱）",
+                                           systemImage: "at",
+                                           text: $account,
+                                           contentType: .username,
+                                           autocorrectionDisabled: true,
+                                           isError: accountError,
+                                           shakeTrigger: shake,
+                                           focusTrigger: accountFocus,
+                                           submitLabel: .next,
+                                           onSubmit: { passwordFocus += 1 })
+                        FloatingLabelField(title: "密码",
+                                           systemImage: "lock.fill",
+                                           text: $password, secure: true,
+                                           contentType: .password,
+                                           autocorrectionDisabled: true,
+                                           isError: passwordError,
+                                           shakeTrigger: shake,
+                                           focusTrigger: passwordFocus,
+                                           blurTrigger: passwordBlur,
+                                           submitLabel: .done,
+                                           onSubmit: { passwordBlur += 1 })
+                        passwordHint
+                        HStack(spacing: 10) {
+                            Button {
+                                Task { await auth(register: true) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if busy { ProgressView().tint(.white).controlSize(.small) }
+                                    Text(busy ? "正在处理…" : "注册")
+                                }
+                                .font(.headline).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).padding(.vertical, 15)
+                                .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                                .shadow(color: .cyan.opacity(0.3), radius: 10, y: 5)
+                                .opacity(busy ? 0.6 : 1)
+                            }
+                            .buttonStyle(PolishPressStyle())
+                            .disabled(busy)
+                            Button {
+                                Task { await auth(register: false) }
+                            } label: {
+                                Text("登录")
+                                    .font(.headline).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 15)
+                                    .background(.white.opacity(0.08), in: Capsule())
+                                    .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                                    .opacity(busy ? 0.6 : 1)
+                            }
+                            .buttonStyle(PolishPressStyle())
+                            .disabled(busy)
                         }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
-                        .opacity(account.isEmpty || password.count < 6 || busy ? 0.45 : 1)
+                        Text("昵称注册时填，登录不用填。")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(PolishPressStyle())
-                    .disabled(account.isEmpty || password.count < 6 || busy)
-                    Button("登录") { Task { await auth(register: false) } }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(.white.opacity(0.08), in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                    .padding(18)
+                    .polishCard(cornerRadius: 20)
+                    .staggerAppear(index: 1)
+                } else {
+                    VStack(spacing: 14) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(.green)
+                            Text("已登录：\(userNick)").font(.headline)
+                            Spacer(minLength: 0)
+                        }
+                        Button(role: .destructive) {
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+                                userNick = ""
+                                message = ""
+                            }
+                        } label: {
+                            Text("退出登录")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color.red.opacity(0.10), in: Capsule())
+                                .overlay(Capsule().stroke(Color.red.opacity(0.35), lineWidth: 1))
+                        }
                         .buttonStyle(PolishPressStyle())
-                        .disabled(account.isEmpty || password.count < 6 || busy)
+                    }
+                    .padding(18)
+                    .polishCard(cornerRadius: 20)
+                    .staggerAppear(index: 1)
                 }
-                Text("密码至少 6 位。注册后下载壁纸，登录状态存在本机。")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("已登录：\(userNick)").font(.headline)
-                Button("退出登录", role: .destructive) { userNick = "" }
-                    .buttonStyle(.bordered)
+
+                if !message.isEmpty {
+                    AuthMessageHint(text: message, isError: messageIsError)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
-            if !message.isEmpty {
-                Text(message).font(.caption)
-                    .foregroundStyle(message.contains("成功") ? .green : .red)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            Spacer()
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
         }
-        .padding()
+        .background(AppBackgroundView())
         .navigationTitle("用户登入")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: account) { _, _ in clearMessage() }
+        .onChange(of: password) { _, _ in clearMessage() }
+        .onChange(of: nick) { _, _ in clearMessage() }
     }
+
+    /// 密码格下边的小提示：没填说要几位，填了实时数还差几位，够了打勾。
+    private var passwordHint: some View {
+        HStack(spacing: 6) {
+            if password.count >= 6 {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("密码长度够了。").foregroundStyle(.green)
+            } else if password.isEmpty {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.secondary)
+                Text("密码至少 6 位。").foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(.orange)
+                Text("还差 \(6 - password.count) 位。").foregroundStyle(.orange)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption.weight(.medium))
+        .animation(.easeInOut(duration: 0.2), value: password.count)
+    }
+
+    private func clearMessage() {
+        // 成功提示不随改字消失（登录成功后清密码也会触发这里）。
+        guard accountError || passwordError || messageIsError else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            accountError = false
+            passwordError = false
+            message = ""
+        }
+    }
+
+    private func showMessage(_ text: String, shakeFields: Bool) {
+        authErrorHaptic()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+            message = text
+            messageIsError = true
+            if shakeFields { shake += 1 }
+        }
+    }
+
     private func auth(register: Bool) async {
+        accountError = account.trimmingCharacters(in: .whitespaces).isEmpty
+        passwordError = password.count < 6
+        if accountError || passwordError {
+            showMessage(accountError ? "先填账号。" : "密码至少 6 位。", shakeFields: true)
+            return
+        }
         busy = true
         defer { busy = false }
         let hosts = MirrorConfig.api
@@ -616,15 +1071,22 @@ struct UserLoginView: View {
                 "nick": nick, "device": DeviceIssuance.deviceCode])
             do {
                 let (data, _) = try await URLSession.shared.data(for: req)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            if (obj?["ok"] as? Int) == 1 {
-                userNick = obj?["nick"] as? String ?? account
-                UserDefaults.standard.set(account, forKey: "win97-user-account")
-                message = register ? "注册成功。" : "登录成功。"
-                PolishHaptic.success()
-                password = ""
+                let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                if (obj?["ok"] as? Int) == 1 {
+                    userNick = obj?["nick"] as? String ?? account
+                    UserDefaults.standard.set(account, forKey: "win97-user-account")
+                    accountError = false
+                    passwordError = false
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+                        message = register ? "注册成功。" : "登录成功。"
+                        messageIsError = false
+                    }
+                    PolishHaptic.success()
+                    password = ""
                 } else {
-                    message = obj?["msg"] as? String ?? "没成功，再试一次。"
+                    accountError = true
+                    passwordError = true
+                    showMessage(obj?["msg"] as? String ?? "没成功，再试一次。", shakeFields: true)
                 }
                 return
             } catch {
@@ -632,6 +1094,6 @@ struct UserLoginView: View {
             }
         }
         _ = lastError
-        message = "连不上服务器，检查网络再试。"
+        showMessage("连不上服务器，检查网络再试。", shakeFields: false)
     }
 }
