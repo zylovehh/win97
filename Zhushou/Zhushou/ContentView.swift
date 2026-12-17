@@ -153,6 +153,8 @@ struct ContentView: View {
     private var orb: some View {
         let success = finished && allPass
         return ZStack {
+            // 圆球后蜂窝虚化：毛玻璃材质垫底，纹理不抢钥匙。
+            Circle().fill(.ultraThinMaterial)
             Circle()
                 .fill(RadialGradient(colors: [.white.opacity(success ? 0.38 : 0.14), .white.opacity(0.03)], center: .center, startRadius: 8, endRadius: 120))
             Circle()
@@ -344,7 +346,7 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.10)))
+        .background(RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.15), lineWidth: 0.8))
     }
 
