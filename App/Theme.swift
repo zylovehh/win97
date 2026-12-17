@@ -62,6 +62,16 @@ extension Color {
         return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
     }
 
+    /// 深色底上可读：太暗自动提亮，黑色变浅灰。
+    var readableOnDark: Color {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let lum = 0.299 * Double(r) + 0.587 * Double(g) + 0.114 * Double(b)
+        guard lum < 0.45 else { return self }
+        return lightened(by: 0.45 - lum)
+    }
+
     /// 变亮一点（自定颜色的卡片渐变用）。
     func lightened(by amount: Double) -> Color {
         let ui = UIColor(self)
@@ -208,7 +218,7 @@ final class ThemeManager: ObservableObject {
                 id: "custom", name: "自定颜色",
                 dark: ThemeVariant(backgroundTop: Color(hex: "#131C36"), backgroundBottom: Color(hex: "#0E1730"),
                                    glows: [c.opacity(0.76), c.opacity(0.58), c.opacity(0.50), c.opacity(0.38)],
-                                   accent: c, card: nil, plain: Color(hex: "#131C36")),
+                                   accent: c.readableOnDark, card: nil, plain: Color(hex: "#131C36")),
                 light: ThemeVariant(backgroundTop: Color(hex: "#F2F4F8"), backgroundBottom: Color(hex: "#E8ECF2"),
                                     glows: [c.opacity(0.50), c.opacity(0.38), c.opacity(0.33), c.opacity(0.25)],
                                     accent: c, card: nil, plain: .white),
