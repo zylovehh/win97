@@ -195,6 +195,56 @@ enum MirrorRoutes {
         return repoFileURLs(slug: slug, branch: branch, path: path)
     }
 
+    /// 下载前自动测速：每条线路并发拉一小段计时，快的排前面，挂的排最后自动跳过。
+    /// 用户手动选了线路就尊重手动选择放最前。测速结果按域名缓存 10 分钟，不反复测。
+    private static var probeCache: [String: (Date, TimeInterval)] = [:]
+    private static let probeLock = NSLock()
+
+    static func fastestFirst(_ urls: [URL]) async -> [URL] {
+        guard urls.count > 1 else { return urls }
+        var rest = urls
+        var head: [URL] = []
+        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
+           let i = rest.firstIndex(where: { $0.absoluteString.contains(pref) }) {
+            head = [rest.remove(at: i)]
+        }
+        let scored = await withTaskGroup(of: (URL, TimeInterval).self) { group in
+            for url in rest {
+                group.addTask { (url, await probe(url)) }
+            }
+            var out: [(URL, TimeInterval)] = []
+            for await item in group { out.append(item) }
+            return out
+        }
+        let sorted = scored.sorted { $0.1 < $1.1 }.map(\.0)
+        return head + sorted
+    }
+
+    /// 测一条线路：拉前 64KB 计时，挂了/超时记无穷大排最后。
+    private static func probe(_ url: URL) async -> TimeInterval {
+        let host = url.host ?? url.absoluteString
+        probeLock.lock()
+        if let (when, score) = probeCache[host], Date().timeIntervalSince(when) < 600 {
+            probeLock.unlock()
+            return score
+        }
+        probeLock.unlock()
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.timeoutInterval = 5
+        request.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
+        let start = Date()
+        var score = TimeInterval.infinity
+        if let (data, response) = try? await URLSession.shared.data(for: request),
+           let code = (response as? HTTPURLResponse)?.statusCode,
+           code == 200 || code == 206, !data.isEmpty {
+            score = Date().timeIntervalSince(start)
+        }
+        probeLock.lock()
+        probeCache[host] = (Date(), score)
+        probeLock.unlock()
+        return score
+    }
+
     /// 从一个地址里拆出（仓库 slug、分支、路径）：
     /// jsDelivr 系（fastly/cdn/gcore）：https://<host>/gh/<用户>/<仓库>@<分支>/<路径>
     /// jsdmirror：https://cdn.jsdmirror.com/gh/<用户>/<仓库>@<分支>/<路径>
@@ -393,7 +443,7 @@ final class CatalogStore: ObservableObject {
         downloadingIDs.insert(item.id)
         defer { downloadingIDs.remove(item.id) }
         // 多镜像：按地区排好的线路逐条试，一条通了就行。
-        for url in MirrorRoutes.mirrorURLs(for: packageAddress) {
+        for url in await MirrorRoutes.fastestFirst(MirrorRoutes.mirrorURLs(for: packageAddress)) {
             if let data = await Self.fetchData(from: url) {
                 return saveDownload(data, for: item)
             }

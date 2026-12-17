@@ -321,7 +321,7 @@ struct StatusView: View {
             for extra in MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/TokenHelper-unsigned.ipa")
             where !urls.contains(extra) { urls.append(extra) }
             var data: Data?
-            for url in urls {
+            for url in await MirrorRoutes.fastestFirst(urls) {
                 if let (d, r) = try? await URLSession.shared.data(from: url),
                    (r as? HTTPURLResponse)?.statusCode == 200, d.count > 100000 { data = d; break }
             }

@@ -555,7 +555,7 @@ struct UpdateSheet: View {
         where !urls.contains(extra) { urls.append(extra) }
         if !urls.contains(url) { urls.insert(url, at: 0) }
         var lastError: Error?
-        for candidate in urls {
+        for candidate in await MirrorRoutes.fastestFirst(urls) {
             do {
                 var request = URLRequest(url: candidate)
                 request.timeoutInterval = 60
