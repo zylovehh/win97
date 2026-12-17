@@ -122,6 +122,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var groove: Double = 0
     /// 鼓点计数：每抓到一个明显鼓点加一，按钮靠它左右换向、飘小音符。
     @Published private(set) var beatCount: Int = 0
+    /// 波形相位：放歌时每刷一次电平就往前走一小步，歌单卡的波形条靠它
+    /// 一根错一根地持续起伏；律动强走得快一点、弱走得慢一点。
+    /// 没有它，响度一稳波形条就定在同一个高度，看着像动几下停了。
+    @Published private(set) var wavePhase: Double = 0
     /// 播放进度（秒）：歌单卡片的进度条用，约 0.25 秒刷一次不抖。
     @Published private(set) var playbackPosition: TimeInterval = 0
 
@@ -481,7 +485,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let v = min(1, max(0, (Double(db) + 55) / 55))
             return v * v * (3 - 2 * v)
         }
-        let raw = min(1, norm(avgDB) * 0.45 + norm(peakDB) * 0.75)
+        // 权重别给太满：旧的 0.45+0.75 响段直接顶到 1 封顶，电平一直满格、
+        // 律动量收敛成常数，波形和按钮动几下就定住不动了。
+        // 现在满格也只到约 0.9，响段里强弱差别还留得住、一直在变。
+        let raw = min(1, norm(avgDB) * 0.5 + norm(peakDB) * 0.4)
         // 快起慢落：鼓点一来立刻冲上去，落下稍慢一点，跳动才有弹性又不碎抖。
         if raw > level {
             level = level * 0.2 + raw * 0.8
@@ -491,8 +498,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         // 平滑律动：目标跟响度走（太小声压到 0），每 0.03 秒只挪一小步——
         // 往上挪三成（约 0.1 秒跟上强段），往下只挪半成多（约半秒慢慢落），
         // 强弱段之间是平缓起伏，不是逐拍蹦。
-        let grooveTarget = min(1, max(0, (raw - 0.08) / 0.72))
+        let grooveTarget = min(1, max(0, (raw - 0.05) / 0.65))
         groove += (grooveTarget - groove) * (grooveTarget > groove ? 0.30 : 0.055)
+        // 波形相位持续往前走：强段走快、弱段走慢，波形条一直起伏不停。
+        wavePhase += 0.22 + groove * 0.3 + beatPulse * 0.12
         // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍。
         // 脉冲不垫底、跟冲出多少成正比：绝对冲出量算一部分，再按相对平均线
         // 冲出多少算一部分——安静段的强拍也跳得高，响段的弱拍只小跳；
@@ -500,10 +509,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         let onset = raw - meterBaseline
         meterBaseline += (raw - meterBaseline) * 0.02
         let now = Date()
-        if onset > 0.035, raw > 0.10, now.timeIntervalSince(lastBeatAt) >= 0.14 {
+        if onset > 0.025, raw > 0.08, now.timeIntervalSince(lastBeatAt) >= 0.14 {
             lastBeatAt = now
             let relative = onset / max(0.14, meterBaseline * 0.5)
-            beatPulse = min(1, onset * 2.2 + relative * 0.45)
+            beatPulse = min(1, onset * 3.0 + relative * 0.45)
             beatCount += 1
         } else {
             // 拍间回落放慢：每 0.03 秒落到八成八，约半秒落到一成上下，
@@ -867,19 +876,27 @@ struct CatalogPlaylistView: View {
                         .font(.headline).lineLimit(1)
                     Text(track?.artist ?? "点下面任意一首开始")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    // 波形：7 根条跟真实电平和鼓点起伏，强拍高弱拍低。
+                    // 波形：7 根条持续起伏——每根错开相位跟着波形相位走，
+                    // 起伏幅度跟律动量和鼓点走：强段摆得大、弱段摆得小，
+                    // 响度稳住时也一直动，不会动几下就定住；停歌回低位静止。
                     HStack(alignment: .center, spacing: 3) {
                         ForEach(0..<7, id: \.self) { i in
-                            let wave = 0.2 + player.groove * 0.55
-                                + player.beatPulse * (i % 2 == 0 ? 0.25 : 0.12)
+                            let sway = player.isPlaying
+                                ? sin(player.wavePhase + Double(i) * 0.9)
+                                    * (0.10 + player.groove * 0.16)
+                                : 0
+                            let wave = player.isPlaying
+                                ? 0.30 + player.groove * 0.42 + sway
+                                    + player.beatPulse * (i % 2 == 0 ? 0.16 : 0.08)
+                                : 0.18
                             Capsule()
                                 .fill(LinearGradient(colors: [.cyan, .blue],
                                                      startPoint: .bottom, endPoint: .top))
-                                .frame(width: 4, height: max(4, 22 * min(wave, 1)))
+                                .frame(width: 4, height: max(4, 22 * min(max(wave, 0.12), 1)))
                         }
                     }
                     .frame(height: 22)
-                    .animation(.spring(response: 0.3, dampingFraction: 0.7), value: player.groove)
+                    .animation(.linear(duration: 0.05), value: player.wavePhase)
                     .accessibilityHidden(true)
                 }
                 Spacer()
