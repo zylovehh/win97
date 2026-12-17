@@ -41,8 +41,7 @@ header .tag{font-size:12px;font-weight:800;letter-spacing:.22em;color:rgba(255,2
 .seg button:active{transform:scale(.94)}
 /* 主卡 */
 .card{flex:1;min-height:0;border-radius:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 22px;touch-action:pan-y;overflow:hidden}
-.orb{position:relative;flex:none;width:clamp(104px,30vw,142px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:clamp(40px,12vw,56px);font-weight:900;letter-spacing:.02em;color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.4);background:radial-gradient(62% 52% at 32% 24%,rgba(255,255,255,.75),rgba(255,255,255,.14) 52%,transparent 72%),linear-gradient(155deg,var(--accent),var(--accent2));border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 2px 3px rgba(255,255,255,.8),inset 0 -18px 30px rgba(0,0,0,.28),0 26px 54px -14px var(--accent);transition:background .6s;animation:bob 5.5s ease-in-out infinite}
-.orb::after{content:"";position:absolute;inset:7% 12% auto;height:34%;border-radius:50%;background:linear-gradient(rgba(255,255,255,.75),transparent);filter:blur(3px);pointer-events:none}
+.orb{position:relative;flex:none;width:clamp(104px,30vw,142px);aspect-ratio:1;border-radius:22.5%;object-fit:cover;border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 2px 3px rgba(255,255,255,.8),0 26px 54px -14px var(--accent);transition:box-shadow .6s;animation:bob 5.5s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 .card h1{font-size:clamp(38px,11vw,54px);font-weight:900;letter-spacing:.05em;line-height:1.08;margin-top:18px;text-shadow:0 5px 30px rgba(0,0,0,.45)}
 .card .desc{font-size:16.5px;font-weight:700;color:rgba(255,255,255,.88);margin-top:8px}
@@ -65,6 +64,7 @@ footer a.join:active{transform:scale(.93)}
 @media (max-height:700px){.orb{width:92px}.card h1{font-size:34px;margin-top:12px}.note{display:none}.btns a{padding:14px 10px}}
 @media (prefers-reduced-motion:reduce){.aurora i,.orb,.glass::after{animation:none}.seg .lens{transition:none}}
 </style>
+<link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png">
 </head>
 <body>
 <div class="aurora"><i></i><i></i><i></i><i></i></div>
@@ -78,7 +78,7 @@ footer a.join:active{transform:scale(.93)}
 </nav>
 
 <section class="card glass" id="card">
-<div class="orb" id="orb">坊</div>
+<img class="orb" id="orb" src="icon-editor.png" alt="壁纸坊图标">
 <h1 id="appName">壁纸坊</h1>
 <p class="desc" id="desc">交互壁纸编辑器，自己做壁纸</p>
 <div class="chips"><span id="verChip">V1.1.4</span><span>未签名</span><span>点上方切换 · 左右滑</span></div>
@@ -98,13 +98,13 @@ footer a.join:active{transform:scale(.93)}
 </main>
 <script>
 var apps=[
-{name:"壁纸匣",glyph:"匣",desc:"交互壁纸安装器，目录里挑了直接装",ver:"V3.1.2 · 约 9.0 MB",accent:"#10b981",accent2:"#0d9488",
+{name:"壁纸匣",icon:"icon-win97.png",desc:"交互壁纸安装器，目录里挑了直接装",ver:"V3.1.2 · 约 9.0 MB",accent:"#10b981",accent2:"#0d9488",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.2-unsigned.ipa"},
-{name:"壁纸坊",glyph:"坊",desc:"交互壁纸编辑器，自己做壁纸",ver:"V1.1.4",accent:"#8b5cf6",accent2:"#2563eb",
+{name:"壁纸坊",icon:"icon-editor.png",desc:"交互壁纸编辑器，自己做壁纸",ver:"V1.1.4",accent:"#8b5cf6",accent2:"#2563eb",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa"},
-{name:"查看器",glyph:"看",desc:"看壁纸、播动画、录预览视频",ver:"V1.4 · 约 13.5 MB",accent:"#f97316",accent2:"#dc2626",
+{name:"查看器",icon:"icon-viewer.png",desc:"看壁纸、播动画、录预览视频",ver:"V1.4 · 约 13.5 MB",accent:"#f97316",accent2:"#dc2626",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa"}
 ];
@@ -115,7 +115,7 @@ function show(i){
  document.getElementById("lens").style.transform="translateX("+(cur*100)+"%)";
  btns.forEach(function(b,j){b.classList.toggle("on",j===cur)});
  var card=document.getElementById("card");
- document.getElementById("orb").textContent=a.glyph;
+ var orb=document.getElementById("orb");orb.src=a.icon;orb.alt=a.name+"图标";
  document.getElementById("appName").textContent=a.name;
  document.getElementById("desc").textContent=a.desc;
  document.getElementById("verChip").textContent=a.ver;
