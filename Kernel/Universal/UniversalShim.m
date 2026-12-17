@@ -763,13 +763,6 @@ static NSDictionary *ExportPreamble(NSString *path, NSData **outBM, BOOL *outSir
                   @"error": [NSString stringWithFormat:@"lstat failed, errno=%@", before[@"errnoValue"]] };
     }
 
-    // 签名核对只为日志与提示：本机已验证能通的配置里 Siri 权限都是关掉的，
-    // 重签工具默认会把证书全部权限塞进来，这里如实报出来供对照。
-    NSDictionary *signing = hd_signing_info();
-    L(@"  signing: %@", signing[@"summary"]);
-    BOOL siriPresent = [signing[@"siriEntitlement"] isEqualToString:@"present"];
-    if (outSiriPresent) *outSiriPresent = siriPresent;
-
     if (outBM) {
         NSString *bmErr = nil;
         NSData *bm = BookmarkFor(path, &bmErr);
@@ -1003,23 +996,7 @@ static NSDictionary *ExportViaFid(NSString *path, NSMutableArray<NSString *> *fa
     NSDictionary *r = FidAttempt(path, &aerr);
     if (r) return r;
     L(@"  [fid=] not reached: %@", aerr ?: @"?");
-    [fails addObject:[NSString stringWithFormat:@"fid 路 第一次 %@", aerr ?: @"?"]];
-
-    int64_t sweepTried = 0, sweepResolved = 0, sweepHidden = 0;
-    NSDictionary *swept = InodeSweep(&sweepTried, &sweepResolved, &sweepHidden);
-    if (!swept)
-        [fails addObject:@"fid 路 扫描没跑起来"];
-
-    NSDictionary *g = hd_grant(@"/private/var/mobile/Library/Mobile Documents");
-    if (![g[@"ok"] boolValue])
-        [fails addObject:[NSString stringWithFormat:@"fid 路 领载体失败 %@",
-                          g[@"error"] ?: @"?"]];
-
-    aerr = nil;
-    r = FidAttempt(path, &aerr);
-    if (r) return r;
-    L(@"  [fid=] 重试仍被拒：%@", aerr ?: @"?");
-    [fails addObject:[NSString stringWithFormat:@"fid 路 重试 %@", aerr ?: @"?"]];
+    [fails addObject:[NSString stringWithFormat:@"fid 路 %@", aerr ?: @"?"]];
     return nil;
 }
 
@@ -1078,10 +1055,10 @@ static NSDictionary *ExportViaPhotos(NSString *path, NSMutableArray<NSString *> 
     return nil;
 }
 
-// 三条路都失败时的汇总提示；siriPresent 时追加关权限重签的建议。
+// 失败汇总：只报事实，照 HotBox 不加签名建议。
 static NSDictionary *ExportFailSummary(NSArray<NSString *> *fails, BOOL siriPresent) {
-    NSMutableString *err = [NSMutableString stringWithFormat:@"全部路都没拿到令牌：%@",
-                            [fails componentsJoinedByString:@"；"]];
+    NSString *err = [NSString stringWithFormat:@"全部路都没拿到令牌：%@",
+                     [fails componentsJoinedByString:@"；"]];
     return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
 }
 
@@ -1132,8 +1109,8 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
                       @"error": [NSString stringWithFormat:@"未知路线 %@", route] };
         }
         if (r) return r;
-        NSMutableString *err = [NSMutableString stringWithFormat:@"%@没拿到令牌：%@", route,
-                                [fails componentsJoinedByString:@"；"]];
+        NSString *err = [NSString stringWithFormat:@"%@没拿到令牌：%@", route,
+                         [fails componentsJoinedByString:@"；"]];
         return @{ @"ok": @NO, @"stage": @"timeout", @"error": err };
     } @catch (NSException *ex) {
         L(@"  路线 %@ 异常：%@", route ?: @"?", ex.reason ?: ex.name);
@@ -1141,7 +1118,6 @@ NSDictionary *hd_export_token_route(NSString *path, NSString *route) {
                   @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
     }
 }
-
 
 // —— box 式三根直领（hotg0g 专用）：选载体文件夹 → 直接领容器/媒体/资料库
 // 三个根。链路三步：VoiceShortcuts XPC 连接 → FileProvider bookmark（载体
@@ -1539,119 +1515,13 @@ static NSLock *SweepLock(void) {
     return lock;
 }
 
-static NSArray<NSDictionary *> *SweepSnapshot(void) {
-    NSLock *lock = SweepLock();
-    [lock lock];
-    NSArray<NSDictionary *> *snapshot = gSweep;
-    [lock unlock];
-    return snapshot;
-}
-
-NSDictionary *hd_inode_sweep(unsigned long long maxInodes, double seconds) {
-    struct statfs sfs;
-    if (statfs("/private/var/mobile", &sfs) != 0)
-        return @{ @"tried": @0, @"resolved": @0, @"hidden": @0, @"elapsed": @0,
-                  @"categories": @[], @"paths": @[] };
-    fsid_t fsid = sfs.f_fsid;
-    NSString *ourContainer = [[[NSSearchPathForDirectoriesInDomains(
-        NSDocumentDirectory, NSUserDomainMask, YES) firstObject]
-        stringByDeletingLastPathComponent] copy];
-
-    NSMutableArray<NSDictionary *> *paths = [NSMutableArray array];
-    NSDate *t0 = [NSDate date];
-    unsigned long long tried = 0, resolved = 0, hidden = 0;
-    char buf[PATH_MAX];
-
-    // name -> @[total, hidden, NSMutableArray samples]
-    NSMutableDictionary *cats = [NSMutableDictionary dictionary];
-    void (^bump)(NSString *, BOOL, NSString *) = ^(NSString *cat, BOOL isHidden, NSString *p) {
-        NSMutableArray *c = cats[cat];
-        if (!c) { c = [NSMutableArray arrayWithObjects:@0, @0, [NSMutableArray array], nil]; cats[cat] = c; }
-        c[0] = @([c[0] unsignedLongLongValue] + 1);
-        if (isHidden) {
-            c[1] = @([c[1] unsignedLongLongValue] + 1);
-            NSMutableArray *samples = c[2];
-            if (samples.count < 8) [samples addObject:p];
-        }
-    };
-
-    for (unsigned long long ino = 1; ino <= maxInodes; ino++) {
-        if (-[t0 timeIntervalSinceNow] > seconds) break;
-        tried++;
-        if (FsGetPath(buf, sizeof(buf), fsid, ino) < 0) continue;
-        resolved++;
-        NSString *p = @(buf);
-        if (!p) continue;
-        struct stat st;
-        BOOL accessible = (lstat(p.fileSystemRepresentation, &st) == 0);
-        if (!accessible) hidden++;
-
-        NSString *cat;
-        if (ourContainer.length && [p hasPrefix:ourContainer]) {
-            cat = @"our own container";
-        } else if ([p hasPrefix:@"/private/var/mobile/Containers/Data/Application/"]) {
-            cat = @"other apps' data containers";
-        } else if ([p hasPrefix:@"/private/var/mobile/Containers/Shared/AppGroup/"]) {
-            cat = @"app groups";
-        } else if ([p hasPrefix:@"/private/var/mobile/Containers/Data/PluginKitPlugin/"]) {
-            cat = @"app extensions";
-        } else if ([p hasPrefix:@"/private/var/mobile/Library/"]) {
-            cat = @"user Library";
-        } else if ([p hasPrefix:@"/private/var/mobile/Media/"]) {
-            cat = @"user Media";
-        } else {
-            cat = @"other";
-        }
-        bump(cat, !accessible, p);
-
-        [paths addObject:@{ @"ino": @(ino), @"path": p, @"accessible": @(accessible) }];
-    }
-
-    NSMutableArray *catsOut = [NSMutableArray array];
-    for (NSString *k in [cats.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-        return [cats[b][0] compare:cats[a][0]];
-    }]) {
-        NSArray *c = cats[k];
-        [catsOut addObject:@{ @"name": k, @"total": c[0], @"hidden": c[1], @"samples": c[2] }];
-    }
-
-    double el = -[t0 timeIntervalSinceNow];
-    L(@"inode sweep: %llu tried, %llu resolved, %llu hidden, %.2fs", tried, resolved, hidden, el);
-    for (NSDictionary *c in catsOut)
-        L(@"   %-32s total %@  hidden %@", [c[@"name"] UTF8String], c[@"total"], c[@"hidden"]);
-
-    NSArray<NSDictionary *> *completed = [paths copy];
-    NSLock *lock = SweepLock();
-    [lock lock];
-    gSweep = completed;
-    [lock unlock];
-
-    return @{ @"tried": @(tried), @"resolved": @(resolved), @"hidden": @(hidden),
-              @"elapsed": @(el), @"categories": catsOut, @"paths": completed };
-}
-
-/// 外部导入的真载体（hd_import_carrier 装入）。27.3 真机实证：自造骨架会被
-/// daemon 拒，唯一硬通货是有真权限的 App 写出的真载体书签——参考探测正是
-/// 启动时从共享位置读现成载体才 3/3 全通。导入后优先于一切本地候选。
-static NSData *gImportedCarrierBM = nil;
-static NSString *gImportedCarrierBlob = nil;
-static NSString *gImportedCarrierDomain = nil;
-
-/// A carrier bookmark plus the two identifier components we must reuse verbatim: the
-/// prefix (ignored by the daemon but structurally required) and a REAL domain UUID.
 static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) {
-    // 候选零（外部导入，最高优先）：本会话导入的真载体立即生效；冷启动的
-    // 落盘载体在下面 once 块里读回，同样排在所有本地候选之前。
-    if (gImportedCarrierBM) {
-        if (outBM) *outBM = gImportedCarrierBM;
-        if (outBlob) *outBlob = gImportedCarrierBlob;
-        if (outDomain) *outDomain = gImportedCarrierDomain;
-        return YES;
-    }
+    // 照 HotBox：载体只有一个来源——用户在文件选择器里选出来的真载体
+    // （carrierFromFile → storeCarrierBookmark 落盘）。没有候选链、没有
+    // 自签、没有共享扫描、没有假 blob 兜底。没选过就是没选过。
     static NSData *bm; static NSString *blob, *dom;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        // 候选零点（落盘导入）：上次会话导入过的真载体原样读回，优先于本地自造。
         NSString *impPath = [NSHomeDirectory()
             stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
         NSData *imp = [NSData dataWithContentsOfFile:impPath];
@@ -1662,168 +1532,16 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
                 BMExtractBlobDomain(irec, &iblob, &idom);
                 if (iblob.length) {
                     bm = imp; blob = iblob; dom = idom;
-                    L(@"carrier: imported file loaded (%lu B, blob %lu chars, domain %@)",
-                      (unsigned long)imp.length, (unsigned long)blob.length, dom);
+                    L(@"carrier: 载体已记住（%lu B，blob %lu 字符）",
+                      (unsigned long)imp.length, (unsigned long)blob.length);
                 } else {
-                    L(@"carrier: imported file present but 0x2070 has no usable blob");
+                    L(@"carrier: 记住的载体里没有可用的 FileProvider 身份，当没选过");
                 }
             } else {
-                L(@"carrier: imported file present but no 0x2070 record");
+                L(@"carrier: 记住的载体里没有 0x2070 记录，当没选过");
             }
         }
-        // 候选零〇（照 HotBox 配方原样复刻）：启动时从 App Group 共享位置读现成
-        // 载体。HotBox 27.3 真机 3/3 的第一行就是「启动时读到载体：/private/var/
-        // mobile/Containers/Shared/AppGroup/<UUID>/File Provider Storage」——
-        // 它的 HBCarrier.bookmark 存在那里，谁先跑通谁落盘，后来者直接捡现成的。
-        if (!bm) {
-            NSString *agRoot = @"/private/var/mobile/Containers/Shared/AppGroup";
-            NSFileManager *fm = [NSFileManager defaultManager];
-            NSArray *kids = [fm contentsOfDirectoryAtPath:agRoot error:nil];
-            for (NSString *kid in kids) {
-                NSString *cp = [NSString stringWithFormat:@"%@/%@/File Provider Storage/HBCarrier.bookmark", agRoot, kid];
-                NSData *cb = [NSData dataWithContentsOfFile:cp];
-                if (!cb.length) continue;
-                NSData *crec = BMRecordForEither(cb, 0x2070);
-                if (crec) {
-                    NSString *cblob = nil, *cdom = nil;
-                    BMExtractBlobDomain(crec, &cblob, &cdom);
-                    if (cblob.length == 0) continue;
-                    bm = cb; blob = cblob; dom = cdom;
-                    L(@"carrier: shared carrier loaded from %@ (%lu B, blob %lu chars, domain %@)",
-                      cp, (unsigned long)cb.length, (unsigned long)blob.length, dom);
-                    break;
-                }
-            }
-            if (!bm) L(@"carrier: no shared carrier in App Group (visible containers: %lu)",
-                       (unsigned long)kids.count);
-        }
-
-        NSString *mobileDocs = @"/private/var/mobile/Library/Mobile Documents";
-        NSString *cloudDocs = [mobileDocs stringByAppendingString:@"/com~apple~CloudDocs"];
-        NSString *e = nil;
-
-        // 候选一（照参考实现）：直接给 CloudDocs 造书签，解析 0x2070。
-        NSData *b = BookmarkFor(cloudDocs, &e);
-        NSData *rec = b.length ? BMRecordForEither(b, 0x2070) : nil;
-        if (rec) {
-            NSString *rb = nil, *rd = nil;
-            BMExtractBlobDomain(rec, &rb, &rd);
-            if (rb.length) {
-                blob = rb; dom = rd;
-                bm = b;
-                L(@"carrier: CloudDocs bookmark (%lu B, blob %lu chars)",
-                  (unsigned long)b.length, (unsigned long)blob.length);
-            }
-        } else if (b.length) {
-            L(@"carrier: CloudDocs bookmark built but no 0x2070");
-        }
-
-        // 候选二（本仓新增，纯本地、不经 daemon）：父目录 Mobile Documents 本身就是
-        // 云盘 FileProvider 的挂载根，27.0.x 上它在沙盒里可见、书签本地就能造
-        // （真机日志 1204 B），解析 0x2070 也是本地操作。daemon 拒直路不影响这步。
-        if (!bm) {
-            e = nil;
-            NSData *pb = BookmarkFor(mobileDocs, &e);
-            NSData *prec = pb.length ? BMRecordForEither(pb, 0x2070) : nil;
-            if (prec) {
-                NSString *rb = nil, *rd = nil;
-                BMExtractBlobDomain(prec, &rb, &rd);
-                if (rb.length) {
-                    blob = rb; dom = rd;
-                    bm = pb;
-                    L(@"carrier: Mobile Documents bookmark (%lu B, blob %lu chars)",
-                      (unsigned long)pb.length, (unsigned long)blob.length);
-                }
-            } else {
-                L(@"carrier: Mobile Documents bookmark %@, 0x2070 %@",
-                  pb.length ? @"built" : @"failed", @"absent");
-            }
-        }
-
-        // 候选三（照参考实现兜底）：领父目录权限后再试 CloudDocs。这一步要过 daemon，
-        // 包名与签名不符时第一条消息就被拒（4097/INTERRUPTED），仅作兜底。
-        if (!bm) {
-            L(@"carrier: no local bookmark, granting the parent first (needs the daemon)");
-            hd_grant(mobileDocs);
-            e = nil;
-            NSData *b2 = BookmarkFor(cloudDocs, &e);
-            NSData *rec2 = b2.length ? BMRecordForEither(b2, 0x2070) : nil;
-            if (rec2) {
-                NSString *rb = nil, *rd = nil;
-                BMExtractBlobDomain(rec2, &rb, &rd);
-                if (rb.length) {
-                    blob = rb; dom = rd;
-                    bm = b2;
-                }
-            }
-        }
-
-        // 候选四（照 HotBox 的 adoptSelfCarrier）：自己容器永远在沙盒里可见，
-        // 给它造真书签。照参考探测 adoptSelfCarrier 的口径：书签造出来就收，
-        // 0x2070/fpid 只影响日志——fpid 解析不出 blob 时探测会原样 resolve。
-        if (!bm) {
-            NSString *home = NSHomeDirectory();
-            NSData *selfBm = BookmarkFor(home, nil);
-            if (selfBm.length) {
-                NSData *srec = BMRecordForEither(selfBm, 0x2070);
-                NSString *rb = nil, *rd = nil;
-                BMExtractBlobDomain(srec, &rb, &rd);
-                if (rb.length) {
-                    blob = rb; dom = rd;
-                    bm = selfBm;
-                    L(@"carrier: self carrier from own container (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
-                      (unsigned long)selfBm.length, srec ? @"present" : @"absent",
-                      (unsigned long)blob.length, dom);
-                } else {
-                    L(@"carrier: self carrier bookmark has no usable blob, skipped");
-                }
-            } else {
-                L(@"carrier: self carrier unavailable (bookmark failed)");
-            }
-        }
-
-        // 候选五（旧兜底，保留）：真载体拿不到才用假 blob 硬塞 0x2070。
-        // 27.3 真机实证 daemon 会拒假 blob，仅作最后手段。
-        if (!bm) {
-            NSString *home = NSHomeDirectory();
-            NSString *ownDomain = home.lastPathComponent;
-            NSData *base = BookmarkFor(mobileDocs, nil) ?: BookmarkFor(home, nil);
-            if (base.length && ownDomain.length == 36) {
-                NSString *fakeBlob = @"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-                NSString *fakeFpid = [NSString stringWithFormat:@"fp:/%@/%@/%@/%@",
-                                      fakeBlob, @"com.apple.FileProvider.LocalStorage",
-                                      ownDomain, @"carrier"];
-                NSString *er = nil;
-                NSData *forged = RebuildWithKey(base, 0x2070,
-                                                [fakeFpid dataUsingEncoding:NSUTF8StringEncoding],
-                                                0x0101, NO, &er);
-                if (forged) {
-                    bm = forged; blob = fakeBlob; dom = ownDomain;
-                    L(@"carrier: forged from a local bookmark (domain %@, no real carrier)", ownDomain);
-                } else {
-                    L(@"carrier: forge failed: %@", er ?: @"?");
-                }
-            } else {
-                L(@"carrier: no base bookmark / own domain (home %@)", home);
-            }
-        }
-
-        // 落盘（照 HotBox 的 storeCarrierBookmark）：拿到真载体后原样写进本进程
-        // 可写的 App Group 容器（File Provider Storage/HBCarrier.bookmark），下次
-        // 启动直接捡现成的，不再依赖自签。写不进就算了，不影响本次使用。
-        if (bm) {
-            NSString *agRoot = @"/private/var/mobile/Containers/Shared/AppGroup";
-            NSFileManager *fm = [NSFileManager defaultManager];
-            for (NSString *kid in [fm contentsOfDirectoryAtPath:agRoot error:nil]) {
-                NSString *dir = [NSString stringWithFormat:@"%@/%@/File Provider Storage", agRoot, kid];
-                if (![fm fileExistsAtPath:dir]) continue;
-                NSString *dst = [dir stringByAppendingPathComponent:@"HBCarrier.bookmark"];
-                if ([fm fileExistsAtPath:dst]) break; // 已有现成载体，不覆盖
-                if ([bm writeToFile:dst atomically:YES])
-                    L(@"carrier: stored to %@", dst);
-                break;
-            }
-        }
+        if (!bm) L(@"carrier: 还没选过载体，选一次以后会记住");
     });
     if (!bm) return NO;
     if (outBM) *outBM = bm;
@@ -2259,34 +1977,10 @@ const char *hd_export_carrier_b64(void) {
 // （ivar + UserDefaults + 载体文件三路落盘它都做），0x2070 只影响日志不影响
 // 成败——所以这里 fpid 解析失败也照样收，绝不因格式变化把自签路堵死。
 NSDictionary *hd_adopt_self_carrier(void) {
-    NSString *home = NSHomeDirectory();
-    L(@"adopt_self_carrier -> %@", home);
-    NSError *e = nil;
-    NSData *bm = [[NSURL fileURLWithPath:home isDirectory:YES]
-                  bookmarkDataWithOptions:0
-                  includingResourceValuesForKeys:nil relativeToURL:nil error:&e];
-    if (bm.length == 0)
-        return @{ @"ok": @NO, @"error": [NSString stringWithFormat:@"书签造不出来：%@ %ld",
-                  e.domain, (long)e.code] };
-    NSData *rec = BMRecordForEither(bm, 0x2070);
-    NSString *blob = @"", *dom = @"";
-    BMExtractBlobDomain(rec, &blob, &dom);
-    // 0x2070 里解析不出 blob 的书签（如自签主目录的 0x2070 是二进制）装进去
-    // 只会占住最高优先候选、把能用的兜底链全堵死——不装、不落盘，让探测走
-    // 后面的候选链（真机实证：免载体候选链 3/3 全通）。
-    if (blob.length == 0)
-        return @{ @"ok": @NO,
-                  @"error": @"这本书签里没有可用的 FileProvider 身份（0x2070 解析不出 blob），不装入" };
-    gImportedCarrierBM = [bm copy];
-    gImportedCarrierBlob = blob;
-    gImportedCarrierDomain = dom;
-    NSString *path = [NSHomeDirectory()
-        stringByAppendingPathComponent:@"Documents/ImportedCarrier.bookmark"];
-    [bm writeToFile:path options:NSDataWritingAtomic error:NULL];
-    L(@"carrier: self carrier adopted (%lu B, 0x2070 %@, blob %lu chars, domain %@)",
-      (unsigned long)bm.length, rec ? @"present" : @"absent",
-      (unsigned long)blob.length, dom);
-    return @{ @"ok": @YES, @"blobChars": @(blob.length), @"domain": dom };
+    // 照 HotBox：没有自签载体这一步。载体只来自文件选择器选出来的真载体。
+    L(@"adopt_self_carrier -> HotBox 没有这一步，按还没选过载体处理");
+    return @{ @"ok": @NO,
+              @"error": @"还没选过载体，选一次以后会记住（点「选择载体文件夹」挑一个）" };
 }
 
 // 从文件/选择器导入真载体：字节原样吃进。照参考探测 storeCarrierBookmark:error:
