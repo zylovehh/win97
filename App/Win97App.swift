@@ -265,6 +265,10 @@ struct ContentView: View {
                         .tabItem { Label("状态", systemImage: "info.circle") }
                         .tag(3)
                 }
+                // dock 不透字：系统液态玻璃太透，底下封面的下载字会透进来叠字。
+                // 换最厚磨砂打底糊掉底下内容，dock 还是玻璃、字透不进来。
+                .toolbarBackground(.ultraThickMaterial, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -326,7 +330,7 @@ private struct FloatingTabPill: View {
         // V1 的白 0.06 在深色涂鸦底上几乎隐形；glassEffect(.clear) 在 26 上也太透，都不用了。
         .background {
             Capsule()
-                .fill(Color.black.opacity(0.45))
+                .fill(Color.black.opacity(0.72))
                 .overlay(Capsule().fill(theme.cardBackground(for: .dark)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
         }

@@ -530,24 +530,23 @@ private struct StackCard: View {
                             .font(.caption).foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                         // 下载药丸只跟正中间那张大卡走，老位置（卡片下部居中）不变，
-                        // 宽度只刚包住图标+字，不再整条拉满。
+                        // 宽度只刚包住字，不再整条拉满。
                         HStack {
                             Spacer()
                             Button {
                                 Task { await onDownload() }
                             } label: {
                                 Group {
+                                    // 下载按钮只要字不要图标（哥哥 2026-12-18 定）。
                                     if downloading {
-                                        HStack(spacing: 6) {
-                                            ProgressView().tint(.white).controlSize(.small)
-                                            Text("下载中").font(.subheadline.weight(.semibold))
-                                        }
+                                        Text("下载中").font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.white)
                                     } else if downloaded {
-                                        Label("已下载", systemImage: "checkmark.circle.fill")
+                                        Text("已下载")
                                             .foregroundStyle(.green)
                                             .font(.subheadline.weight(.semibold))
                                     } else {
-                                        Label("下载", systemImage: "arrow.down.circle")
+                                        Text("下载")
                                             .foregroundStyle(.white)
                                             .font(.subheadline.weight(.semibold))
                                     }

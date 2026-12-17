@@ -789,7 +789,7 @@ struct CatalogView: View {
     }
 
     /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
-    /// 底一直是深模糊（最厚磨砂+压黑），封面透不出来、分类字清楚；
+    /// 底一直是主题玻璃（磨砂+主题渐变），封面透不出来、分类字清楚；
     /// 不靠收起进度淡入，免得进度卡住时透明底叠字。
     private var discoverCategoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -827,9 +827,19 @@ struct CatalogView: View {
         }
         .frame(maxWidth: .infinity)
         .background {
+            // 分类栏改主题玻璃：磨砂打底糊掉穿过去的封面，
+            // 再叠当前主题的渐变色，不再是黑条；换主题跟着换。
             ZStack {
                 Rectangle().fill(.ultraThickMaterial)
-                Color.black.opacity(0.55)
+                LinearGradient(
+                    colors: [ThemeManager.shared.colors(for: .dark).backgroundTop.opacity(0.82),
+                             ThemeManager.shared.colors(for: .dark).backgroundBottom.opacity(0.82)],
+                    startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.white.opacity(0.10), .clear],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(.white.opacity(0.14)).frame(height: 1)
             }
         }
     }
@@ -908,7 +918,12 @@ struct CatalogView: View {
                 }
                     } header: {
                         if showFilterHeader {
-                            discoverCategoryBar
+                            VStack(spacing: 0) {
+                                discoverCategoryBar
+                                // 分类栏和首行封面之间留一截空：
+                                // 封面顶角的圆角露得出来，不贴着分类栏被压成直边。
+                                Color.clear.frame(height: 12)
+                            }
                         }
                     }
                 }
@@ -919,6 +934,9 @@ struct CatalogView: View {
         // 拖着网格滑的时候顺手收键盘：搜索栏都滑走了，键盘别还占着屏。
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.fetch() }
+        // 底下留出 dock 的高度：最后一行能滑到 dock 上边，
+        // 下载按钮不被 dock 盖住、字不透进 dock 里。
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -1263,7 +1281,7 @@ private struct CatalogCard: View {
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                     .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-                // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住图标+字，不再整条拉满。
+                // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住字，不再整条拉满。
                 HStack {
                     Spacer()
                     Button {
@@ -1271,19 +1289,14 @@ private struct CatalogCard: View {
                     } label: {
                         Group {
                             if downloading {
-                                HStack(spacing: 6) {
-                                    ProgressView().tint(.white)
-                                        .controlSize(.small)
-                                    Text("下载中")
-                                        .foregroundStyle(.white)
-                                        .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
-                                }
+                                Text("下载中")
+                                    .foregroundStyle(.white)
+                                    .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                             } else {
-                                Label(downloaded ? "已下载" : "下载",
-                                      systemImage: downloaded ? "checkmark.circle.fill" : "arrow.down.circle")
+                                // 下载按钮只要字不要图标（哥哥 2026-12-18 定）。
+                                Text(downloaded ? "已下载" : "下载")
                                     .foregroundStyle(downloaded ? .green : .white)
                                     .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
-                                    .contentTransition(.symbolEffect(.replace))
                             }
                         }
                         .padding(.horizontal, compact ? 12 : 16)
