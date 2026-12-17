@@ -25,6 +25,9 @@ struct PlaylistTrack: Identifiable, Equatable {
     let isBuiltIn: Bool
     /// 本地歌去重用（文件内容的 SHA256）；内置歌为空。
     let sha256: String
+    /// 配置歌的远程地址（version.json 的 music 节）；内置/本地歌为 nil。
+    /// 配置歌先下到 Documents/RemoteMusic/ 缓存再播。
+    var remoteURL: String? = nil
 
     /// 时长文案（3:13 这种）；不知道就显示“–:––”。
     var durationText: String {
@@ -93,6 +96,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         PlaylistTrack(id: "builtin-listening-weather", title: "Listening for the Weather", artist: "Bic Runga", duration: 208, fileName: "Listening for the Weather-Bic Runga.m4a", isBuiltIn: true, sha256: ""),
         PlaylistTrack(id: "builtin-bmf", title: "BMF", artist: "SZA", duration: 180, fileName: "BMF-SZA.mp3", isBuiltIn: true, sha256: ""),
     ]
+    /// 服务器配置的歌曲（version.json 的 music 节，打开 App 拉到存本地）；
+    /// 排在歌单最前面，同名同歌手的内置歌被它顶掉不重复。
+    /// 没配置时为空，歌单就用内置歌兜底（BMF 等）。
+    @Published private(set) var configTracks: [PlaylistTrack] = []
     /// 用户加的本地歌（Documents/LocalMusic/ 里）。
     @Published private(set) var localTracks: [PlaylistTrack] = []
     /// 正在播的那首（没播时为 nil）。
@@ -116,8 +123,31 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
     private var lastResumeSaveAt = Date.distantPast
 
-    /// 全部歌：内置在前，本地在后，播完自动下一首就是按这个顺序循环。
-    var allTracks: [PlaylistTrack] { builtInTracks + localTracks }
+    /// 全部歌：配置歌在前，内置歌（同名的被配置歌顶掉）在中，本地歌在后。
+    var allTracks: [PlaylistTrack] {
+        let configKeys = Set(configTracks.map { "\($0.title)|\($0.artist)" })
+        return configTracks
+            + builtInTracks.filter { !configKeys.contains("\($0.title)|\($0.artist)") }
+            + localTracks
+    }
+
+    /// 配置歌缓存文件夹：Documents/RemoteMusic/，不存在就建一个。
+    private var remoteMusicDir: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RemoteMusic", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// 把服务器配置的歌曲读进歌单（本地存的那份）。
+    private func loadConfigTracks() {
+        configTracks = MirrorConfig.music.enumerated().map { i, t in
+            let ext = (URL(string: t.url)?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "mp3"
+            return PlaylistTrack(id: "config-\(i)-\(t.title)", title: t.title, artist: t.artist,
+                                 duration: t.duration ?? 0, fileName: "config-\(i).\(ext)",
+                                 isBuiltIn: false, sha256: "", remoteURL: t.url)
+        }
+    }
 
     /// 本地歌文件夹：Documents/LocalMusic/，不存在就建一个。
     private var localMusicDir: URL {
@@ -134,7 +164,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         super.init()
         // 播歌要走播放声道：静音键拨了也能播。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        loadConfigTracks()
         loadLocalTracks()
+        // 打开 App 拉一次服务器配置（version.json），拉到新歌单就刷新；
+        // 拉不到就用本地存的/内置歌兜底，不挡播放。
+        Task { [weak self] in
+            _ = await UpdateChecker.fetchRemoteVersion()
+            self?.loadConfigTracks()
+        }
         // 切后台 / 被电话打断时，把当前那首歌 + 播到的位置存下来（断点续播用）。
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.saveResumeState() }
@@ -301,6 +338,24 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                 startPlayer(with: url, track: track, startPosition: startPosition)
                 return
             }
+            // 配置歌还没缓存：先下载，好了再播；下不下来就跳下一首。
+            if let remote = track.remoteURL, let remoteURL = URL(string: remote),
+               let dest = url(for: track) {
+                let nextIdx = (idx + 1) % allTracks.count
+                Task { [weak self] in
+                    guard let self else { return }
+                    if let (tmp, response) = try? await URLSession.shared.download(from: remoteURL),
+                       (response as? HTTPURLResponse)?.statusCode == 200 {
+                        try? FileManager.default.removeItem(at: dest)
+                        if (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil {
+                            self.startPlayer(with: dest, track: track, startPosition: startPosition)
+                            return
+                        }
+                    }
+                    if self.allTracks.count > 1 { self.playTrack(at: nextIdx) } else { self.stop() }
+                }
+                return
+            }
             idx = (idx + 1) % allTracks.count
             tried += 1
         }
@@ -339,6 +394,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 一首歌的音频文件地址：内置歌走包里，本地歌走 Documents/LocalMusic/。
     private func url(for track: PlaylistTrack) -> URL? {
+        if track.remoteURL != nil {
+            return remoteMusicDir.appendingPathComponent(track.fileName)
+        }
         if track.isBuiltIn {
             return Bundle.main.url(
                 forResource: (track.fileName as NSString).deletingPathExtension,
@@ -586,7 +644,7 @@ struct CatalogPlaylistView: View {
                 // 本地歌下面那行小字还标“本地歌曲”，能认出来。
                 // 左滑删除只给本地歌：内置一首不给删。
                 Section("内置歌单") {
-                    ForEach(player.builtInTracks + player.localTracks) { track in
+                    ForEach(player.allTracks) { track in
                         if track.isBuiltIn {
                             trackRow(track)
                         } else {

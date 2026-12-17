@@ -36,5 +36,13 @@
   "viewer": {
     "number": 1.4,
     "tag": "V1.4"
-  }
+  },
+  "music": [
+    {
+      "title": "BMF",
+      "artist": "SZA",
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/BMF-SZA.mp3",
+      "duration": 180
+    }
+  ]
 }

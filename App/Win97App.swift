@@ -313,6 +313,8 @@ struct RemoteVersion: Decodable {
     let api: [String]?
     /// 钥匙助手那节（可选）：助手包直链，换助手只改服务器配置。
     let helper: AppRelease?
+    /// 目录歌曲（服务器配置，换歌改这里不用发新版）；没有就用内置歌兜底。
+    let music: [MusicConfigTrack]?
 
     struct MirrorList: Decodable {
         let proxy: [String]?
@@ -407,7 +409,7 @@ enum UpdateChecker {
                 request.timeoutInterval = 15
                 let (data, _) = try await URLSession.shared.data(for: request)
                 let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
-                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api)
+                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api, music: remote.music)
                 return remote
             } catch {
                 continue

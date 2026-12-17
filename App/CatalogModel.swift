@@ -121,8 +121,16 @@ enum MirrorConfig {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-api-hosts") ?? []
         return saved.isEmpty ? fallbackAPI : saved
     }
+    /// 目录歌曲（服务器配置）：version.json 的 music 节，歌名/歌手/地址。
+    /// 打开 App 拉到就存本地；以后换歌只改服务器配置，不用发新版。
+    /// 没配置/拉不到时歌单用内置歌兜底（BMF 等）。
+    static var music: [MusicConfigTrack] {
+        guard let data = UserDefaults.standard.data(forKey: "win97-music-tracks"),
+              let tracks = try? JSONDecoder().decode([MusicConfigTrack].self, from: data) else { return [] }
+        return tracks.filter { !$0.title.isEmpty && $0.url.hasPrefix("https://") }
+    }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
@@ -134,7 +142,21 @@ enum MirrorConfig {
             let clean = api.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
             UserDefaults.standard.set(clean, forKey: "win97-api-hosts")
         }
+        if let music, !music.isEmpty,
+           music.allSatisfy({ !$0.title.isEmpty && $0.url.hasPrefix("https://") }),
+           let data = try? JSONEncoder().encode(music) {
+            UserDefaults.standard.set(data, forKey: "win97-music-tracks")
+        }
     }
+}
+
+/// 服务器配置里的一首目录歌曲（version.json 的 music 节）。
+struct MusicConfigTrack: Codable, Equatable {
+    var title: String
+    var artist: String
+    var url: String
+    /// 秒；没写/不知道就 0，播的时候从文件里读。
+    var duration: Double?
 }
 
 enum MirrorRoutes {
