@@ -387,7 +387,7 @@ struct CacheCleanerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 // 搜索框。
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -455,6 +455,7 @@ struct CacheCleanerView: View {
                         .background(model.cleanDisabled ? Color.gray.opacity(0.4) : Color.red,
                                     in: RoundedRectangle(cornerRadius: 14))
                 }
+                .buttonStyle(PolishPressStyle())
                 .disabled(model.cleanDisabled)
 
                 if model.persistenceFailed {
@@ -551,8 +552,7 @@ struct CacheCleanerView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+        .polishCard()
     }
 
     // MARK: 自己的 App 行
@@ -578,13 +578,13 @@ struct CacheCleanerView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 Button {
                     model.toggleOwnRow()
                 } label: {
                     selectionCircle(selected: model.ownAnySelected, partial: model.ownPartialSelected)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
             }
             .padding(12)
 
@@ -609,7 +609,7 @@ struct CacheCleanerView: View {
                         .padding(.horizontal, 12)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                 }
             }
         }
@@ -674,7 +674,7 @@ struct CacheCleanerView: View {
             .padding(12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PolishPressStyle())
         .onAppear { model.loadIcon(for: item.bundleID) }
     }
 

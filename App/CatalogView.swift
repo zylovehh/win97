@@ -561,7 +561,7 @@ struct CatalogView: View {
                         // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
                         HStack(spacing: 4) {
                             ForEach([(0, "iPhone"), (1, "iPad")], id: \.0) { value, label in
-                                Button(label) { segment = value }
+                                Button(label) { segment = value; PolishHaptic.tap() }
                                     .font(.subheadline.weight(segment == value ? .semibold : .regular))
                                     .foregroundStyle(segment == value ? .white : .white.opacity(0.7))
                                     .frame(maxWidth: .infinity)
@@ -717,24 +717,45 @@ struct CatalogView: View {
 
     // MARK: - iPhone 页
 
+    /// 目录骨架屏：跟真网格同列数同比例，扫光占位。
+    private var catalogSkeleton: some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(0..<(catalogColumnCount * 2), id: \.self) { _ in
+                PolishSkeletonBlock()
+                    .aspectRatio(9 / 19.5, contentMode: .fit)
+            }
+        }
+        .padding(.horizontal)
+        .accessibilityLabel("正在拉目录")
+    }
+
     private var discoverView: some View {
         VStack(spacing: 8) {
             if store.loading && store.items.isEmpty {
-                // 搜索+分类浮在顶边，这几态没滚动内容，先垫出它们的高度别叠字。
+                // 骨架屏先占住卡片形状扫光，目录到了直接换真卡，布局不跳。
                 if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
-                ProgressView("正在拉目录…")
+                catalogSkeleton
                 Spacer()
             } else if store.items.isEmpty {
                 if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
-                Text("目录是空的或没拉到，请检查网络后重试。")
-                    .foregroundStyle(.secondary)
+                PolishEmptyState(systemName: "wifi.exclamationmark",
+                                 title: "目录没拉到",
+                                 subtitle: "检查网络后重新拉取，拉到的目录会先存本机，下次打开先显示。")
                 Button("重新拉取") { Task { await store.fetch() } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(GlassButtonStyle())
                 Spacer()
             } else if filteredItems.isEmpty {
                 if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
-                Text("没有符合的壁纸，换个关键词或分类试试。")
-                    .foregroundStyle(.secondary)
+                PolishEmptyState(systemName: "magnifyingglass",
+                                 title: "没有符合的壁纸",
+                                 subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
+                Button("清掉筛选") {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                        query = ""
+                        selectedCategory = "全部"
+                    }
+                }
+                .buttonStyle(GlassButtonStyle())
                 Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
@@ -781,7 +802,20 @@ struct CatalogView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索标题或标签", text: $query)
                     .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(PolishPressStyle())
+                    .accessibilityLabel("清掉搜索")
+                    .transition(.scale.combined(with: .opacity))
+                }
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: query.isEmpty)
             .padding(8)
             .modifier(LiquidGlassSearch())
             .padding(.horizontal)
@@ -800,9 +834,33 @@ struct CatalogView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { category in
-                        Button(category) { selectedCategory = category }
-                            .buttonStyle(.bordered)
-                            .tint(selectedCategory == category ? .accentColor : .secondary)
+                        let selected = selectedCategory == category
+                        Button {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                                selectedCategory = category
+                            }
+                            PolishHaptic.tap()
+                        } label: {
+                            Text(category)
+                                .font(.subheadline.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? .white : .white.opacity(0.75))
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                                .background {
+                                    if selected {
+                                        Capsule().fill(LinearGradient(
+                                            colors: [.blue, .cyan],
+                                            startPoint: .leading, endPoint: .trailing))
+                                            .shadow(color: .blue.opacity(0.45), radius: 8, y: 3)
+                                    } else {
+                                        Capsule().fill(.white.opacity(0.08))
+                                            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+                                    }
+                                }
+                                .scaleEffect(selected ? 1.05 : 1.0)
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 .padding(.horizontal)
@@ -876,8 +934,8 @@ struct CatalogView: View {
                             value: geo.frame(in: .named("win97CatalogScroll")).minY)
                     }
                 )
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(items) { item in
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
                     // 下载走卡片上的下载按钮（2026-12-16 用户定）。
                     if accountStore.isOwner {
@@ -1019,11 +1077,12 @@ struct CatalogView: View {
     private var myView: some View {
         VStack(alignment: .leading, spacing: 12) {
             if store.loading && store.items.isEmpty {
-                ProgressView("正在拉目录…")
+                catalogSkeleton
                 Spacer()
             } else if ipadItems.isEmpty {
-                Text("这里还没有 iPad 壁纸，去“增加壁纸”里选 iPad 传一张吧。")
-                    .foregroundStyle(.secondary)
+                PolishEmptyState(systemName: "ipad",
+                                 title: "这里还没有 iPad 壁纸",
+                                 subtitle: "去“增加壁纸”里选 iPad 传一张吧。")
                 Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
@@ -1081,6 +1140,29 @@ final class FavoritesStore: ObservableObject {
 /// 全幅图进圆角手机框（9:19.5，缩略图本身就是全幅图，不再是黑底抠图或带时钟的锁屏截图），
 /// 标题、标签、下载条都压在图内底部，收藏心在左上、播放键在右上。
 /// 卡片高度只由图片比例定，两列卡片上下对齐，不再一高一低。
+/// 爱心粒子：8 个小点从心口往外飞散淡出，播完自己消失（外面计时关掉）。
+struct HeartBurstView: View {
+    @State private var flown = false
+    var body: some View {
+        ZStack {
+            ForEach(0..<8, id: \.self) { i in
+                let angle = Double(i) / 8 * 2 * Double.pi
+                Circle()
+                    .fill(i % 2 == 0 ? Color.red : Color.pink)
+                    .frame(width: 5, height: 5)
+                    .offset(x: flown ? cos(angle) * 26 : 0,
+                            y: flown ? sin(angle) * 26 : 0)
+                    .opacity(flown ? 0 : 1)
+                    .scaleEffect(flown ? 0.4 : 1)
+            }
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.55)) { flown = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct CatalogCard: View {
     let item: CatalogItem
     let downloaded: Bool
@@ -1094,6 +1176,8 @@ private struct CatalogCard: View {
     var compact: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
+    /// 点爱心收藏那一下爆开的小粒子（只在加收藏时播，取消不播）。
+    @State private var heartBurst = false
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
     @ObservedObject private var theme = ThemeManager.shared
 
@@ -1152,13 +1236,33 @@ private struct CatalogCard: View {
             HStack {
                 // 收藏心在左上角，播放键仍在右上角。
                 Button {
-                    favorites.toggle(item.id)
+                    let wasFavorite = favorites.isFavorite(item.id)
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
+                        favorites.toggle(item.id)
+                    }
+                    PolishHaptic.tap()
+                    if !wasFavorite {
+                        heartBurst = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 650_000_000)
+                            heartBurst = false
+                        }
+                    }
                 } label: {
                     Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
                         .font(.system(size: compact ? 10 : 14))
                         .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1.0)
                 }
                 .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
+                .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏" : "收藏")
+                .overlay {
+                    if heartBurst {
+                        HeartBurstView()
+                            .allowsHitTesting(false)
+                    }
+                }
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
@@ -1174,13 +1278,15 @@ private struct CatalogCard: View {
                 // 再点停住回到封面；播完自己停、回到封面，播放图标再现。
                 if coverVideoURL != nil {
                     Button {
-                        playingVideo.toggle()
+                        withAnimation(.easeOut(duration: 0.2)) { playingVideo.toggle() }
+                        PolishHaptic.tap()
                     } label: {
                         Image(systemName: playingVideo ? "pause.fill" : "play.fill")
                             .font(.system(size: compact ? 10 : 14))
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
+                    .accessibilityLabel(playingVideo ? "停住预览" : "播放预览")
                 }
             }
             .padding(compact ? 5 : 8)
@@ -1192,6 +1298,7 @@ private struct CatalogCard: View {
                         .font(compact ? .caption : .subheadline).bold()
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
                     if item.pinned {
                         Text("置顶")
                             .font(.caption2).bold()
@@ -1204,6 +1311,8 @@ private struct CatalogCard: View {
                 Text(item.tags.map { "#\($0)" }.joined(separator: " ")
                     + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                 // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住图标+字，不再整条拉满。
                 HStack {
                     Spacer()
@@ -1212,11 +1321,19 @@ private struct CatalogCard: View {
                     } label: {
                         Group {
                             if downloading {
-                                ProgressView().tint(.white)
+                                HStack(spacing: 6) {
+                                    ProgressView().tint(.white)
+                                        .controlSize(.small)
+                                    Text("下载中")
+                                        .foregroundStyle(.white)
+                                        .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                                }
                             } else {
-                                Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                                    .foregroundStyle(.white)
+                                Label(downloaded ? "已下载" : "下载",
+                                      systemImage: downloaded ? "checkmark.circle.fill" : "arrow.down.circle")
+                                    .foregroundStyle(downloaded ? .green : .white)
                                     .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
+                                    .contentTransition(.symbolEffect(.replace))
                             }
                         }
                         .padding(.horizontal, compact ? 12 : 16)
@@ -1225,6 +1342,7 @@ private struct CatalogCard: View {
                     }
                     .buttonStyle(PressBounceButtonStyle())
                     .disabled(downloading)
+                    .accessibilityLabel(downloading ? "正在下载" : (downloaded ? "已下载，点开安装" : "下载这张壁纸"))
                     Spacer()
                 }
             }
@@ -2301,6 +2419,7 @@ private struct CatalogDetailView: View {
     /// 分享壁纸：下好的包写进临时文件后调系统分享单。
     @State private var shareFileURL: URL?
     @State private var sharing = false
+    @State private var heartBurst = false
 
     /// 目录表里最新那条（改名、换标签、换视频后都从这里读，不用打开时那份旧的）。
     private var live: CatalogItem {
@@ -2332,6 +2451,31 @@ private struct CatalogDetailView: View {
                 Text(live.tags.map { "#\($0)" }.joined(separator: " ")
                     + (live.downloads > 0 ? " · 下载 \(live.downloads) 次" : ""))
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                // 下载主按钮：详情页不再是死胡同，管理员和普通用户都能下。
+                Button {
+                    Task { await onDownload() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if store.downloadingIDs.contains(live.id) {
+                            ProgressView().tint(.white).controlSize(.small)
+                            Text("下载中…")
+                        } else if store.isDownloaded(live) {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("已下载 · 点按重新下载")
+                        } else {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("下载这张壁纸")
+                        }
+                    }
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(LinearGradient(colors: [.blue, .cyan, .teal],
+                                               startPoint: .leading, endPoint: .trailing),
+                                in: Capsule())
+                    .shadow(color: .cyan.opacity(0.35), radius: 12, y: 5)
+                }
+                .buttonStyle(PolishPressStyle())
+                .disabled(store.downloadingIDs.contains(live.id))
                 if isAdmin {
                     Text("管理").font(.caption).foregroundStyle(.secondary)
                     // 四个改动（换视频/换壁纸/换名字/换标签）收成一个“编辑壁纸”按钮，
@@ -2403,12 +2547,23 @@ private struct CatalogDetailView: View {
             HStack {
                 // 收藏心在左上角，跟目录卡片一致。
                 Button {
-                    favorites.toggle(live.id)
+                    let adding = !favorites.isFavorite(live.id)
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
+                        favorites.toggle(live.id)
+                    }
+                    PolishHaptic.tap()
+                    if adding {
+                        heartBurst = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { heartBurst = false }
+                    }
                 } label: {
                     Image(systemName: favorites.isFavorite(live.id) ? "heart.fill" : "heart")
                         .foregroundStyle(favorites.isFavorite(live.id) ? .red : .white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .overlay { if heartBurst { HeartBurstView() } }
                 }
                 .buttonStyle(RoundGlassButtonStyle())
+                .accessibilityLabel(favorites.isFavorite(live.id) ? "取消收藏" : "收藏")
                 if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
                         Image(systemName: "photo")

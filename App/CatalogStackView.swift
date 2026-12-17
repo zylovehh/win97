@@ -404,6 +404,7 @@ private struct StackCard: View {
     let onTapToCenter: () -> Void
 
     @State private var playingVideo = false
+    @State private var heartBurst = false
 
     /// 有图片封面：缩略图是图片（不是视频）时，每张卡都直接显示图。
     private var hasImageCover: Bool {
@@ -461,13 +462,27 @@ private struct StackCard: View {
                     HStack {
                         // 收藏心在左上角，播放键仍在右上角。
                         Button {
-                            favorites.toggle(item.id)
+                            let adding = !favorites.isFavorite(item.id)
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
+                                favorites.toggle(item.id)
+                            }
+                            PolishHaptic.tap()
+                            if adding {
+                                heartBurst = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                                    heartBurst = false
+                                }
+                            }
                         } label: {
                             Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
                                 .font(.system(size: 14))
                                 .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
+                                .contentTransition(.symbolEffect(.replace))
+                                .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1)
+                                .overlay { if heartBurst { HeartBurstView() } }
                         }
                         .buttonStyle(RoundGlassButtonStyle(size: 36))
+                        .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏 \(item.title)" : "收藏 \(item.title)")
                         Spacer()
                         if isAdmin {
                             Button(action: onTogglePin) {
@@ -481,7 +496,10 @@ private struct StackCard: View {
                         // 播完自己停、回到封面，播放图标再现，不循环。
                         if coverVideoURL != nil {
                             Button {
-                                playingVideo.toggle()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+                                    playingVideo.toggle()
+                                }
+                                PolishHaptic.tap()
                             } label: {
                                 Image(systemName: playingVideo ? "pause.fill" : "play.fill")
                                     .font(.system(size: 14))
@@ -520,19 +538,28 @@ private struct StackCard: View {
                             } label: {
                                 Group {
                                     if downloading {
-                                        ProgressView().tint(.white)
+                                        HStack(spacing: 6) {
+                                            ProgressView().tint(.white).controlSize(.small)
+                                            Text("下载中").font(.subheadline.weight(.semibold))
+                                        }
+                                    } else if downloaded {
+                                        Label("已下载", systemImage: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                            .font(.subheadline.weight(.semibold))
                                     } else {
-                                        Label(downloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
+                                        Label("下载", systemImage: "arrow.down.circle")
                                             .foregroundStyle(.white)
                                             .font(.subheadline.weight(.semibold))
                                     }
                                 }
+                                .contentTransition(.symbolEffect(.replace))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                                 .modifier(LiquidGlassBar())
                             }
                             .buttonStyle(StackPressBounceButtonStyle())
                             .disabled(downloading)
+                            .accessibilityLabel(downloading ? "正在下载 \(item.title)" : (downloaded ? "已下载 \(item.title)，点按重新下载" : "下载 \(item.title)"))
                             Spacer()
                         }
                     }

@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct HelloView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var neon = false
     @State private var sloganOpacity = 0.0
 
@@ -81,6 +82,7 @@ struct HelloView: View {
             }
         }
         .onAppear {
+            if reduceMotion { sloganOpacity = 1; return }
             // 0.5 秒后亮起霓虹散开，1.8 秒后收回白字，2.4 秒前回到干净白字。
             withAnimation(.easeInOut(duration: 0.6).delay(0.5)) {
                 neon = true

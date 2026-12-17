@@ -118,6 +118,16 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var beatPulse: Double = 0
     /// 鼓点计数：每抓到一个明显鼓点加一，按钮靠它左右换向、飘小音符。
     @Published private(set) var beatCount: Int = 0
+    /// 播放进度（秒）：歌单卡片的进度条用，约 0.25 秒刷一次不抖。
+    @Published private(set) var playbackPosition: TimeInterval = 0
+
+    /// 拖进度条跳到指定秒数（没在播也能拖，拖完从那里接着播/停着）。
+    func seek(to seconds: TimeInterval) {
+        guard let player else { return }
+        let clamped = min(max(seconds, 0), max(player.duration - 0.5, 0))
+        player.currentTime = clamped
+        playbackPosition = clamped
+    }
     /// 播放模式（默认循环播放）：点歌单里的模式按钮换一种，轮着切；
     /// 不存起来，每次进 App 都回到默认的循环播放。
     @Published var playMode: PlayMode = .repeatAll
@@ -491,6 +501,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             beatPulse *= 0.80
             if beatPulse < 0.01 { beatPulse = 0 }
         }
+        if abs(player.currentTime - playbackPosition) > 0.25 {
+            playbackPosition = player.currentTime
+        }
         maybeSaveResume()
     }
 
@@ -642,6 +655,11 @@ struct CatalogPlaylistView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    nowPlayingCard
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+                }
                 // 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
                 // 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
                 // 对整个歌单都起作用（内置歌 + 本地歌）。
@@ -655,7 +673,8 @@ struct CatalogPlaylistView: View {
                             Image(systemName: player.playMode.icon)
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PolishPressStyle())
+                        .accessibilityLabel("播放模式：\(player.playMode.label)")
                         Button {
                             player.playPrevious()
                         } label: {
@@ -665,7 +684,7 @@ struct CatalogPlaylistView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PolishPressStyle())
                         Button {
                             player.togglePlayPause()
                         } label: {
@@ -675,7 +694,7 @@ struct CatalogPlaylistView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PolishPressStyle())
                         Button {
                             player.playNext()
                         } label: {
@@ -685,7 +704,7 @@ struct CatalogPlaylistView: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PolishPressStyle())
                     }
                     .listRowBackground(Color.white.opacity(0.10))
                 } header: {
@@ -760,6 +779,8 @@ struct CatalogPlaylistView: View {
             }        }
         // 磨砂彻底去掉：sheet 底色不用超薄毛玻璃，iOS 26+ 直接透明透出后边的目录，
         // 低版本回退半透明黑，一样不糊。
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .modifier(SheetGlassBackground())
     }
 
@@ -787,8 +808,79 @@ struct CatalogPlaylistView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Color.white.opacity(0.10))
+        .buttonStyle(PolishPressStyle())
+        .listRowBackground(player.currentTrack?.id == track.id
+                           ? Color.blue.opacity(0.22) : Color.white.opacity(0.10))
+        .accessibilityLabel("\(track.title)，\(track.artist)\(player.currentTrack?.id == track.id ? "，正在播放" : "")")
+    }
+
+    /// 正在播放卡：转盘 + 歌名歌手 + 跟节拍起伏的波形 + 可拖进度条。
+    private var nowPlayingCard: some View {
+        let track = player.currentTrack
+        let duration = max(track?.duration ?? 0, 1)
+        return VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(colors: [.blue, .purple, .pink],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .scaleEffect(1 + player.beatPulse * 0.18)
+                        .offset(y: -player.beatPulse * 4)
+                }
+                .frame(width: 64, height: 64)
+                .shadow(color: .purple.opacity(0.45), radius: 14, y: 6)
+                .rotationEffect(.degrees(player.isPlaying ? player.playbackPosition * 12 : 0))
+                .animation(.linear(duration: 0.3), value: player.playbackPosition)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track?.title ?? "还没播放")
+                        .font(.headline).lineLimit(1)
+                    Text(track?.artist ?? "点下面任意一首开始")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    // 波形：7 根条跟真实电平和鼓点起伏，强拍高弱拍低。
+                    HStack(alignment: .center, spacing: 3) {
+                        ForEach(0..<7, id: \.self) { i in
+                            let wave = 0.25 + player.level * 0.45
+                                + player.beatPulse * (i % 2 == 0 ? 0.55 : 0.3)
+                            Capsule()
+                                .fill(LinearGradient(colors: [.cyan, .blue],
+                                                     startPoint: .bottom, endPoint: .top))
+                                .frame(width: 4, height: max(4, 22 * min(wave, 1)))
+                        }
+                    }
+                    .frame(height: 22)
+                    .animation(.spring(response: 0.18, dampingFraction: 0.6), value: player.beatPulse)
+                    .accessibilityHidden(true)
+                }
+                Spacer()
+            }
+            VStack(spacing: 4) {
+                Slider(
+                    value: Binding(
+                        get: { min(player.playbackPosition, duration) },
+                        set: { player.seek(to: $0) }),
+                    in: 0...duration)
+                .tint(.cyan)
+                .disabled(track == nil)
+                HStack {
+                    Text(timeText(player.playbackPosition))
+                    Spacer()
+                    Text(track?.durationText ?? "–:––")
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .polishCard(cornerRadius: 20)
+    }
+
+    private func timeText(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded())
+        return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
 }
 

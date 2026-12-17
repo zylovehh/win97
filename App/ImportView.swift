@@ -45,6 +45,7 @@ struct ImportView: View {
     @State private var clearing = false
     @State private var clearResult = ""
     @State private var showDetail = false
+    @State private var showClearConfirm = false
     @State private var pkgToDelete: ImportedPackage?
 
     /// 容器格式导入：待拆的原包 + 拆出来的壁纸列表 + 勾上的 UUID。
@@ -55,11 +56,12 @@ struct ImportView: View {
     @State private var showContainerPicker = false
     @State private var containerBusy = false
 
-    /// 列数：跟目录页一样的逻辑——iPad 横屏 6 列、竖屏 4 列，iPhone 2 列。
+    /// 列数：卡片缩小一圈——iPhone 3 列，iPad 横屏 8 列、竖屏 6 列，
+    /// 一屏能多看几张，不再两张大卡占满屏。
     /// 横竖屏按容器宽度判断（宽 > 900 算横屏），转屏时自动重算。
     private func columnCount(for width: CGFloat) -> Int {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return 2 }
-        return width > 900 ? 6 : 4
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return 3 }
+        return width > 900 ? 8 : 6
     }
 
     /// 卡片每张的宽：容器宽 − 左右各 16 边距 − 列间 12 间距，再按列数平分。
@@ -67,7 +69,7 @@ struct ImportView: View {
     /// 左边贴边、右边出边）。iPad 横屏 6 列约 181pt、竖屏 4 列约 188pt，跟目录卡一样大。
     private func cardWidth(for width: CGFloat) -> CGFloat {
         let cols = columnCount(for: width)
-        return (width - 32 - CGFloat(cols - 1) * 12) / CGFloat(cols)
+        return (width - 32 - CGFloat(cols - 1) * 10) / CGFloat(cols)
     }
 
     var body: some View {
@@ -81,11 +83,13 @@ struct ImportView: View {
                                 pairingSection
                             }
                             if state.importedPackages.isEmpty {
-                                Text("还没导入包。点下面“导入壁纸”选本地 .tendies，没加密的包导入时会自动转成 ZYLOVEv1 加密版（只有本 App 能装），加密包会自动解密后再检查。导过的包都存在这一页，随时能看、随时能装。")
-                                    .foregroundStyle(.secondary).font(.caption)
+                                PolishEmptyState(
+                                    systemName: "square.and.arrow.down",
+                                    title: "还没导入包",
+                                    subtitle: "点下面“导入壁纸”选本地 .tendies，没加密的自动转加密版、加密的自动解密检查。导过的包都存在这一页，随时能看、随时能装。")
                             } else {
-                                LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth(for: geo.size.width)), spacing: 12), count: columnCount(for: geo.size.width)), spacing: 12) {
-                                    ForEach(state.importedPackages) { pkg in
+                                LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth(for: geo.size.width)), spacing: 10), count: columnCount(for: geo.size.width)), spacing: 10) {
+                                    ForEach(Array(state.importedPackages.enumerated()), id: \.element.id) { index, pkg in
                                         ImportedPackageCard(
                                             pkg: pkg,
                                             thumbURL: state.importedThumbURL(pkg),
@@ -93,6 +97,7 @@ struct ImportView: View {
                                             onApply: { applyPackage(pkg) },
                                             onDelete: { pkgToDelete = pkg }
                                         )
+                                        .staggerAppear(index: index)
                                     }
                                 }
                             }
@@ -115,15 +120,19 @@ struct ImportView: View {
                     }
                     // 底部两个按钮：导入新的、去目录找更多。
                     HStack(spacing: 12) {
-                        Button("＋ 导入壁纸") { showPicker = true }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(.blue)
-                            .clipShape(Capsule())
-                            .buttonStyle(PressBounceButtonStyle())
-                        Button("获取更多壁纸") { state.selectedTab = 0 }
+                        Button { showPicker = true; PolishHaptic.tap() } label: {
+                            Label("导入壁纸", systemImage: "plus")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(LinearGradient(colors: [.blue, .cyan],
+                                                           startPoint: .leading, endPoint: .trailing),
+                                            in: Capsule())
+                                .shadow(color: .blue.opacity(0.4), radius: 10, y: 4)
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        Button("获取更多壁纸") { state.selectedTab = 0; PolishHaptic.tap() }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -133,14 +142,21 @@ struct ImportView: View {
                     }
                         .padding(.horizontal)
                         .padding(.vertical, 8)
+                        .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? 76 : 0)
                 }
             }
             .background(AppBackgroundView())
             .navigationTitle("已导入壁纸包")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("清除已安装") {
-                        Task { await clearInstalled() }
+                    Button {
+                        showClearConfirm = true
+                    } label: {
+                        if clearing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("清除已安装")
+                        }
                     }
                     .disabled(clearing)
                 }
@@ -195,16 +211,19 @@ struct ImportView: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(opt.displayName).font(.subheadline)
+                                                .lineLimit(1).truncationMode(.middle)
                                             Text(opt.wallpaperDirectory)
                                                 .font(.caption).foregroundStyle(.secondary)
+                                                .lineLimit(1).truncationMode(.middle)
                                         }
                                         Spacer()
                                         Image(systemName: containerSelection.contains(opt.descriptorUUID)
                                               ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(containerSelection.contains(opt.descriptorUUID) ? .blue : .secondary)
+                                            .contentTransition(.symbolEffect(.replace))
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PolishPressStyle())
                             }
                         } header: {
                             Text("这个包是原机容器格式，里面有 \(containerOptions.count) 张壁纸，勾上要导入的。")
@@ -272,6 +291,12 @@ struct ImportView: View {
                     state.showImportDetail = false
                 }
             }
+            .alert("清除已安装记录？", isPresented: $showClearConfirm) {
+                Button("清除", role: .destructive) { Task { await clearInstalled() } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只重索引，不直接删系统里的壁纸。先在锁屏图库删掉那张，再点它刷新。")
+            }
             .alert("删除这张导入的壁纸包？", isPresented: Binding(
                 get: { pkgToDelete != nil },
                 set: { if !$0 { pkgToDelete = nil } }
@@ -297,7 +322,7 @@ struct ImportView: View {
                 .padding(.horizontal, 28).padding(.vertical, 12)
                 .glassCapsule()
                 .buttonStyle(PressBounceButtonStyle())
-            Text("17/18/26 的手机自己生成不了配对文件：先在电脑上连 USB 生成，传到手机上（隔空投送，或存到文件 App），再点上面按钮选那个 .plist 导进来。手机上没有电脑时，也可以用 SideStore 这类工具在本机生成配对文件再导入。")
+            Text("17/18/26 的手机自己生成不了配对文件：先在电脑上连 USB 生成，传到手机上（隔空投送，或存到文件 App），再点上面按钮选那个 .plist 导进来。手机上没有电脑时，也可以用本机配对工具生成配对文件再导入。")
                 .font(.caption).foregroundStyle(.secondary)
             if state.pairingLoaded {
                 Text("配对文件已导入：\(state.pairingDescription)")
@@ -396,7 +421,7 @@ private struct ImportedPackageCard: View {
     @State private var thumbImage: UIImage?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Button(action: onApply) {
                 Group {
                     if let thumbImage {
@@ -415,35 +440,38 @@ private struct ImportedPackageCard: View {
                 // 那组在 Button 里会让图按原图尺寸撑，宽窄不一还贴边出边。
                 .frame(width: cardWidth, height: cardWidth * 19.5 / 9)
                 .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
-            .buttonStyle(.plain)
-            Text(pkg.displayName)
-                .font(.subheadline).bold()
-                .lineLimit(1)
-            Text("\(sizeText(pkg.size)) · \(dateText(pkg.importedAt))")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
+            .buttonStyle(PolishPressStyle())
+            .accessibilityLabel("应用 \(pkg.displayName)")
+            .overlay(alignment: .topTrailing) {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 38, height: 38)
-                        .glassCapsule()
+                        .frame(width: 30, height: 30)
+                        .background(.black.opacity(0.45), in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
                 }
-                .buttonStyle(PressBounceButtonStyle())
-                Button("应用", action: onApply)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .glassCapsule()
-                    .buttonStyle(PressBounceButtonStyle())
+                .buttonStyle(PolishPressStyle())
+                .padding(6)
+                .accessibilityLabel("删除 \(pkg.displayName)")
             }
+            Text(pkg.displayName)
+                .font(.caption).bold()
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("\(sizeText(pkg.size)) · \(dateText(pkg.importedAt))")
+                .font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            // 点封面就是应用，不再单独放应用按钮行，卡片更矮；
+            // 删除钮悬浮在封面右上角（见封面 overlay），确认弹窗兜底防误触。
         }
         .task(id: pkg.id) {
             if let thumbURL, let data = try? Data(contentsOf: thumbURL),
                let image = UIImage(data: data) {
-                thumbImage = image
+                withAnimation(.easeOut(duration: 0.25)) { thumbImage = image }
             }
         }
     }
@@ -956,6 +984,10 @@ private struct ImportDetailView: View {
         case direct, tunnel, universal, kernel
     }
     @State private var method: Method = .direct
+    @Namespace private var methodNS
+    @State private var copiedDescriptor = false
+    @State private var methodBlockedNote = ""
+    @State private var stoppingInstall = false
 
     /// iOS 27.3 起参照应用标「无可用通道」——直刷未必还走得通，只提醒不拦。
     private var directMayBeBlocked: Bool {
@@ -1054,9 +1086,6 @@ private struct ImportDetailView: View {
         return "清单没写，包里实际有：" + layers.joined(separator: "、")
     }
 
-    // 详情页两个按钮同宽。
-    private let buttonWidth: CGFloat = 220
-
     /// 备份路装完显示「刷新桌面」按钮（V2.7 起不再让用户重启手机：
     /// 装完自动注销桌面，没成再点这个手动刷）。
     private var showDesktopRefreshButton: Bool {
@@ -1067,12 +1096,12 @@ private struct ImportDetailView: View {
     /// 备份路没有读回核对 / 登记那几项，折叠行只写模式；要不要重启看下面的结论行。
     private var verifySummaryLine: String {
         guard let report = installReport else { return "尚未安装，暂无核对结果。" }
-        return "描述符 \(String(report.descriptorUUID.prefix(8))) · 27.2"
+        return "描述符 \(String(report.descriptorUUID.prefix(8))) · iOS \(UIDevice.current.systemVersion)"
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let info = state.packageInfo {
                     if UIDevice.current.userInterfaceIdiom == .pad {
                         // iPad 预览：手机竖屏比例的小图居中放，不再铺满全屏。
@@ -1090,43 +1119,73 @@ private struct ImportDetailView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("壁纸包信息").font(.headline)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("壁纸包信息").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Button {
+                                UIPasteboard.general.string = info.descriptorUUID
+                                copiedDescriptor = true
+                                PolishHaptic.success()
+                                Task {
+                                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                                    copiedDescriptor = false
+                                }
+                            } label: {
+                                Label(copiedDescriptor ? "已复制" : "复制描述符",
+                                      systemImage: copiedDescriptor ? "checkmark" : "doc.on.doc")
+                                    .font(.caption2.weight(.semibold))
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                            .buttonStyle(PolishPressStyle())
+                        }
                         row("名称", value(info))
                         row("文件大小", sizeText())
                         row("壁纸内容", "1 项")
                         row("导入时间", importDateText())
                         row("描述符", info.descriptorUUID)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("图层信息").font(.headline)
+                    .padding(12)
+                    .polishCard()
+                    .staggerAppear(index: 0)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("图层信息").font(.subheadline.weight(.semibold))
                         row("背景", layerText(info.backgroundFile, emptyWord: "无"))
                         row("漂浮", layerText(info.floatingFile, emptyWord: "无"))
                         row("前景", layerText(info.foregroundFile, emptyWord: "空壳"))
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("深景状态").font(.headline)
-                        Text(info.hasRenderingConfiguration ? "已有深景开关" : "无深景开关")
-                        Text(info.floatingHasClownfishPrefix ? "漂浮层已有 Clownfish 前缀" : "漂浮层无 Clownfish 前缀")
-                    }
-                    .font(.caption)
-
-                    HStack(spacing: 12) {
+                    .padding(12)
+                    .polishCard()
+                    .staggerAppear(index: 1)
+                    HStack(spacing: 8) {
+                        Image(systemName: info.hasRenderingConfiguration ? "checkmark.seal.fill" : "seal")
+                            .foregroundStyle(info.hasRenderingConfiguration ? .green : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(info.hasRenderingConfiguration ? "已有深景开关" : "无深景开关")
+                                .font(.caption.weight(.semibold))
+                            Text(info.floatingHasClownfishPrefix ? "漂浮层已有深景前缀" : "漂浮层无深景前缀")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        Button(depthBusy ? "正在开启…" : "开启深景") { Task { await runEnableDepth() } }
+                    }
+                    .padding(12)
+                    .polishCard()
+                    .staggerAppear(index: 2)
+
+                    HStack(spacing: 10) {
+                        Button(depthBusy ? "正在开启…" : (info.hasRenderingConfiguration ? "重新开启深景" : "开启深景")) { Task { await runEnableDepth() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(width: 160).padding(.vertical, 12).glassCapsule()
-                            .buttonStyle(PressBounceButtonStyle())
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
+                            .buttonStyle(PolishPressStyle())
                             .disabled(state.packageData == nil || depthBusy)
                         Button("版本范围") { showSupportRange = true }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(width: 160).padding(.vertical, 12).glassCapsule()
-                            .buttonStyle(PressBounceButtonStyle())
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
+                            .buttonStyle(PolishPressStyle())
                             .popover(isPresented: $showSupportRange) {
                                 VersionRangeTableView()
                                     .presentationCompactAdaptation(.popover)
                             }
-                        Spacer()
                     }
                     if !depthMessage.isEmpty {
                         Text(depthMessage)
@@ -1134,22 +1193,46 @@ private struct ImportDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("安装方式").font(.headline)
+                        Text("安装方式").font(.subheadline.weight(.semibold))
                         HStack(spacing: 0) {
                             ForEach([(Method.direct, "直刷"), (.tunnel, "隧道"), (.universal, "通用"), (.kernel, "内核")], id: \.0) { item in
                                 let ok = availability(of: item.0).ok
-                                Button(item.1) { method = item.0 }
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(ok ? Color.green : Color.gray)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(method == item.0 ? Color.white.opacity(0.10) : Color.clear)
-                                    .clipShape(Capsule())
-                                    .disabled(!ok)
+                                Button {
+                                    if ok {
+                                        withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) {
+                                            method = item.0
+                                            methodBlockedNote = ""
+                                        }
+                                    } else {
+                                        // 灰掉的也能点：只显示为什么不能用，不切换、不安装。
+                                        methodBlockedNote = availability(of: item.0).reason ?? ""
+                                    }
+                                    PolishHaptic.tap()
+                                } label: {
+                                    Text(item.1)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(ok ? (method == item.0 ? .white : Color.green) : Color.gray)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 44)
+                                        .background {
+                                            if method == item.0 {
+                                                Capsule()
+                                                    .fill(LinearGradient(colors: [.green.opacity(0.85), .teal.opacity(0.85)],
+                                                                         startPoint: .leading, endPoint: .trailing))
+                                                    .shadow(color: .green.opacity(0.35), radius: 8, y: 3)
+                                                    .matchedGeometryEffect(id: "methodPill", in: methodNS)
+                                            }
+                                        }
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(PolishPressStyle())
+                                .accessibilityAddTraits(method == item.0 ? .isSelected : [])
+                                .accessibilityHint(ok ? "" : "本机不支持，点看原因")
                             }
                         }
                         .padding(3)
-                        .background(Color.white.opacity(0.04))
+                        .background(Color.white.opacity(0.06))
+                        .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
                         .clipShape(Capsule())
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
@@ -1160,29 +1243,50 @@ private struct ImportDetailView: View {
                                 method = first
                             }
                         }
-                        Text(methodNote).font(.caption).foregroundStyle(.secondary)
+                        Text(methodBlockedNote.isEmpty ? methodNote : methodBlockedNote)
+                            .font(.caption)
+                            .foregroundStyle(methodBlockedNote.isEmpty ? Color.secondary : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 34, alignment: .topLeading)
+                            .animation(.easeOut(duration: 0.2), value: methodBlockedNote)
                     }
-                    HStack {
-                        Spacer()
-                        Button("安装壁纸") { installTask = Task { await runInstall() } }
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(width: buttonWidth).padding(.vertical, 12).glassCapsule()
-                            .buttonStyle(PressBounceButtonStyle())
-                            // 不配对也能装：按钮只看包和安装状态。
-                            .disabled(state.packageData == nil || installing)
-                        Spacer()
+                    Button {
+                        installTask = Task { await runInstall() }
+                        PolishHaptic.tap()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if installing {
+                                ProgressView().tint(.white).controlSize(.small)
+                                Text("正在安装…")
+                            } else {
+                                Image(systemName: "arrow.down.circle.fill")
+                                Text("安装壁纸")
+                            }
+                        }
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(LinearGradient(colors: [.blue, .cyan, .teal],
+                                                   startPoint: .leading, endPoint: .trailing),
+                                    in: Capsule())
+                        .shadow(color: .cyan.opacity(0.4), radius: 14, y: 5)
+                        .opacity(state.packageData == nil ? 0.45 : 1)
                     }
-                    HStack {
-                        Spacer()
-                        Button("刷新 PosterBoard") { runManualRefresh() }
+                    .buttonStyle(PolishPressStyle())
+                    // 不配对也能装：按钮只看包和安装状态。
+                    .disabled(state.packageData == nil || installing)
+                    Button {
+                        runManualRefresh()
+                    } label: {
+                        Label(refreshBusy ? "正在刷新…" : "刷新 PosterBoard",
+                              systemImage: "arrow.clockwise")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
-                            .frame(width: buttonWidth).padding(.vertical, 12).glassCapsule()
-                            .overlay(Capsule().stroke(Color.blue, lineWidth: 1.5))
-                            .buttonStyle(PressBounceButtonStyle())
-                            .disabled(refreshBusy)
-                        Spacer()
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
+                            .overlay(Capsule().stroke(Color.blue.opacity(0.7), lineWidth: 1))
                     }
+                    .buttonStyle(PolishPressStyle())
+                    .disabled(refreshBusy)
                     if !refreshNote.isEmpty {
                         Text(refreshNote)
                             .font(.caption).foregroundStyle(.secondary)
@@ -1194,7 +1298,7 @@ private struct ImportDetailView: View {
                             HStack {
                                 Text("安装结果").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
-                                Button(showFullResult ? "收起" : "展开全部") { showFullResult.toggle() }
+                                Button(showFullResult ? "收起" : "展开全部") { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { showFullResult.toggle() } }
                                     .font(.caption)
                             }
                             Text(installResult)
@@ -1215,7 +1319,7 @@ private struct ImportDetailView: View {
                         HStack {
                             Text("核对已安装").font(.headline)
                             Spacer()
-                            Button(showFullVerify ? "收起" : "展开全部") { showFullVerify.toggle() }
+                            Button(showFullVerify ? "收起" : "展开全部") { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { showFullVerify.toggle() } }
                                 .font(.caption)
                         }
                         if showFullVerify {
@@ -1268,7 +1372,12 @@ private struct ImportDetailView: View {
                                 HStack {
                                     Text("安装日志（可长按复制）").font(.caption).foregroundStyle(.secondary)
                                     Spacer()
-                                    Button(showFullLog ? "收起" : "展开全部") { showFullLog.toggle() }
+                                    Button("复制日志") {
+                                        UIPasteboard.general.string = installLogText
+                                        PolishHaptic.success()
+                                    }
+                                    .font(.caption)
+                                    Button(showFullLog ? "收起" : "展开全部") { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { showFullLog.toggle() } }
                                         .font(.caption)
                                 }
                                 Text(showFullLog ? installLogText : logPreviewText)
@@ -1320,6 +1429,7 @@ private struct ImportDetailView: View {
                 }
             }
             .padding()
+            .padding(.bottom, 96)
             // iPad 上内容收进 560 宽居中列；iPhone 不变。
             .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 560 : .infinity)
             .frame(maxWidth: .infinity)
@@ -1345,20 +1455,28 @@ private struct ImportDetailView: View {
                         Text(installStep)
                             .foregroundStyle(.white)
                         Text("\(Int(installProgress * 100))%")
+                            .contentTransition(.numericText())
                             // #02：弹窗里的百分比和提示原来是次要灰，灰底上看不清，写死浅白字。
                             .font(.caption).foregroundStyle(.white.opacity(0.85))
                         Text("请稍等，不要退出").font(.caption).foregroundStyle(.white.opacity(0.85))
-                        Button("停止") { installTask?.cancel() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                        Button(stoppingInstall ? "正在停止…" : "停止") {
+                            stoppingInstall = true
+                            installTask?.cancel()
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                        .disabled(stoppingInstall)
                     }
                     .padding(28)
                     .modifier(LiquidGlassCard(cornerRadius: 28))
                     .overlay(RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.25), lineWidth: 1))
                     .shadow(radius: 20)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
                 }
+                .transition(.opacity)
             }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: installing)
         .alert("这个包是旧格式", isPresented: $showConvertPrompt) {
             Button("转成新格式") { Task { await proceedInstallAfterConvertChoice(convert: true) } }
             Button("按原样安装", role: .cancel) { Task { await proceedInstallAfterConvertChoice(convert: false) } }
@@ -1371,7 +1489,8 @@ private struct ImportDetailView: View {
         HStack(alignment: .top) {
             Text(key).font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Text(value).font(.caption).lineLimit(3)
+            Text(value).font(.caption).lineLimit(2)
+                .truncationMode(.middle)
                 .multilineTextAlignment(.trailing).textSelection(.enabled)
         }
     }
@@ -1585,6 +1704,7 @@ private struct ImportDetailView: View {
             }
         }
         installing = true
+        stoppingInstall = false
         installStep = "正在准备安装包…"
         installProgress = 0
         installResult = ""
@@ -1794,7 +1914,7 @@ struct VersionRangeTableView: View {
         var body: some View {
             HStack(spacing: 0) {
                 Text(version)
-                    .frame(width: 140, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 mark(direct).frame(width: 44)
                 mark(tunnel).frame(width: 44)
                 mark(universal).frame(width: 44)
@@ -1817,7 +1937,7 @@ struct VersionRangeTableView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Text("系统版本").frame(width: 140, alignment: .leading)
+                Text("系统版本").frame(maxWidth: .infinity, alignment: .leading)
                 Text("直刷").frame(width: 44)
                 Text("隧道").frame(width: 44)
                 Text("通用").frame(width: 44)
@@ -1838,7 +1958,7 @@ struct VersionRangeTableView: View {
                 .padding(.top, 8)
         }
         .padding()
-        .frame(width: 348)
+        .frame(width: min(348, UIScreen.main.bounds.width - 32))
         .modifier(LiquidGlassCard(cornerRadius: 16))
     }
 }

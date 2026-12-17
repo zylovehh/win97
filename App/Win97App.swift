@@ -147,6 +147,7 @@ struct ContentView: View {
                 CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
             }
         }
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: showUpdateSheet)
         .onChange(of: scenePhase) { newPhase in
             guard newPhase == .active, phase == .main, lastUpdateCheckFailed else { return }
             Task {
@@ -248,8 +249,10 @@ struct ContentView: View {
 /// 点哪个就把 selectedTab 设成对应序号（0 目录、1 导入、2 深景、3 状态）。
 private struct FloatingTabPill: View {
     @EnvironmentObject private var state: AppState
+    @Namespace private var pillNS
 
     private let labels = ["目录", "导入", "管理", "状态"]
+    private let icons = ["square.grid.2x2", "square.and.arrow.down", "moon.stars", "info.circle"]
 
     var body: some View {
         HStack(spacing: 4) {
@@ -262,27 +265,33 @@ private struct FloatingTabPill: View {
                         }
                         ClickSound.shared.play()
                     } else {
-                        state.selectedTab = index
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
+                            state.selectedTab = index
+                        }
+                        PolishHaptic.tap()
                     }
                 } label: {
-                    // 目录按钮只留一个图标：网格模式显示网格图标，列表模式显示列表图标。
-                    if index == 0 {
-                        Label("目录", systemImage: state.catalogLayoutIcon)
-                    } else {
-                        Text(labels[index])
-                    }
+                    // 目录图标跟着当前布局走，其余三页图标+字，一排齐整。
+                    Label(labels[index],
+                          systemImage: index == 0 ? state.catalogLayoutIcon : icons[index])
+                        .labelStyle(.titleAndIcon)
                 }
                 .font(.subheadline.weight(state.selectedTab == index ? .semibold : .regular))
                 .foregroundStyle(state.selectedTab == index ? .white : .white.opacity(0.7))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
                 .background {
                     if state.selectedTab == index {
-                        Capsule().fill(Color.white.opacity(0.25))
+                        Capsule()
+                            .fill(LinearGradient(colors: [.blue.opacity(0.85), .cyan.opacity(0.7)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .shadow(color: .cyan.opacity(0.35), radius: 8, y: 3)
+                            .matchedGeometryEffect(id: "tabPill", in: pillNS)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 .contentShape(Capsule())
+                .accessibilityAddTraits(state.selectedTab == index ? .isSelected : [])
             }
         }
         .padding(4)
@@ -446,8 +455,10 @@ struct CenteredUpdatePopup: View {
             UpdateSheet(remote: remote, onClose: { isPresented = false })
                 .frame(maxWidth: 420, maxHeight: 560)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
-                .shadow(radius: 24)
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.18), lineWidth: 1))
+                .shadow(color: .black.opacity(0.5), radius: 28, y: 12)
                 .padding(.horizontal, 32)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
         .ignoresSafeArea()
     }

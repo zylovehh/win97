@@ -12,7 +12,7 @@
 /* finesse · register=h5+brand · A=midnight-ink+aurora-mint · B=900/400 · C=lockscreen-hero+tab-panel
  * D=canvas-stars+pointer-tilt · E=layered-glass-depth · SOUL=7 SPECTACLE=5 DENSITY=5 */
 :root{
-  --bg:#050914; --bg2:#081126; --ink:#eef4ff; --muted:#9db1d8; --faint:#687ea6;
+  --bg:#050914; --bg2:#081126; --ink:#eef4ff; --muted:#9db1d8; --faint:#8ba3cc;
   --mint:#4fe3c1; --mint-deep:#0b3d34; --line:rgba(168,199,255,.16); --line-soft:rgba(168,199,255,.09);
   --glass:rgba(148,184,255,.07); --glass2:rgba(148,184,255,.12);
   --dur-tap:180ms; --dur-panel:420ms; --dur-page:560ms;
@@ -86,8 +86,8 @@ h1 .hl{color:var(--mint)}
   background:rgba(6,14,34,.42);border:1px solid rgba(210,230,255,.35);backdrop-filter:blur(10px);padding:6px 11px;border-radius:999px}
 .lock .pill i{width:6px;height:6px;border-radius:50%;background:var(--mint);display:block}
 .notch{position:absolute;top:15px;left:50%;transform:translateX(-50%);width:44px;height:13px;border-radius:999px;background:#04070f;z-index:3}
-.scene-dots{display:flex;gap:7px;justify-content:center;margin-top:11px}
-.scene-dots button{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--glass);display:grid;place-items:center;cursor:pointer;transition:transform var(--dur-tap) var(--ease-spring),border-color var(--dur-tap)}
+.scene-dots{display:flex;gap:2px;justify-content:center;margin-top:11px}
+.scene-dots button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--glass);display:grid;place-items:center;cursor:pointer;transition:transform var(--dur-tap) var(--ease-spring),border-color var(--dur-tap)}
 .scene-dots button i{width:12px;height:12px;border-radius:50%;display:block}
 .scene-dots button:active{transform:scale(.9)}
 .scene-dots button[aria-pressed="true"]{border-color:var(--mint);transform:scale(1.12)}
@@ -106,7 +106,7 @@ h1 .hl{color:var(--mint)}
 .tab span{font-size:10.5px;opacity:.85;white-space:nowrap}
 .tab:active{transform:scale(.95)}
 .tab[aria-selected="true"]{color:var(--ink)}
-.tab:focus-visible,.btn:focus-visible,.scene-dots button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.tab:focus-visible,.btn:focus-visible,.scene-dots button:focus-visible,.copy:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 
 /* 应用面板 */
 .panel{display:none;border:1px solid var(--line-soft);border-radius:20px;padding:17px;
@@ -158,7 +158,7 @@ h1 .hl{color:var(--mint)}
 .qq-row b{font-size:14.5px}
 .qq-row p{color:var(--muted);font-size:12px;margin-top:2px}
 .copy{appearance:none;border:1px solid var(--line);background:var(--glass);color:var(--ink);font:inherit;
-  font-size:12.5px;font-weight:650;padding:10px 13px;border-radius:12px;cursor:pointer;white-space:nowrap;
+  font-size:12.5px;font-weight:650;padding:10px 13px;min-height:44px;border-radius:12px;cursor:pointer;white-space:nowrap;
   transition:transform var(--dur-tap) var(--ease-spring),border-color var(--dur-tap),color var(--dur-tap)}
 .copy:active{transform:scale(.94)}
 .copy.done{color:var(--mint);border-color:rgba(79,227,193,.55)}
@@ -198,6 +198,11 @@ h1 .hl{color:var(--mint)}
   .reveal{opacity:1;transform:none}
 }
 </style>
+<noscript><style>
+.panel{display:block!important;margin-bottom:12px}
+.dock{display:none}
+.reveal{opacity:1;transform:none}
+</style></noscript>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -261,7 +266,7 @@ h1 .hl{color:var(--mint)}
     </ul>
     <p class="meta">V3.1.2 · 2026-12-17 · 约 9.0 MB · 未签名 · iOS 17+</p>
     <div class="dl-row">
-      <a class="btn primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
+      <a class="btn primary" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
       <a class="btn secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.2-unsigned.ipa">备用下载</a>
     </div>
   </section>
@@ -277,7 +282,7 @@ h1 .hl{color:var(--mint)}
     </ul>
     <p class="meta">V1.4 · 2026-11-23 · 约 13.5 MB · 未签名 · iOS 16+</p>
     <div class="dl-row">
-      <a class="btn primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
+      <a class="btn primary" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
       <a class="btn secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa">备用下载</a>
     </div>
   </section>
@@ -293,7 +298,7 @@ h1 .hl{color:var(--mint)}
     </ul>
     <p class="meta">V1.1.4 · 2026-12-17 · 约 7.0 MB · 未签名 · iOS 16+</p>
     <div class="dl-row">
-      <a class="btn primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
+      <a class="btn primary" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5M5 20h14"/></svg>下载（国内镜像）</a>
       <a class="btn secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
     </div>
   </section>
@@ -320,7 +325,7 @@ h1 .hl{color:var(--mint)}
 
 <div class="dock" aria-label="快捷下载">
   <div class="who"><b id="dockName">壁纸匣 V3.1.2</b><span id="dockSub">约 9.0 MB · 未签名</span></div>
-  <a class="btn primary" id="dockBtn" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa">下载</a>
+  <a class="btn primary" id="dockBtn" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa">下载</a>
 </div>
 
 <script>

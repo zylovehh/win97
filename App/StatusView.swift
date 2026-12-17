@@ -66,12 +66,12 @@ struct QQGroupBar: View {
                     .frame(width: 28, height: 28)
                 FlowingGradientText(text: "壁纸交流群")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PolishPressStyle())
         Button {
             if let url = URL(string: "https://www.zytendies.cc.cd/win97/") { openURL(url) }
         } label: {
@@ -83,7 +83,7 @@ struct QQGroupBar: View {
             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PolishPressStyle())
         }
     }
 }
@@ -108,11 +108,12 @@ struct StatusView: View {
     /// 下载令牌助手：下载中标记和结果提示。
     @State private var helperDownloading = false
     @State private var helperMessage: String?
+    @State private var checkingUpdate = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 10) {
                     // 作者入口：圆形头像 + 名字，点进去是作者页（抖音主页）。
                     NavigationLink(destination: AuthorPage()) {
                         HStack {
@@ -128,14 +129,13 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     NavigationLink(destination: RouteStatusPage()) {
                         HStack {
-                            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "antenna.radiowaves.left.and.right")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("下载线路").font(.headline)
                                 Text("看各线路快慢，自己选优先").font(.caption).foregroundStyle(.secondary)
@@ -143,14 +143,13 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     NavigationLink(destination: StatusVPNPage(vpn: vpn, host: $host, portText: $portText)) {
                         HStack {
-                            Image(systemName: "network").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "network")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("回环 VPN").font(.headline)
                                 Text("内置 VPN 开关与回环连通检查").font(.caption).foregroundStyle(.secondary)
@@ -158,14 +157,13 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     NavigationLink(destination: StatusPairingPage()) {
                         HStack {
-                            Image(systemName: "key").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "key")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("配对记录").font(.headline)
                                 Text(state.pairingLoaded ? "已导入" : "未导入").font(.caption).foregroundStyle(.secondary)
@@ -173,15 +171,14 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     // 导入令牌：状态页入口，装包时优先用导入令牌写容器目录。
                     NavigationLink(destination: StatusTokenPage()) {
                         HStack {
-                            Image(systemName: "square.and.arrow.down.on.square").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "square.and.arrow.down.on.square")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("导入令牌").font(.headline)
                                 Text(tokenStored ? "已存令牌，装包时优先用" : "未导入").font(.caption).foregroundStyle(.secondary)
@@ -189,17 +186,16 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     // 下载令牌助手：一键下助手包，弹分享用签名软件安装（证书包名签）。
                     Button {
                         downloadHelper()
                     } label: {
                         HStack {
-                            Image(systemName: "arrow.down.app").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "arrow.down.app")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("下载令牌助手").font(.headline)
                                 Text(helperMessage ?? "下好弹分享，用签名软件改证书包名安装").font(.caption).foregroundStyle(.secondary)
@@ -211,15 +207,14 @@ struct StatusView: View {
                                 Image(systemName: "square.and.arrow.up").foregroundStyle(.secondary).font(.caption)
                             }
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     .disabled(helperDownloading)
                     NavigationLink(destination: StatusHistoryPage()) {
                         HStack {
-                            Image(systemName: "archivebox").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "archivebox")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("已安装记录").font(.headline)
                                 Text(state.installHistory.isEmpty ? "还没有成功安装的记录" : "共 \(state.installHistory.count) 条").font(.caption).foregroundStyle(.secondary)
@@ -227,15 +222,14 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     // 主题（V2.9）：调色板卡片，副标题显示当前主题名，点进主题设置页。
                     NavigationLink(destination: ThemeSettingsView()) {
                         HStack {
-                            Image(systemName: "paintpalette").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "paintpalette")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("主题").font(.headline)
                                 Text("当前：\(theme.themeID.displayName)").font(.caption).foregroundStyle(.secondary)
@@ -243,15 +237,14 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     // 导出已装壁纸已搬到管理页，这里不再放入口。
                     NavigationLink(destination: StatusLogPage()) {
                         HStack {
-                            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "doc.text.magnifyingglass")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("应用失败异常诊断日志").font(.headline)
                                 Text("查看和导出最近的安装记录").font(.caption).foregroundStyle(.secondary)
@@ -259,11 +252,10 @@ struct StatusView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     // QQ 群：蓝色企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                     QQGroupBar()
                     Text("说明：本 App 不含广告、不含会员与解锁逻辑；配对记录文件只存在 App 沙盒内，不会发给任何人。")
@@ -276,7 +268,9 @@ struct StatusView: View {
                     // 手动查更新：点一下拉 version.json，有新版弹更新弹窗、
                     // 没新版就地显示“已经是最新版了。”、没连上显示“没连上，稍后再试。”。
                     Button {
+                        checkingUpdate = true
                         Task {
+                            defer { checkingUpdate = false }
                             switch await UpdateChecker.checkForUpdate() {
                             case .available(let remote):
                                 updateCheckMessage = nil
@@ -289,13 +283,16 @@ struct StatusView: View {
                             }
                         }
                     } label: {
-                        Text("检查更新")
+                        HStack(spacing: 8) {
+                            if checkingUpdate { ProgressView().tint(.white).controlSize(.small) }
+                            Text(checkingUpdate ? "正在检查…" : "检查更新")
+                        }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 20).padding(.vertical, 10)
                             .background(Capsule().fill(.white.opacity(0.06)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     if let updateCheckMessage {
                         Text(updateCheckMessage)
                             .font(.caption).foregroundStyle(.secondary)
@@ -398,9 +395,8 @@ private struct StatusVPNPage: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
                 // 卡片：旧格式壁纸包自动转换
                 VStack(alignment: .leading, spacing: 12) {
                     Text("旧格式壁纸包自动转换").font(.headline)
@@ -410,9 +406,8 @@ private struct StatusVPNPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
                 // 卡片 2：回环 VPN 连通
                 VStack(alignment: .leading, spacing: 12) {
                     Text("回环 VPN 连通").font(.headline)
@@ -436,9 +431,8 @@ private struct StatusVPNPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
                 // 卡片 3：配对
                 VStack(alignment: .leading, spacing: 12) {
                     Text("配对").font(.headline)
@@ -491,9 +485,8 @@ private struct StatusVPNPage: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
             }
             .padding()
             .navigationTitle("回环 VPN")
@@ -607,9 +600,8 @@ private struct StatusTokenPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("令牌").font(.headline)
@@ -645,9 +637,8 @@ private struct StatusTokenPage: View {
                             .textSelection(.enabled)
                     }
                 }
-                .padding()
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                .padding(12)
+                .polishCard()
             }
             .padding()
             .navigationTitle("导入令牌")
@@ -766,7 +757,7 @@ private struct AuthorPage: View {
                     .padding(.vertical, 14)
                     .background(Color.blue, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
             }
             .padding()
             .navigationTitle("作者")
@@ -792,20 +783,61 @@ struct RouteStatusPage: View {
     ]
     var body: some View {
         ScrollView { VStack(spacing: 10) {
-            Button(testing ? "测速中…" : "测一下各线路") { test() }.buttonStyle(.borderedProminent).disabled(testing)
-            ForEach(routes, id: \.1) { r in
-                Button { preferred = r.1 } label: {
-                    HStack(spacing: 12) {
-                        Circle().fill(routeColor(r.1)).frame(width: 10, height: 10)
-                            .shadow(color: routeColor(r.1).opacity(0.8), radius: 4)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(r.0).font(.headline)
-                            Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测")).font(.caption).foregroundStyle(routeColor(r.1))
+            Button {
+                test()
+            } label: {
+                HStack(spacing: 8) {
+                    if testing { ProgressView().tint(.white).controlSize(.small) }
+                    Text(testing ? "测速中…" : "测一下各线路")
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
+            }
+            .buttonStyle(PolishPressStyle()).disabled(testing)
+            ForEach(Array(routes.enumerated()), id: \.element.1) { index, r in
+                Button { preferred = r.1; PolishHaptic.tap() } label: {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 10) {
+                            Circle().fill(routeColor(r.1)).frame(width: 10, height: 10)
+                                .shadow(color: routeColor(r.1).opacity(0.8), radius: 4)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.0).font(.subheadline.weight(.semibold))
+                                Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测"))
+                                    .font(.caption).foregroundStyle(routeColor(r.1))
+                                    .contentTransition(.numericText())
+                            }
+                            Spacer()
+                            if preferred == r.1 {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
                         }
-                        Spacer()
-                        if preferred == r.1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
-                }.buttonStyle(.plain)
+                        // 延时条：越短越快，3000 毫秒封顶；没测/不通不显示。
+                        if let ms = delays[r.1], ms >= 0 {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(.white.opacity(0.08))
+                                    Capsule().fill(routeColor(r.1))
+                                        .frame(width: geo.size.width * min(CGFloat(ms) / 3000, 1))
+                                }
+                            }
+                            .frame(height: 5)
+                            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: ms)
+                        }
+                    }
+                    .padding(12)
+                    .polishCard(cornerRadius: 14)
+                    .overlay {
+                        if preferred == r.1 {
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(Color.green.opacity(0.55), lineWidth: 1.5)
+                        }
+                    }
+                }
+                .buttonStyle(PolishPressStyle())
+                .staggerAppear(index: index)
+                .accessibilityAddTraits(preferred == r.1 ? .isSelected : [])
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("目录服务器链接").font(.headline)
@@ -813,7 +845,7 @@ struct RouteStatusPage: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(10).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
                 Text("填了优先走这个服务器拉目录，空着走默认线路。以后换服务器只改这里，不用更新 App。").font(.caption).foregroundStyle(.secondary)
-            }.padding().background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+            }.padding(12).polishCard(cornerRadius: 14)
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
         .navigationTitle("下载线路")

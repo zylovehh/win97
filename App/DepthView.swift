@@ -18,14 +18,13 @@ struct DepthView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 // 账号：点开登入 / 已登入后改 GitHub 钥匙（原目录页右上角头像挪到这里）。
                 Button {
                     showAccount = true
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "person.circle")
-                            .font(.title3).foregroundStyle(.blue)
+                        PolishIconBadge(systemName: "person.circle")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("账号").font(.headline)
                             Text(accountStore.currentUser.map { "已登录：\($0)" } ?? "管理员登录")
@@ -36,10 +35,9 @@ struct DepthView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(12)
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                    .polishCard(cornerRadius: 14)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 .sheet(isPresented: $showAccount) {
                     AccountView(store: accountStore)
                 }
@@ -48,18 +46,16 @@ struct DepthView: View {
                     UserLoginView()
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "person.crop.circle.badge.checkmark")
-                            .font(.title3).foregroundStyle(.blue)
+                        PolishIconBadge(systemName: "person.crop.circle.badge.checkmark")
                         Text("用户登入").foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(12)
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                    .polishCard(cornerRadius: 14)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
                 VStack(alignment: .leading, spacing: 8) {
                     Text("刷入记录").font(.headline)
@@ -67,25 +63,23 @@ struct DepthView: View {
                         ReceiptManageView()
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "square.stack.3d.up")
-                                .font(.title3).foregroundStyle(.blue)
+                            PolishIconBadge(systemName: "square.stack.3d.up")
                             Text("管理刷入的壁纸").foregroundStyle(.primary)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(12)
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .polishCard(cornerRadius: 14)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                 }
                 // 群友上传壁纸：所有人可用，不走管理员门控。
                 Button {
                     showSubmit = true
                 } label: {
                     HStack {
-                        Image(systemName: "square.and.arrow.up").foregroundStyle(.blue).font(.title3)
+                        PolishIconBadge(systemName: "square.and.arrow.up")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("上传壁纸").font(.headline)
                             Text("好壁纸分享给群友，审核后进目录").font(.caption).foregroundStyle(.secondary)
@@ -93,11 +87,10 @@ struct DepthView: View {
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                     }
-                    .padding()
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                    .padding(12)
+                    .polishCard()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 .sheet(isPresented: $showSubmit) {
                     SubmitWallpaperView()
                 }
@@ -105,7 +98,7 @@ struct DepthView: View {
                 if adminUnlocked {
                     NavigationLink(destination: ExportFlowView(initiallyUnlocked: true)) {
                         HStack {
-                            Image(systemName: "square.and.arrow.up.on.square").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "square.and.arrow.up.on.square")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("导出已装壁纸").font(.headline)
                                 Text("把已装壁纸导出为 .tendies").font(.caption).foregroundStyle(.secondary)
@@ -113,17 +106,16 @@ struct DepthView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                 } else {
                     Button {
                         showAdminLogin = true
                     } label: {
                         HStack {
-                            Image(systemName: "lock.shield").foregroundStyle(.blue).font(.title3)
+                            PolishIconBadge(systemName: "lock.shield")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("管理员登录").font(.headline)
                                 Text("登录后才能用导出已装壁纸").font(.caption).foregroundStyle(.secondary)
@@ -131,11 +123,10 @@ struct DepthView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                         }
-                        .padding()
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                        .padding(12)
+                        .polishCard()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PolishPressStyle())
                     .sheet(isPresented: $showAdminLogin) {
                         AdminLoginView {
                             showAdminLogin = false
@@ -146,7 +137,7 @@ struct DepthView: View {
                 // 清理缓存（V2.9）：所有人可见，不走管理员门控。
                 NavigationLink(destination: CacheCleanerView()) {
                     HStack {
-                        Image(systemName: "trash").foregroundStyle(.blue).font(.title3)
+                        PolishIconBadge(systemName: "trash")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("清理缓存").font(.headline)
                             Text("清理各 App 的缓存和临时文件").font(.caption).foregroundStyle(.secondary)
@@ -154,11 +145,10 @@ struct DepthView: View {
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
                     }
-                    .padding()
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                    .padding(12)
+                    .polishCard()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PolishPressStyle())
                 Spacer()
                 // QQ 群：企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                 QQGroupBar()

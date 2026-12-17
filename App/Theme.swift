@@ -1,13 +1,11 @@
 // Theme.swift
-// 主题系统（V2.9）：深蓝、暖橙渐变照 WQ Files 的两套内置主题搬过来，
-// 森林是妹妹自己做的第三套内置主题。
-// 颜色值照 WQ Files 安装包里的 midnight.wqtheme / sunset.wqtheme（JSON，
-// 颜色串最后两位是透明度）；.wqtheme 文件本身没放进包里，值写死在这里。
+// 主题系统（V2.9）：深蓝、暖橙、森林三套内置渐变主题，颜色值写死在这里。
 // 默认 / 自定颜色 / 深蓝 / 暖橙渐变 / 森林五项，不做导入导出主题。
 // 注意：App 全局强制深色（Win97App 里 .preferredColorScheme(.dark)），
 // 所以实际走的都是 dark 那套；light 的值留着，万一哪天放开浅色直接能用。
 
 import SwiftUI
+import UIKit
 
 // MARK: - 颜色值
 
@@ -76,7 +74,7 @@ extension Color {
     }
 }
 
-/// 内置主题的数据（照 .wqtheme 文件）。
+/// 内置主题的数据。
 enum BuiltinThemes {
     static let midnight = ThemeDefinition(
         id: "midnight", name: "深蓝渐变",
@@ -256,7 +254,7 @@ final class ThemeManager: ObservableObject {
 
 // MARK: - 主题背景
 
-/// 主题渐变 + 四团光晕（照 WQ 主题页预览的位置摆）。
+/// 主题渐变 + 四团光晕。
 /// 默认主题返回透明（外层 AppBackgroundView 会垫原来的背景图）。
 struct ThemeBackgroundView: View {
     @ObservedObject private var theme = ThemeManager.shared
@@ -303,7 +301,7 @@ struct ThemeSettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 // 五项主题。
                 VStack(spacing: 0) {
                     themeRow(id: .default, title: "默认", subtitle: "App 现在的样子，不套任何主题",
@@ -380,6 +378,8 @@ struct ThemeSettingsView: View {
             }
             .padding()
         }
+        .tint(accent)
+        .onChange(of: theme.themeIDRaw) { _, _ in PolishHaptic.tap() }
         .background(AppBackgroundView())
         .navigationTitle("主题")
         .navigationBarTitleDisplayMode(.inline)
@@ -412,7 +412,7 @@ struct ThemeSettingsView: View {
             .padding(14)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PolishPressStyle())
         .background(theme.themeID == id ? accent.opacity(0.14) : Color.clear)
     }
 
@@ -444,5 +444,152 @@ struct ThemeSettingsView: View {
         .contentShape(Rectangle())
         .onTapGesture { theme.themeID = .custom }
         .background(theme.themeID == .custom ? accent.opacity(0.14) : Color.clear)
+    }
+}
+
+// MARK: - 全 App 统一打磨件（紧凑 + 交互）
+
+/// 轻震动：点选、收藏、切换时给一下手感；系统关了触感就自然没反应。
+enum PolishHaptic {
+    static func tap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+}
+
+/// 统一按压：按下缩到 0.96、松开弹簧弹回（超调小，不夸张）。
+/// 列表行、卡片、药丸按钮都套这个，不再各页 .plain 没反馈。
+struct PolishPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+            .animation(.spring(response: 0.32, dampingFraction: 0.62),
+                       value: configuration.isPressed)
+    }
+}
+
+/// 紧凑玻璃卡：深色半透底 + 发丝边 + 顶部一道高光，圆角 16。
+/// 各页菜单行/信息区统一套，密度比原来 padding 16 的大卡紧一圈。
+struct PolishCardModifier: ViewModifier {
+    var cornerRadius: CGFloat = 16
+    func body(content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.35),
+                        in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(
+                        LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1)
+            }
+    }
+}
+
+extension View {
+    func polishCard(cornerRadius: CGFloat = 16) -> some View {
+        modifier(PolishCardModifier(cornerRadius: cornerRadius))
+    }
+
+    /// 错峰浮现：按序号晚 40ms 一档淡入上移，只播一次；
+    /// 开了「减弱动态效果」就直接显示，不动。
+    func staggerAppear(index: Int) -> some View {
+        modifier(StaggerAppearModifier(index: index))
+    }
+}
+
+private struct StaggerAppearModifier: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 14)
+            .onAppear {
+                guard !shown, !reduceMotion else { shown = true; return }
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)
+                    .delay(Double(min(index, 10)) * 0.04)) {
+                    shown = true
+                }
+            }
+    }
+}
+
+/// 菜单行图标块：图标放进带主题色淡底的圆角方块里，一排看过去有节奏。
+struct PolishIconBadge: View {
+    let systemName: String
+    var tint: Color = .blue
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 34, height: 34)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(tint.opacity(0.28), lineWidth: 1))
+    }
+}
+
+/// 空状态：图标 + 一句话 + 可选按钮，不再只剩一行灰字。
+struct PolishEmptyState: View {
+    let systemName: String
+    let title: String
+    var subtitle: String? = nil
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: systemName)
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(width: 64, height: 64)
+                .background(.white.opacity(0.06), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 1))
+            Text(title).font(.subheadline.weight(.semibold))
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 20)
+    }
+}
+
+/// 骨架占位块：加载时先占住形状，扫光提示「在来」，布局不跳。
+struct PolishSkeletonBlock: View {
+    var cornerRadius: CGFloat = 16
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweep = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(.white.opacity(0.07))
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { geo in
+                        LinearGradient(colors: [.clear, .white.opacity(0.13), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geo.size.width * 0.6)
+                            .offset(x: sweep ? geo.size.width : -geo.size.width * 0.6)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius)
+                .stroke(.white.opacity(0.08), lineWidth: 1))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: false)) {
+                    sweep = true
+                }
+            }
+            .accessibilityHidden(true)
     }
 }

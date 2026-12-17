@@ -555,27 +555,49 @@ struct UserLoginView: View {
     @State private var password = ""
     @State private var message = ""
     @AppStorage("win97-user-nick") private var userNick = ""
+    @State private var busy = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if userNick.isEmpty {
                 TextField("昵称（注册时填）", text: $nick).textFieldStyle(.roundedBorder)
                 TextField("账号（手机号或邮箱）", text: $account)
                     .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never)
                 SecureField("密码（至少 6 位）", text: $password).textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("注册") { Task { await auth(register: true) } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(account.isEmpty || password.count < 6)
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await auth(register: true) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if busy { ProgressView().tint(.white).controlSize(.small) }
+                            Text(busy ? "正在处理…" : "注册")
+                        }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                        .opacity(account.isEmpty || password.count < 6 || busy ? 0.45 : 1)
+                    }
+                    .buttonStyle(PolishPressStyle())
+                    .disabled(account.isEmpty || password.count < 6 || busy)
                     Button("登录") { Task { await auth(register: false) } }
-                        .buttonStyle(.bordered)
-                        .disabled(account.isEmpty || password.count < 6)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(.white.opacity(0.08), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+                        .buttonStyle(PolishPressStyle())
+                        .disabled(account.isEmpty || password.count < 6 || busy)
                 }
+                Text("密码至少 6 位。注册后下载壁纸，登录状态存在本机。")
+                    .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("已登录：\(userNick)").font(.headline)
                 Button("退出登录", role: .destructive) { userNick = "" }
                     .buttonStyle(.bordered)
             }
-            if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if !message.isEmpty {
+                Text(message).font(.caption)
+                    .foregroundStyle(message.contains("成功") ? .green : .red)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             Spacer()
         }
         .padding()
@@ -583,6 +605,8 @@ struct UserLoginView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
     private func auth(register: Bool) async {
+        busy = true
+        defer { busy = false }
         let hosts = MirrorConfig.api
         var lastError: Error?
         for host in hosts {
@@ -601,6 +625,7 @@ struct UserLoginView: View {
                 userNick = obj?["nick"] as? String ?? account
                 UserDefaults.standard.set(account, forKey: "win97-user-account")
                 message = register ? "注册成功。" : "登录成功。"
+                PolishHaptic.success()
                 password = ""
                 } else {
                     message = obj?["msg"] as? String ?? "没成功，再试一次。"
