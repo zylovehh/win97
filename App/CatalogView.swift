@@ -827,19 +827,24 @@ struct CatalogView: View {
         }
         .frame(maxWidth: .infinity)
         .background {
-            // 分类栏改主题玻璃：磨砂打底糊掉穿过去的封面，
-            // 再叠当前主题的渐变色，不再是黑条；换主题跟着换。
-            ZStack {
-                Rectangle().fill(.ultraThickMaterial)
+            // 分类栏底只用当前主题背景色，跟标题栏背景同色融合；
+            // 不垫深色磨砂、不描底边线，上下边渐隐，免得标题栏下边
+            // 横着一条黑蒙版似的硬边。封面穿过去仍被底色盖住大半，
+            // 分类字清楚；换主题跟着换。
+            // 只取背景顶色一色平铺：整屏渐变的底色压进这 42pt 高的一条
+            // 会比标题栏暗一截，正是那条黑带。默认主题背景是深蓝，
+            // 跟主题定义里的灰蓝对不上，单独对齐深蓝底。
+            (ThemeManager.shared.themeID == .default
+                ? Color(hex: "#0C1734")
+                : ThemeManager.shared.colors(for: .dark).backgroundTop)
+            .opacity(0.88)
+            .mask {
                 LinearGradient(
-                    colors: [ThemeManager.shared.colors(for: .dark).backgroundTop.opacity(0.82),
-                             ThemeManager.shared.colors(for: .dark).backgroundBottom.opacity(0.82)],
+                    stops: [.init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.18),
+                            .init(color: .black, location: 0.82),
+                            .init(color: .clear, location: 1)],
                     startPoint: .top, endPoint: .bottom)
-                LinearGradient(colors: [.white.opacity(0.10), .clear],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(.white.opacity(0.14)).frame(height: 1)
             }
         }
     }
