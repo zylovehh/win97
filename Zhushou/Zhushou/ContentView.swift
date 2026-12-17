@@ -322,18 +322,25 @@ struct ContentView: View {
                 }
             }
             .padding(.bottom, 6)
-            // 日志框固定高度，行多了在框内滑动，不把页面撑长。
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(logs.enumerated()), id: \.element.id) { idx, e in
-                        if idx > 0 {
-                            Divider().overlay(Color.white.opacity(0.15))
+            // 日志框固定高度约 5 行，框内滑动，不撑长整页；新日志自动滚到底。
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(logs.enumerated()), id: \.element.id) { idx, e in
+                            if idx > 0 {
+                                Divider().overlay(Color.white.opacity(0.15))
+                            }
+                            logRow(e).id(e.id)
                         }
-                        logRow(e)
+                    }
+                }
+                .frame(height: 220)
+                .onChange(of: logs.count) { _ in
+                    if let last = logs.last {
+                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
             }
-            .frame(height: 220)
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 20).fill(.white.opacity(0.10)))
