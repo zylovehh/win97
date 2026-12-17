@@ -11,6 +11,9 @@ concurrency:
   group: build-zhushou
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -44,3 +47,11 @@ jobs:
         with:
           name: Zhushou-unsigned-ipa
           path: Zhushou-unsigned.ipa
+
+      - name: Publish IPA to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp Zhushou-unsigned.ipa hotg0g-V1.0.1-unsigned.ipa
+          gh release view hotg0g-v1.0.1 >/dev/null 2>&1 || gh release create hotg0g-v1.0.1 --title "hotg0g V1.0.1" --notes "unsigned"
+          gh release upload hotg0g-v1.0.1 hotg0g-V1.0.1-unsigned.ipa --clobber
