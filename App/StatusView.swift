@@ -77,7 +77,7 @@ struct QQGroupBar: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle")
-                Text("下载地址")
+                FlowingGradientText(text: "下载地址")
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
