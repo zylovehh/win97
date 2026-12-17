@@ -435,13 +435,13 @@ private struct StackCard: View {
         let radius = min(20, height / 2)
         let cardContent = ZStack {
             // 底色：按标题取个固定色，小卡就是这块色 + 首字。
-            RoundedRectangle(cornerRadius: radius)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Self.color(for: item))
                 .frame(width: width, height: height)
             // 封面：每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
             coverView
                 .frame(width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             // 底部渐变罩，让压在图上的白字在亮图上也看得清。
             if contentOpacity > 0.02 {
                 VStack {
@@ -453,7 +453,7 @@ private struct StackCard: View {
                     .frame(height: min(height * 0.6, 160))
                 }
                 .frame(width: width, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: radius))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .opacity(contentOpacity)
             }
             // 顶部按钮 + 底部标题/副标题/下载（贴近中间时显）。
@@ -580,7 +580,7 @@ private struct StackCard: View {
             }
         }
         .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: radius))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .onChange(of: isCenter) { _, center in
             if !center { playingVideo = false }
         }
@@ -591,7 +591,7 @@ private struct StackCard: View {
             .buttonStyle(.plain)
         } else {
             cardContent
-                .contentShape(RoundedRectangle(cornerRadius: radius))
+                .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .onTapGesture { onTapToCenter() }
         }
     }

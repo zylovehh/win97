@@ -1173,7 +1173,7 @@ private struct CatalogCard: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .bottom) {
             // 底部渐变罩，让压在图上的白字在亮图上也看得清。
             LinearGradient(
@@ -1299,10 +1299,14 @@ private struct CatalogCard: View {
             .padding(compact ? 6 : 10)
             .fontDesign(.rounded)
         }
+        // 整卡四周统一圆角：封面、底部渐变罩、标题下载区一起裁，
+        // 不然渐变罩底下两角是方的，卡片看着不圆。
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             // 彩色卡片（V2.9）：开时卡片描边用主题色轮换，固定了卡片颜色就用它。
             if theme.colorfulCards {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(theme.cardGradient(forItemID: item.id), lineWidth: 2)
             }
         }
