@@ -653,7 +653,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
-/// 歌单：顶上四个按钮（循环播放 / 上一曲 / 暂停 / 下一曲），下面是内置歌单
+/// 歌单：第一个正在播放卡里带播放控制（循环播放 / 上一曲 / 暂停 / 下一曲），下面是内置歌单
 /// （内置一首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
 /// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
@@ -669,56 +669,6 @@ struct CatalogPlaylistView: View {
                     nowPlayingCard
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
-                }
-                // 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
-                // 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
-                // 对整个歌单都起作用（内置歌 + 本地歌）。
-                // 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
-                // 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
-                Section {
-                    HStack(spacing: 10) {
-                        Button {
-                            player.cyclePlayMode()
-                        } label: {
-                            Image(systemName: player.playMode.icon)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PolishPressStyle())
-                        .accessibilityLabel("播放模式：\(player.playMode.label)")
-                        Button {
-                            player.playPrevious()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "backward.end.fill")
-                                Text("上一曲")
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PolishPressStyle())
-                        Button {
-                            player.togglePlayPause()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                Text(player.isPlaying ? "暂停" : "播放")
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PolishPressStyle())
-                        Button {
-                            player.playNext()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("下一曲")
-                                Image(systemName: "forward.end.fill")
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PolishPressStyle())
-                    }
-                    .listRowBackground(Color.white.opacity(0.10))
-                } header: {
-                    Text("播放控制")
                 }
                 // 内置歌单：内置一首在前，本地歌在后，合在一组里；
                 // 本地歌下面那行小字还标“本地歌曲”，能认出来。
@@ -842,7 +792,56 @@ struct CatalogPlaylistView: View {
         .accessibilityLabel("\(track.title)，\(track.artist)\(player.currentTrack?.id == track.id ? "，正在播放" : "")")
     }
 
-    /// 正在播放卡：转盘 + 歌名歌手 + 跟节拍起伏的波形 + 可拖进度条。
+    /// 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
+    /// 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
+    /// 对整个歌单都起作用（内置歌 + 本地歌），放在正在播放卡里。
+    /// 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
+    /// 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
+    private var playbackControls: some View {
+        HStack(spacing: 6) {
+            Button {
+                player.cyclePlayMode()
+            } label: {
+                Image(systemName: player.playMode.icon)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PolishPressStyle())
+            .accessibilityLabel("播放模式：\(player.playMode.label)")
+            Button {
+                player.playPrevious()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "backward.end.fill")
+                    Text("上一曲")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PolishPressStyle())
+            Button {
+                player.togglePlayPause()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    Text(player.isPlaying ? "暂停" : "播放")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PolishPressStyle())
+            Button {
+                player.playNext()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("下一曲")
+                    Image(systemName: "forward.end.fill")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PolishPressStyle())
+        }
+        .font(.subheadline)
+    }
+
+    /// 正在播放卡：转盘 + 歌名歌手 + 跟节拍起伏的波形 + 可拖进度条 + 播放控制。
     private var nowPlayingCard: some View {
         let track = player.currentTrack
         let duration = max(track?.duration ?? 0, 1)
@@ -901,6 +900,8 @@ struct CatalogPlaylistView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
+            Divider().opacity(0.35)
+            playbackControls
         }
         .padding(14)
         .polishCard(cornerRadius: 20)
