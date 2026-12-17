@@ -90,8 +90,8 @@ struct ContentView: View {
         ZStack {
             HoneycombBackground(vivid: finished && allPass)
                 .ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 16) {
+            // 整页一屏放下不滑动，只有日志框内滑。
+            VStack(spacing: 12) {
                     header
                     orb
                     statusTitle
@@ -101,10 +101,10 @@ struct ContentView: View {
                     bottomButtons
                     footer
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(maxHeight: .infinity)
         }
         .onAppear(perform: onFirstAppear)
         .fileImporter(isPresented: $showPicker, allowedContentTypes: [.folder]) { result in
@@ -167,7 +167,7 @@ struct ContentView: View {
                     : AnyShapeStyle(Color.white.opacity(0.28)))
                 .shadow(color: success ? .orange.opacity(0.9) : .clear, radius: 18)
         }
-        .frame(width: 216, height: 216)
+        .frame(width: 176, height: 176)
         .shadow(color: success ? Color(red: 1.00, green: 0.75, blue: 0.30).opacity(0.55) : .black.opacity(0.35), radius: 34)
         .padding(.vertical, 6)
     }
