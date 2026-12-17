@@ -983,6 +983,7 @@ struct CatalogView: View {
         }
         // 拖着网格滑的时候顺手收键盘：搜索栏都收起来了，键盘别还占着屏。
         .scrollDismissesKeyboard(.interactively)
+        .refreshable { await store.fetch() }
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -1080,9 +1081,23 @@ struct CatalogView: View {
                 catalogSkeleton
                 Spacer()
             } else if ipadItems.isEmpty {
-                PolishEmptyState(systemName: "ipad",
-                                 title: "这里还没有 iPad 壁纸",
-                                 subtitle: "去“增加壁纸”里选 iPad 传一张吧。")
+                if store.items.contains(where: { $0.device == "ipad" }) {
+                    // 有 iPad 壁纸但被 iPhone 页的搜索/分类筛没了，别误导去传新的。
+                    PolishEmptyState(systemName: "magnifyingglass",
+                                     title: "被筛选挡住了",
+                                     subtitle: "iPhone 页的搜索或分类还生效着，清掉就能看见 iPad 壁纸。")
+                    Button("清掉筛选") {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            query = ""
+                            selectedCategory = "全部"
+                        }
+                    }
+                    .buttonStyle(GlassButtonStyle())
+                } else {
+                    PolishEmptyState(systemName: "ipad",
+                                     title: "这里还没有 iPad 壁纸",
+                                     subtitle: "去“增加壁纸”里选 iPad 传一张吧。")
+                }
                 Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。

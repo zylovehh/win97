@@ -12,7 +12,8 @@ struct GlassButtonStyle: ButtonStyle {
             // #02：玻璃胶囊是透明的，字色不写死就是系统默认色，浅色模式下黑字
             // 在黑底上看不见（QQ 群“加入 QQ 群”按钮就是这么糊住的）。写死白字。
             .foregroundStyle(.white)
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 44)
             .background {
                 if #available(iOS 26.0, *) {
                     Capsule().glassEffect(.clear)
@@ -21,9 +22,9 @@ struct GlassButtonStyle: ButtonStyle {
                 }
             }
             // 点动特效：点下缩一点、松开弹簧弹回，跟底部 dock 栏的点动一样。
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.spring(response: 0.35, dampingFraction: 0.55), value: configuration.isPressed)
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
     }
 }
 

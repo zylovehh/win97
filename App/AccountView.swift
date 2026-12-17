@@ -270,10 +270,6 @@ private struct LoginPage: View {
     @State private var error = ""
     @State private var code = ""
     @State private var codeError = ""
-    @State private var regNick = ""
-    @State private var regAccount = ""
-    @State private var regPassword = ""
-    @State private var regMessage = ""
     @AppStorage("win97-user-nick") private var userNick = ""
 
     var body: some View {

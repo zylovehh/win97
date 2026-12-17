@@ -18,6 +18,7 @@ struct DepthView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 // 账号：点开登入 / 已登入后改 GitHub 钥匙（原目录页右上角头像挪到这里）。
                 Button {
@@ -149,11 +150,12 @@ struct DepthView: View {
                     .polishCard()
                 }
                 .buttonStyle(PolishPressStyle())
-                Spacer()
                 // QQ 群：企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                 QQGroupBar()
             }
             .padding()
+            .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? 76 : 0)
+            }
             .background(AppBackgroundView())
             .navigationTitle("管理")
         }

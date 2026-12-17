@@ -84,7 +84,7 @@ struct CatalogStackView: View {
             ScrollViewReader { scrollProxy in
                 // 滑行跟屏幕刷新走：TimelineView 每帧给一个时间，
                 // advanceFling 按真实时间差推滑行，不掉帧。
-                TimelineView(.animation) { timeline in
+                TimelineView(.animation(paused: !flingActive)) { timeline in
                     ZStack(alignment: .top) {
                     // 滚动层：只放透明占位 + 锚点（点小卡滑到中间、起步定到中间用），
                     // 卡片不在里面，不会被滚动带走，猛甩也不会出现空白。
@@ -568,6 +568,8 @@ private struct StackCard: View {
                 }
                 .frame(width: width, height: height)
                 .opacity(contentOpacity)
+                // 近乎隐形的邻卡按钮不吃点击，点小卡才能居中。
+                .allowsHitTesting(isCenter)
             }
             // 首字：只有没封面图的卡才用首字顶着，有图的卡不显示字。
             if !hasImageCover && charOpacity > 0.02 {

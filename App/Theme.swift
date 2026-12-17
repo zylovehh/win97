@@ -325,7 +325,7 @@ struct ThemeSettingsView: View {
                 .background(theme.cardBackground(for: scheme), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
 
-                Text("轻点主题即可使用，深色和浅色自动跟随系统。")
+                Text("轻点主题即可使用，当前固定深色。")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
 
