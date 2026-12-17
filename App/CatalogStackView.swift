@@ -481,7 +481,7 @@ private struct StackCard: View {
                                 .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1)
                                 .overlay { if heartBurst { HeartBurstView() } }
                         }
-                        .buttonStyle(RoundGlassButtonStyle(size: 36))
+                        .buttonStyle(StaticCardRoundButtonStyle(size: 36))
                         .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏 \(item.title)" : "收藏 \(item.title)")
                         Spacer()
                         if isAdmin {
@@ -505,7 +505,7 @@ private struct StackCard: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(.white)
                             }
-                            .buttonStyle(RoundGlassButtonStyle(size: 36))
+                            .buttonStyle(StaticCardRoundButtonStyle(size: 36))
                         }
                     }
                     .padding(8)
@@ -554,9 +554,9 @@ private struct StackCard: View {
                                 .contentTransition(.symbolEffect(.replace))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
-                                .modifier(LiquidGlassBar())
+                                .modifier(StaticDownloadPill())
                             }
-                            .buttonStyle(StackPressBounceButtonStyle())
+                            .buttonStyle(.plain)
                             .disabled(downloading)
                             .accessibilityLabel(downloading ? "正在下载 \(item.title)" : (downloaded ? "已下载 \(item.title)，点按重新下载" : "下载 \(item.title)"))
                             Spacer()
@@ -624,15 +624,5 @@ private struct StackCard: View {
         let hash = abs(item.id.hashValue)
         let hue = Double(hash % 360) / 360.0
         return Color(hue: hue, saturation: 0.55, brightness: 0.72)
-    }
-}
-
-/// 点动特效（本文件自带一份：CatalogView 那份是 private，ImportView 也有自己那份）。
-private struct StackPressBounceButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.90 : 1.0)
-            .opacity(configuration.isPressed ? 0.65 : 1.0)
-            .animation(.spring(response: 0.35, dampingFraction: 0.55), value: configuration.isPressed)
     }
 }

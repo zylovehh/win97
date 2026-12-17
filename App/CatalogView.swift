@@ -553,8 +553,8 @@ struct CatalogView: View {
                         .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
                         // iPad 上分段条不拉满屏：最多 560 宽，居中放。
                         .frame(maxWidth: 560)
-                        // 右：音乐按钮（静止音符，点一下弹歌单）。
-                        MusicButton { showingPlaylist = true }
+                        // 右：音乐按钮（放歌时跟着律动放大缩小转圈，点一下弹歌单）。
+                        MusicBounceButton(player: musicPlayer) { showingPlaylist = true }
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 2)
@@ -1223,7 +1223,7 @@ private struct CatalogCard: View {
                         .contentTransition(.symbolEffect(.replace))
                         .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1.0)
                 }
-                .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
+                .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 26 : 36))
                 .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏" : "收藏")
                 .overlay {
                     if heartBurst {
@@ -1253,7 +1253,7 @@ private struct CatalogCard: View {
                             .font(.system(size: compact ? 10 : 14))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
+                    .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 26 : 36))
                     .accessibilityLabel(playingVideo ? "停住预览" : "播放预览")
                 }
             }
@@ -1301,9 +1301,9 @@ private struct CatalogCard: View {
                         }
                         .padding(.horizontal, compact ? 12 : 16)
                         .padding(.vertical, compact ? 6 : 10)
-                        .modifier(LiquidGlassBar())
+                        .modifier(StaticDownloadPill())
                     }
-                    .buttonStyle(PressBounceButtonStyle())
+                    .buttonStyle(.plain)
                     .disabled(downloading)
                     .accessibilityLabel(downloading ? "正在下载" : (downloaded ? "已下载，点开安装" : "下载这张壁纸"))
                     Spacer()
@@ -1541,20 +1541,163 @@ struct RoundGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// 顶行右边的音乐按钮：不要玻璃圆圈，只留静止音符图标；点一下弹歌单。
-/// 不转圈、不放大缩小、不飘小音符，避免动画影响目录滑动。
-private struct MusicButton: View {
+/// 卡片上的爱心/播放圆钮：静止半透底，不套液态玻璃、不挂手势、不跑动画。
+/// 满屏卡片每张都有这两个钮，液态玻璃的可交互折射和拖动手势会抢目录滑动
+/// （哥哥 2026-12-18 真机反馈），所以只留一块静态半透明圆底认轮廓。
+/// （internal：堆叠卡片的爱心/播放键也要用。）
+struct StaticCardRoundButtonStyle: ButtonStyle {
+    var size: CGFloat = 44
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+            .background(Color.black.opacity(0.35), in: Circle())
+            .overlay {
+                Circle().stroke(.white.opacity(0.18), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// 卡片下载药丸：静止半透底，同上，不套液态玻璃、不挂手势、不跑动画，
+/// 免得满屏下载钮的玻璃折射和手势影响目录滑动。
+/// （internal：堆叠卡片的下载按钮也要用。）
+struct StaticDownloadPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.35), in: Capsule())
+            .overlay {
+                Capsule().stroke(.white.opacity(0.18), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；点一下弹歌单。
+/// 放歌时不上下跳——音符跟着律动放大缩小（弱段缩一点、强段放大），
+/// 同时慢慢转圈（约 3 秒一圈），强拍还有小音符飘出来；
+/// 停歌/暂停立刻回到原大小、正着停住，飘着的小音符也马上消失。
+private struct MusicBounceButton: View {
+    @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var notes: [FloatingNote] = []
+    /// 这次开始转圈的时刻：转角从这一刻算起，刚放歌时从正着慢慢转，
+    /// 不会一下跳到半圈。停歌清掉、转角回 0。
+    @State private var spinStartedAt: Date?
+
+    /// 律动量 0~1：主要跟平滑律动量走（强段高、弱段低，慢慢起伏），
+    /// 鼓点脉冲只轻轻点一下。没声/停歌接近 0。
+    private var pulse: CGFloat {
+        guard player.isPlaying else { return 0 }
+        return min(1, CGFloat(player.groove) * 0.7 + CGFloat(player.beatPulse) * 0.3)
+    }
+
+    /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
+    /// 停歌回 1 倍原大小。
+    private var iconScale: CGFloat {
+        player.isPlaying ? 0.88 + pulse * 0.34 : 1
+    }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "music.note")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+        ZStack {
+            // 飘出来的小音符（放歌时才有）：不挡点按。
+            ForEach(notes) { note in
+                FloatingNoteView(note: note) { removeNote(note.id) }
+            }
+            .allowsHitTesting(false)
+            // 转圈跟着屏幕刷新走：放歌时约 120 度/秒慢慢转（3 秒一圈），
+            // 停歌或开了减弱动态就停住、正着显示，不上下跳。
+            TimelineView(.animation(paused: !player.isPlaying || reduceMotion)) { timeline in
+                Button(action: action) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .scaleEffect(iconScale)
+                .rotationEffect(.degrees(spinAngle(at: timeline.date)))
+                .animation(.spring(response: 0.32, dampingFraction: 0.72), value: pulse)
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: player.isPlaying)
+            }
         }
-        .buttonStyle(.plain)
+        // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
+        .onChange(of: player.beatCount) { _, _ in
+            if player.isPlaying, !reduceMotion, player.beatPulse > 0.55 { spawnNote() }
+        }
+        // 放歌记下开转时刻；停歌/暂停：飘着的小音符马上消失，不等它们自己飘完，
+        // 转角也回正。
+        .onChange(of: player.isPlaying) { _, playing in
+            if playing {
+                spinStartedAt = Date()
+            } else {
+                spinStartedAt = nil
+                notes.removeAll()
+            }
+        }
+        // 回到目录页时歌已经在播：补记开转时刻，不然音符不转。
+        .onAppear {
+            if player.isPlaying, spinStartedAt == nil { spinStartedAt = Date() }
+        }
+    }
+
+    /// 当前转角：放歌时从开转时刻起匀速转，停歌回 0 度正着。
+    private func spinAngle(at date: Date) -> Double {
+        guard player.isPlaying, !reduceMotion, let spinStartedAt else { return 0 }
+        return (date.timeIntervalSince(spinStartedAt) * 120)
+            .truncatingRemainder(dividingBy: 360)
+    }
+
+    private func spawnNote() {
+        guard notes.count < 5 else { return }
+        let symbols = ["♪", "♫"]
+        notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪",
+                                  x: CGFloat.random(in: -12...12),
+                                  swayX: CGFloat.random(in: -14...14),
+                                  tilt: Double.random(in: -24...24)))
+    }
+
+    private func removeNote(_ id: UUID) {
+        notes.removeAll { $0.id == id }
+    }
+}
+
+/// 从音乐按钮飘出来的一个小音符：往上飘、边飘边斜、慢慢变淡消失（1.5 秒），
+/// 飘完通知外面把它删掉；停歌时外面会直接清空，不等飘完。
+private struct FloatingNote: Identifiable {
+    let id = UUID()
+    let symbol: String
+    let x: CGFloat
+    let swayX: CGFloat
+    let tilt: Double
+}
+
+private struct FloatingNoteView: View {
+    let note: FloatingNote
+    let onDone: () -> Void
+    @State private var y: CGFloat = 0
+    @State private var x: CGFloat = 0
+    @State private var tilt: Double = 0
+    @State private var opacity: Double = 1.0
+
+    var body: some View {
+        Text(note.symbol)
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(.red)
+            .opacity(opacity)
+            .rotationEffect(.degrees(tilt))
+            .offset(x: note.x + x, y: y)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.5)) {
+                    y = -48
+                    x = note.swayX
+                    tilt = note.tilt
+                    opacity = 0
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { onDone() }
+            }
     }
 }
 
@@ -2438,7 +2581,7 @@ private struct CatalogDetailView: View {
                         .contentTransition(.symbolEffect(.replace))
                         .overlay { if heartBurst { HeartBurstView() } }
                 }
-                .buttonStyle(RoundGlassButtonStyle())
+                .buttonStyle(StaticCardRoundButtonStyle())
                 .accessibilityLabel(favorites.isFavorite(live.id) ? "取消收藏" : "收藏")
                 if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
