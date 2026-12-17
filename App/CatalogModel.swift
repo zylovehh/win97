@@ -102,7 +102,7 @@ struct DownloadedItem: Identifiable, Codable, Equatable {
 /// proxy：前缀 + raw 直链；cdn：前缀 + 用户/仓库@分支/路径。
 enum MirrorConfig {
     static let fallbackProxy = ["https://gh-proxy.com/", "https://ghproxy.net/"]
-    static let fallbackCDN = ["https://cdn.jsdmirror.com/gh/", "https://fastly.jsdelivr.net/gh/",
+    static let fallbackCDN = ["https://cdn.zytendies.cc.cd/gh/", "https://cdn.jsdmirror.com/gh/", "https://fastly.jsdelivr.net/gh/",
                               "https://gcore.jsdelivr.net/gh/", "https://cdn.jsdelivr.net/gh/"]
     static var proxy: [String] {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-proxy") ?? []
