@@ -780,7 +780,24 @@ struct CatalogPlaylistView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }
+                    // 标题按钮跟歌单卡一样半透明玻璃：不走系统实心底，
+                    // 拉大拉小都透出后边的目录，边缘一道发丝高光认得出是按钮。
+                    Button { dismiss() } label: {
+                        Text("完成")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                            .overlay {
+                                Capsule().stroke(
+                                    LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.08)],
+                                                   startPoint: .top, endPoint: .bottom),
+                                    lineWidth: 1)
+                            }
+                            .modifier(LiquidGlassBar())
+                    }
+                    .buttonStyle(PolishPressStyle())
                 }
             }
             .sheet(isPresented: $showingAudioPicker) {
