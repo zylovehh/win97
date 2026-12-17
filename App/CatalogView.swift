@@ -1079,7 +1079,7 @@ final class FavoritesStore: ObservableObject {
 
 /// 一张壁纸卡片，对齐原版“交互壁纸”页样式：
 /// 全幅图进圆角手机框（9:19.5，缩略图本身就是全幅图，不再是黑底抠图或带时钟的锁屏截图），
-/// 标题、标签、下载条都压在图内底部，播放键、收藏心都在右上。
+/// 标题、标签、下载条都压在图内底部，收藏心在左上、播放键在右上。
 /// 卡片高度只由图片比例定，两列卡片上下对齐，不再一高一低。
 private struct CatalogCard: View {
     let item: CatalogItem
@@ -1150,7 +1150,7 @@ private struct CatalogCard: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                Spacer()
+                // 收藏心在左上角，播放键仍在右上角。
                 Button {
                     favorites.toggle(item.id)
                 } label: {
@@ -1159,6 +1159,7 @@ private struct CatalogCard: View {
                         .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
                 }
                 .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
+                Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
                     Button(action: onTogglePin) {
@@ -2376,7 +2377,7 @@ private struct CatalogDetailView: View {
         }
     }
 
-    /// 大封面：有视频播视频当封面，否则播缩略图；右上播放、收藏、图钉。
+    /// 大封面：有视频播视频当封面，否则播缩略图；收藏心在左上、图钉在右上。
     private var coverSection: some View {
         ZStack(alignment: .top) {
             Group {
@@ -2396,6 +2397,14 @@ private struct CatalogDetailView: View {
             .aspectRatio(9 / 11, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             HStack {
+                // 收藏心在左上角，跟目录卡片一致。
+                Button {
+                    favorites.toggle(live.id)
+                } label: {
+                    Image(systemName: favorites.isFavorite(live.id) ? "heart.fill" : "heart")
+                        .foregroundStyle(favorites.isFavorite(live.id) ? .red : .white)
+                }
+                .buttonStyle(RoundGlassButtonStyle())
                 if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
                         Image(systemName: "photo")
@@ -2404,13 +2413,6 @@ private struct CatalogDetailView: View {
                     .buttonStyle(RoundGlassButtonStyle())
                 }
                 Spacer()
-                Button {
-                    favorites.toggle(live.id)
-                } label: {
-                    Image(systemName: favorites.isFavorite(live.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(favorites.isFavorite(live.id) ? .red : .white)
-                }
-                .buttonStyle(RoundGlassButtonStyle())
                 if isAdmin {
                     Button(action: onTogglePin) {
                         Image(systemName: live.pinned ? "pin.fill" : "pin")

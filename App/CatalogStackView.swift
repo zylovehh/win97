@@ -459,7 +459,7 @@ private struct StackCard: View {
             if contentOpacity > 0.02 {
                 VStack {
                     HStack {
-                        Spacer()
+                        // 收藏心在左上角，播放键仍在右上角。
                         Button {
                             favorites.toggle(item.id)
                         } label: {
@@ -467,6 +467,7 @@ private struct StackCard: View {
                                 .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
                         }
                         .buttonStyle(RoundGlassButtonStyle())
+                        Spacer()
                         if isAdmin {
                             Button(action: onTogglePin) {
                                 Image(systemName: item.pinned ? "pin.fill" : "pin")
