@@ -1,6 +1,7 @@
 // Theme.swift
-// 主题系统（V2.9）：深蓝、暖橙、森林三套内置渐变主题，颜色值写死在这里。
-// 默认 / 自定颜色 / 深蓝 / 暖橙渐变 / 森林五项，不做导入导出主题。
+// 主题系统：三套内置主题重做配色——墨海夜幕（暗色）、蜜桃晚霞（亮色）、
+// 青柠海岛（亮色）。亮色是鲜亮彩底不是白底：白字仍清楚，液态玻璃有颜色可折射。
+// 默认 / 自定颜色 / 三套内置共五项，不做导入导出主题。
 // 注意：App 全局强制深色（Win97App 里 .preferredColorScheme(.dark)），
 // 所以实际走的都是 dark 那套；light 的值留着，万一哪天放开浅色直接能用。
 
@@ -16,7 +17,7 @@ struct ThemeVariant {
     /// 四团光晕（左上、右上、左下、右中）。
     let glows: [Color]
     let accent: Color
-    /// 卡片底色（深蓝、森林 dark 有；暖橙渐变 dark 没有，用 accent 加透明度凑）。
+    /// 卡片底色（没有就用 accent 加透明度凑）。
     let card: Color?
     /// 纯色背景用的单色（只有 dark 有；light 用 backgroundTop）。
     let plain: Color?
@@ -28,7 +29,7 @@ struct ThemeDefinition {
     let name: String
     let dark: ThemeVariant
     let light: ThemeVariant
-    /// 卡片轮换用的渐变（深蓝 8 个，暖橙渐变 6 个，森林 6 个，按文件里的顺序）。
+    /// 卡片轮换用的渐变（每套 6~8 个，按文件里的顺序）。
     let tiles: [(Color, Color)]
 }
 
@@ -74,66 +75,70 @@ extension Color {
     }
 }
 
-/// 内置主题的数据。
+/// 内置主题的数据。id 沿用旧的，哥哥原来选的主题不会丢，只是换配色和名字。
 enum BuiltinThemes {
+    /// 暗色：墨海夜幕。深海蓝底 + 蓝青紫粉光晕，沉但不黑，玻璃折射看得见。
     static let midnight = ThemeDefinition(
-        id: "midnight", name: "深蓝渐变",
+        id: "midnight", name: "墨海夜幕",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#0C1734"), backgroundBottom: Color(hex: "#15264C"),
-            glows: [Color(hex: "#2F6BFFC2"), Color(hex: "#00C2FF94"), Color(hex: "#7A5CFF85"), Color(hex: "#E05CFF5C")],
-            accent: Color(hex: "#5AA9FF"), card: Color(hex: "#1A2A5C33"), plain: Color(hex: "#0C1734")),
+            backgroundTop: Color(hex: "#081426"), backgroundBottom: Color(hex: "#123058"),
+            glows: [Color(hex: "#2F7BFFC2"), Color(hex: "#00D4FF94"), Color(hex: "#7A5CFF85"), Color(hex: "#E05CFF5C")],
+            accent: Color(hex: "#63B3FF"), card: Color(hex: "#12294D33"), plain: Color(hex: "#081426")),
         light: ThemeVariant(
-            backgroundTop: Color(hex: "#EEF3FF"), backgroundBottom: Color(hex: "#DCE6FF"),
-            glows: [Color(hex: "#7FA8FF80"), Color(hex: "#7FE0FF60"), Color(hex: "#B9A8FF55"), Color(hex: "#7FF0D040")],
-            accent: Color(hex: "#2F6BFF"), card: nil, plain: nil),
+            backgroundTop: Color(hex: "#EAF2FF"), backgroundBottom: Color(hex: "#D6E6FF"),
+            glows: [Color(hex: "#7FA8FF80"), Color(hex: "#7FE0FF60"), Color(hex: "#B9A8FF55"), Color(hex: "#FFA8E860")],
+            accent: Color(hex: "#2563EB"), card: nil, plain: nil),
         tiles: [
             (Color(hex: "#6FB6FF"), Color(hex: "#2F6BFF")),
-            (Color(hex: "#7FE0FF"), Color(hex: "#1FA5E0")),
+            (Color(hex: "#7FE0FF"), Color(hex: "#0891C7")),
             (Color(hex: "#A08CFF"), Color(hex: "#5B3FE0")),
-            (Color(hex: "#8C9CFF"), Color(hex: "#3A4BD0")),
             (Color(hex: "#5FF0D0"), Color(hex: "#0FA88C")),
-            (Color(hex: "#7FC4FF"), Color(hex: "#3570E8")),
-            (Color(hex: "#9FDCFF"), Color(hex: "#3A8FD9")),
+            (Color(hex: "#FFA8E8"), Color(hex: "#C241B8")),
+            (Color(hex: "#8C9CFF"), Color(hex: "#3A4BD0")),
+            (Color(hex: "#9FDCFF"), Color(hex: "#2563EB")),
             (Color(hex: "#B9A8FF"), Color(hex: "#6E4DE8")),
         ])
 
+    /// 亮色：蜜桃晚霞。莓红到焦橙的鲜亮底，珊瑚、粉、金、紫光晕，
+    /// 颜色够多，液态玻璃透镜里能折出晚霞；底压在中深调，白字不糊。
     static let sunset = ThemeDefinition(
-        id: "sunset", name: "暖橙渐变",
+        id: "sunset", name: "蜜桃晚霞",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#221008"), backgroundBottom: Color(hex: "#3D1822"),
-            glows: [Color(hex: "#FF6A3DC2"), Color(hex: "#FF2E7A94"), Color(hex: "#FFC24A7A"), Color(hex: "#B34DFF5C")],
-            accent: Color(hex: "#FF8A4C"), card: nil, plain: Color(hex: "#221008")),
+            backgroundTop: Color(hex: "#6D214F"), backgroundBottom: Color(hex: "#A63D2A"),
+            glows: [Color(hex: "#FF7A59C2"), Color(hex: "#FF4D8D94"), Color(hex: "#FFC24A85"), Color(hex: "#9B5CFF6B")],
+            accent: Color(hex: "#FFB37A"), card: Color(hex: "#571E3D33"), plain: Color(hex: "#7A2A44")),
         light: ThemeVariant(
-            backgroundTop: Color(hex: "#FFF4EC"), backgroundBottom: Color(hex: "#FFE3D6"),
-            glows: [Color(hex: "#FFAA7A80"), Color(hex: "#FF8AB560"), Color(hex: "#FFD27A55"), Color(hex: "#D9A6FF40")],
-            accent: Color(hex: "#E8562A"), card: nil, plain: nil),
+            backgroundTop: Color(hex: "#FFF1E8"), backgroundBottom: Color(hex: "#FFDCCB"),
+            glows: [Color(hex: "#FFAA7A80"), Color(hex: "#FF8AB560"), Color(hex: "#FFD27A55"), Color(hex: "#C9A6FF55")],
+            accent: Color(hex: "#D9481F"), card: nil, plain: nil),
         tiles: [
-            (Color(hex: "#FF9A6B"), Color(hex: "#E8562A")),
-            (Color(hex: "#FFB38A"), Color(hex: "#F06A3A")),
-            (Color(hex: "#FF8AB5"), Color(hex: "#D9367A")),
-            (Color(hex: "#FF7A8A"), Color(hex: "#C93A55")),
-            (Color(hex: "#FFC86B"), Color(hex: "#E0901F")),
-            (Color(hex: "#D9B3A6"), Color(hex: "#9C6B5C")),
+            (Color(hex: "#FFB37A"), Color(hex: "#E8562A")),
+            (Color(hex: "#FF9EC4"), Color(hex: "#D9367A")),
+            (Color(hex: "#FFD27A"), Color(hex: "#D98A1F")),
+            (Color(hex: "#FF8A7A"), Color(hex: "#C93A3A")),
+            (Color(hex: "#D9A6FF"), Color(hex: "#8B46C7")),
+            (Color(hex: "#FFC4A3"), Color(hex: "#E06A3A")),
         ])
 
-    /// 森林（妹妹自己做的第三套内置主题）：深绿底 + 翠绿光晕，跟深蓝、暖橙拉开。
+    /// 亮色：青柠海岛。湖青到翠绿的鲜亮底，青柠、薄荷、天蓝、嫩黄光晕，
+    /// 清爽透亮，玻璃折射出海岛水色；同样压中深调保白字。
     static let forest = ThemeDefinition(
-        id: "forest", name: "森林渐变",
+        id: "forest", name: "青柠海岛",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#0B2114"), backgroundBottom: Color(hex: "#143824"),
-            glows: [Color(hex: "#2ECC71C2"), Color(hex: "#00E5A094"), Color(hex: "#A8E0637A"), Color(hex: "#2DD4BF5C")],
-            accent: Color(hex: "#4ADE80"), card: Color(hex: "#1A3A2A33"), plain: Color(hex: "#0B2114")),
+            backgroundTop: Color(hex: "#0B5E63"), backgroundBottom: Color(hex: "#1E7A4F"),
+            glows: [Color(hex: "#A3E635C2"), Color(hex: "#2DD4BF94"), Color(hex: "#38BDF885"), Color(hex: "#FDE68A6B")],
+            accent: Color(hex: "#7CF2B0"), card: Color(hex: "#0A4A4233"), plain: Color(hex: "#0B5E63")),
         light: ThemeVariant(
-            backgroundTop: Color(hex: "#EFFBF3"), backgroundBottom: Color(hex: "#DCF5E4"),
-            glows: [Color(hex: "#86EFAC80"), Color(hex: "#5EEAD460"), Color(hex: "#BEF26455"), Color(hex: "#6EE7B740")],
-            accent: Color(hex: "#16A34A"), card: nil, plain: nil),
+            backgroundTop: Color(hex: "#ECFDF5"), backgroundBottom: Color(hex: "#D1FAE5"),
+            glows: [Color(hex: "#A3E63566"), Color(hex: "#5EEAD460"), Color(hex: "#7DD3FC55"), Color(hex: "#FDE68A55")],
+            accent: Color(hex: "#059669"), card: nil, plain: nil),
         tiles: [
-            (Color(hex: "#86FFB0"), Color(hex: "#22C55E")),
-            (Color(hex: "#6FF5D8"), Color(hex: "#0EA47A")),
-            (Color(hex: "#C8F169"), Color(hex: "#65A30D")),
-            (Color(hex: "#5EEAD4"), Color(hex: "#0D9488")),
+            (Color(hex: "#BEF264"), Color(hex: "#65A30D")),
+            (Color(hex: "#6FF5D8"), Color(hex: "#0D9488")),
+            (Color(hex: "#7DD3FC"), Color(hex: "#0284C7")),
             (Color(hex: "#A7F3D0"), Color(hex: "#059669")),
-            (Color(hex: "#D9F99D"), Color(hex: "#3F6212")),
+            (Color(hex: "#FDE68A"), Color(hex: "#D97706")),
+            (Color(hex: "#86FFB0"), Color(hex: "#16A34A")),
         ])
 }
 
@@ -155,9 +160,9 @@ final class ThemeManager: ObservableObject {
             switch self {
             case .default: return "默认"
             case .custom: return "自定颜色"
-            case .midnight: return "深蓝渐变"
-            case .sunset: return "暖橙渐变"
-            case .forest: return "森林渐变"
+            case .midnight: return "墨海夜幕"
+            case .sunset: return "蜜桃晚霞"
+            case .forest: return "青柠海岛"
             }
         }
     }
@@ -244,7 +249,7 @@ final class ThemeManager: ObservableObject {
         return LinearGradient(colors: [pair.0, pair.1], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 卡片底色：主题自带 card 就用它（暖橙渐变 dark 没有，就用 accent 加透明度凑）。
+    /// 卡片底色：主题自带 card 就用它，没有就用 accent 加透明度凑。
     func cardBackground(for scheme: ColorScheme) -> Color {
         let variant = colors(for: scheme)
         if let card = variant.card { return card }
@@ -320,22 +325,22 @@ struct ThemeSettingsView: View {
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
                     customRow
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
-                    themeRow(id: .midnight, title: "深蓝渐变", subtitle: "内置",
-                             bar: LinearGradient(colors: [Color(hex: "#2F6BFF"), Color(hex: "#00C2FF"), Color(hex: "#7A5CFF")],
+                    themeRow(id: .midnight, title: "墨海夜幕", subtitle: "内置 · 暗色",
+                             bar: LinearGradient(colors: [Color(hex: "#081426"), Color(hex: "#2F7BFF"), Color(hex: "#00D4FF")],
                                                  startPoint: .leading, endPoint: .trailing))
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
-                    themeRow(id: .sunset, title: "暖橙渐变", subtitle: "内置",
-                             bar: LinearGradient(colors: [Color(hex: "#FF6A3D"), Color(hex: "#FF2E7A"), Color(hex: "#FFC24A")],
+                    themeRow(id: .sunset, title: "蜜桃晚霞", subtitle: "内置 · 亮色",
+                             bar: LinearGradient(colors: [Color(hex: "#FF4D8D"), Color(hex: "#FF7A59"), Color(hex: "#FFC24A")],
                                                  startPoint: .leading, endPoint: .trailing))
                     Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
-                    themeRow(id: .forest, title: "森林渐变", subtitle: "内置",
-                             bar: LinearGradient(colors: [Color(hex: "#4ADE80"), Color(hex: "#00E5A0"), Color(hex: "#A8E063")],
+                    themeRow(id: .forest, title: "青柠海岛", subtitle: "内置 · 亮色",
+                             bar: LinearGradient(colors: [Color(hex: "#38BDF8"), Color(hex: "#2DD4BF"), Color(hex: "#A3E635")],
                                                  startPoint: .leading, endPoint: .trailing))
                 }
                 .background(theme.cardBackground(for: scheme), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
 
-                Text("轻点主题即可使用，当前固定深色。")
+                Text("轻点主题即可使用。亮色是鲜亮彩底，液态玻璃折射更明显。")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
 
