@@ -51,3 +51,12 @@ jobs:
           cp Zhushou-unsigned.ipa hotg0g-V1.0.1-unsigned.ipa
           gh release view hotg0g-v1.0.1 >/dev/null 2>&1 || gh release create hotg0g-v1.0.1 --title "hotg0g V1.0.1" --notes "unsigned"
           gh release upload hotg0g-v1.0.1 hotg0g-V1.0.1-unsigned.ipa --clobber
+
+      - name: Upload build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E "error:" build.log > errors.txt || tail -100 build.log > errors.txt
+          gh release view hotg0g-v1.0.1 >/dev/null 2>&1 || gh release create hotg0g-v1.0.1 --title "hotg0g V1.0.1" --notes "unsigned"
+          gh release upload hotg0g-v1.0.1 errors.txt --clobber
