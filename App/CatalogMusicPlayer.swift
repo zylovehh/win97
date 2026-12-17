@@ -773,8 +773,9 @@ struct CatalogPlaylistView: View {
                     Text("每次进 App 默认回到 10%。")
                 }
             }
-            // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录（不用磨砂）。
+            // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录。
             .scrollContentBackground(.hidden)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("歌单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -787,9 +788,9 @@ struct CatalogPlaylistView: View {
                     Task { addMessage = await player.addLocalSong(from: url) }
                 }
             }        }
-        // 磨砂彻底去掉：sheet 底色不用超薄毛玻璃，iOS 26+ 直接透明透出后边的目录，
-        // 低版本回退半透明黑，一样不糊。
-        .presentationDetents([.medium, .large])
+        // 拉大档不用 .large：系统到大档会把玻璃底换成不透明黑。
+        // 停在 92% 高度，拉大了还是半透明玻璃，透出后边的目录。
+        .presentationDetents([.medium, .fraction(0.92)])
         .presentationDragIndicator(.visible)
         .modifier(SheetGlassBackground())
     }
@@ -942,14 +943,15 @@ private struct EqualizerBar: View {
     }
 }
 
-/// 歌单 sheet 底：iOS 26+ 直接透明，透出后边的目录；低版本回退半透明黑。
-/// 磨砂（毛玻璃）彻底去掉，这里不用任何 Material。
+/// 歌单 sheet 底：半透明磨砂玻璃，透出后边的目录颜色，不全黑。
+/// 明确给底，免得系统拉大时自己换成不透明黑；压一层淡淡的黑保字看得清。
 private struct SheetGlassBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.presentationBackground(.clear)
-        } else {
-            content.presentationBackground(Color.black.opacity(0.6))
+        content.presentationBackground {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.black.opacity(0.18)
+            }
         }
     }
 }
