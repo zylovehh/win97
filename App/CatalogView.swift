@@ -1155,10 +1155,10 @@ private struct CatalogCard: View {
                     favorites.toggle(item.id)
                 } label: {
                     Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
-                        .font(.system(size: compact ? 12 : 17))
+                        .font(.system(size: compact ? 10 : 14))
                         .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
                 }
-                .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
+                .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
@@ -1177,10 +1177,10 @@ private struct CatalogCard: View {
                         playingVideo.toggle()
                     } label: {
                         Image(systemName: playingVideo ? "pause.fill" : "play.fill")
-                            .font(.system(size: compact ? 12 : 17))
+                            .font(.system(size: compact ? 10 : 14))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
+                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 26 : 36))
                 }
             }
             .padding(compact ? 5 : 8)

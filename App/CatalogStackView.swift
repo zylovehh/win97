@@ -464,9 +464,10 @@ private struct StackCard: View {
                             favorites.toggle(item.id)
                         } label: {
                             Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
+                                .font(.system(size: 14))
                                 .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
                         }
-                        .buttonStyle(RoundGlassButtonStyle())
+                        .buttonStyle(RoundGlassButtonStyle(size: 36))
                         Spacer()
                         if isAdmin {
                             Button(action: onTogglePin) {
@@ -483,9 +484,10 @@ private struct StackCard: View {
                                 playingVideo.toggle()
                             } label: {
                                 Image(systemName: playingVideo ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 14))
                                     .foregroundStyle(.white)
                             }
-                            .buttonStyle(RoundGlassButtonStyle())
+                            .buttonStyle(RoundGlassButtonStyle(size: 36))
                         }
                     }
                     .padding(8)
