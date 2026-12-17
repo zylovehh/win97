@@ -471,7 +471,7 @@ struct PolishPressStyle: ButtonStyle {
     }
 }
 
-/// 紧凑玻璃卡：深色半透底 + 发丝边 + 顶部一道高光，圆角 16。
+/// 紧凑玻璃卡：深色半透底，圆角 16，不描边缘高光。
 /// 各页菜单行/信息区统一套，密度比原来 padding 16 的大卡紧一圈。
 struct PolishCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
@@ -479,14 +479,7 @@ struct PolishCardModifier: ViewModifier {
         content
             .background(Color.black.opacity(0.35),
                         in: RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(
-                        LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06)],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1)
-            }
-            // 静态透镜高光：左上亮斑 + 亮边，卡片也有玻璃透镜感。
+            // 静态透镜高光：只留左上柔亮斑，不再叠一圈亮边。
             .lensGlass(RoundedRectangle(cornerRadius: cornerRadius), interactive: false)
     }
 }
@@ -600,9 +593,9 @@ struct PolishSkeletonBlock: View {
 
 /// 透镜玻璃：高光像透镜一样被指尖吸住游移，轮廓随指尖微微偏折。
 /// 没碰时高光停在左上（光源在上），手指按住拖动时高光跟到指尖下、
-/// 边缘亮边朝指尖方向转、整块朝指尖轻倾，松手弹簧弹回。
+/// 整块朝指尖轻倾，松手弹簧弹回；不描边缘高光，免得一圈太亮。
 /// interactive=false 只留静态透镜高光（滚动里的卡片用，不抢手势）。
-/// 高光和亮边都不挡点按；开了「减弱动态效果」不跟手、不倾斜。
+/// 高光不挡点按；开了「减弱动态效果」不跟手、不倾斜。
 struct LensGlassModifier<S: Shape>: ViewModifier {
     let shape: S
     var interactive: Bool = true
@@ -624,16 +617,6 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
                              .white.opacity(0.05), .clear],
                     center: touch ?? UnitPoint(x: 0.35, y: 0.12),
                     startRadius: 0, endRadius: 170))
-                    .allowsHitTesting(false)
-            }
-            // 边缘亮边：亮的那头朝指尖，透明轮廓像被指尖折弯。
-            .overlay {
-                shape.stroke(LinearGradient(
-                    colors: [.white.opacity(touch == nil ? 0.38 : 0.60),
-                             .white.opacity(0.07), .white.opacity(0.24)],
-                    startPoint: touch ?? .topLeading,
-                    endPoint: .bottomTrailing),
-                    lineWidth: 1)
                     .allowsHitTesting(false)
             }
             // 轮廓偏折：朝指尖轻倾 + 微移，幅度小不夸张。
