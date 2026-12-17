@@ -387,37 +387,6 @@ enum AppBuild {
     static let tag = BuildInfo.tag
 }
 
-/// 目录网格滚动位置：内容顶边相对 ScrollView 框顶边的距离（上滑为负）。
-/// 只用来收起搜索栏，量到 64 就封顶，免得每滑一帧都重排整页。
-private struct CatalogScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-/// 量目录网格上滑了多少。真机教训（2026-12-18）：靠内容顶边哨兵量，
-/// 哨兵一滑出屏幕就不再报数，收起进度卡在半截——搜索残影叠封面、
-/// 分类没顶到药丸下、模糊底也没出来。所以 iOS 18+ 直接读系统滚动量
-/// （contentOffset 永远在报），哨兵只留给 iOS 17 兜底。
-private struct CatalogScrollOffsetModifier: ViewModifier {
-    @Binding var offset: CGFloat
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: CGFloat.self) { geo in
-                // 在顶时 contentOffset.y = -contentInsets.top，补回来才是上滑量。
-                geo.contentOffset.y + geo.contentInsets.top
-            } action: { _, newValue in
-                let value = min(max(newValue, 0), 64)
-                if abs(value - offset) > 0.5 { offset = value }
-            }
-        } else {
-            content
-        }
-    }
-}
-
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -448,29 +417,6 @@ struct CatalogView: View {
     @State private var shareDuplicateTitle: String?
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
-    /// 网格上滑了多少（0 在顶，封顶 64）：搜索栏按这个比例收起，
-    /// 分类栏顺势顶到药丸下边固定；滑回顶上搜索栏自己归位。
-    @State private var catalogScrollOffset: CGFloat = 0
-
-    /// 搜索栏收起进度 0~1。没结果/目录没拉到时强制展开，
-    /// 不然搜索收起来了、结果又是空的，用户没地方改关键词。
-    private var catalogHeaderCollapse: CGFloat {
-        if store.items.isEmpty || filteredItems.isEmpty { return 0 }
-        return min(max(catalogScrollOffset / 36, 0), 1)
-    }
-
-    /// 网格内容顶边要让开的高度：搜索 + 分类（+ 管理员行）展开时的总高。
-    /// 内容垫这么高，顶栏浮在内容上边那一截正好盖住让开的空位；
-    /// 上滑时封面从分类栏下边穿过去（吸顶后分类栏带模糊底，字看得清），但 ScrollView
-    /// 的框在药丸下边，封面结构上进不了药丸那一排。
-    private var catalogHeaderTopInset: CGFloat {
-        var height: CGFloat = 6 + 48 + 36 + 8
-        if accountStore.isOwner {
-            height += adminMessage.isEmpty ? 44 : 88
-        }
-        return height
-    }
-
     /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
     /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
     /// 不用 adaptive（实测 adaptive 在 iPad 上会算出宽窄不一的列，卡片一大一小对不齐），
@@ -621,15 +567,6 @@ struct CatalogView: View {
                         myView
                     }
                 }
-                // 搜索+分类浮在内容区顶边（只 iPhone 页网格模式）：
-                // 框的顶边就是药丸底边，分类再怎么顶也顶不进药丸那一排。
-                .overlay(alignment: .top) {
-                    if segment == 0 && !state.listMode {
-                        discoverFilterHeader
-                    }
-                }
-                .onChange(of: segment) { _, _ in catalogScrollOffset = 0 }
-                .onChange(of: state.listMode) { _, _ in catalogScrollOffset = 0 }
             }
             .background(AppBackgroundView())
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
@@ -755,11 +692,11 @@ struct CatalogView: View {
         VStack(spacing: 8) {
             if store.loading && store.items.isEmpty {
                 // 骨架屏先占住卡片形状扫光，目录到了直接换真卡，布局不跳。
-                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
+                if !state.listMode { discoverSearchRow; discoverCategoryBar }
                 catalogSkeleton
                 Spacer()
             } else if store.items.isEmpty {
-                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
+                if !state.listMode { discoverSearchRow; discoverCategoryBar }
                 PolishEmptyState(systemName: "wifi.exclamationmark",
                                  title: "目录没拉到",
                                  subtitle: "检查网络后重新拉取，拉到的目录会先存本机，下次打开先显示。")
@@ -767,7 +704,7 @@ struct CatalogView: View {
                     .buttonStyle(GlassButtonStyle())
                 Spacer()
             } else if filteredItems.isEmpty {
-                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
+                if !state.listMode { discoverSearchRow; discoverCategoryBar }
                 PolishEmptyState(systemName: "magnifyingglass",
                                  title: "没有符合的壁纸",
                                  subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
@@ -796,7 +733,7 @@ struct CatalogView: View {
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems, topInset: catalogHeaderTopInset)
+                catalogGrid(for: filteredItems, showFilterHeader: true)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -810,126 +747,35 @@ struct CatalogView: View {
         }
     }
 
-    /// 搜索框、分类、管理员行：只留在网格模式（列表/堆叠模式下不要）。
-    /// 从 discoverView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    private var discoverFilterHeader: some View {
-        // 上滑收起进度：搜索栏和管理员行按进度缩高淡出，分类栏顺势
-        // 顶到药丸下边固定；吸顶后分类栏垫一层模糊底，封面穿过去时字不透。
-        let collapse = catalogHeaderCollapse
-        return VStack(spacing: 0) {
-            // 搜索栏：高 40 + 下边 8 间距，一起按进度收没。收完直接从
-            // 层级里拿掉（玻璃效果缩高裁剪后仍可能溢出叠字，拿掉最干净）。
-            if collapse < 1 {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索标题或标签", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(PolishPressStyle())
-                    .accessibilityLabel("清掉搜索")
-                    .transition(.scale.combined(with: .opacity))
+    /// 搜索框：放在滚动内容里，上滑自然滑走、回顶自然回来。
+    /// 不再浮层+量滚动距离收起——真机上量不到数时搜索残影叠在封面上
+    /// （2026-12-18 视频），进内容流就没有残影这回事。
+    private var discoverSearchRow: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜索标题或标签", text: $query)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
                 }
-            }
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: query.isEmpty)
-            .padding(8)
-            .modifier(LiquidGlassSearch())
-            .padding(.horizontal)
-            // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
-            .frame(maxWidth: 560)
-            .frame(height: 48 * (1 - collapse), alignment: .top)
-            .offset(y: -24 * collapse)
-            .opacity(max(0, 1 - collapse * 2.4))
-            .clipped()
-            .allowsHitTesting(collapse < 0.5)
-            }
-
-            // 分类栏：一直留着，上滑后就贴在药丸下边。吸顶时垫深模糊底
-            // （ultraThickMaterial 按收起进度快速淡入，另压一层黑），封面从
-            // 下边穿过去时基本透不出来，分类字清楚；没上滑时没底，跟原来一样。
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(categories, id: \.self) { category in
-                        let selected = selectedCategory == category
-                        Button {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
-                                selectedCategory = category
-                            }
-                            PolishHaptic.tap()
-                        } label: {
-                            Text(category)
-                                .font(.subheadline.weight(selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .white : .white.opacity(0.75))
-                                .padding(.horizontal, 14)
-                                .frame(height: 32)
-                                .background {
-                                    if selected {
-                                        Capsule().fill(LinearGradient(
-                                            colors: [.blue, .cyan],
-                                            startPoint: .leading, endPoint: .trailing))
-                                            .shadow(color: .blue.opacity(0.45), radius: 8, y: 3)
-                                    } else {
-                                        Capsule().fill(.white.opacity(0.14))
-                                            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                                    }
-                                }
-                                .scaleEffect(selected ? 1.05 : 1.0)
-                        }
-                        .buttonStyle(PolishPressStyle())
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal)
-            }
-            .frame(height: 36)
-            .background {
-                // 模糊底向上多盖 6pt 到药丸底边：封面穿分类时，
-                // 分类和药丸之间那条缝里也不露封面字。
-                ZStack {
-                    Rectangle().fill(.ultraThickMaterial)
-                    Color.black.opacity(0.55)
-                }
-                .frame(height: 42)
-                .offset(y: -3)
-                .opacity(min(1, collapse * 2.5))
-            }
-
-            // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
-            // 跟搜索栏一样上滑收起、回顶回来，不挡封面穿分类。
-            if accountStore.isOwner && collapse < 1 {
-                VStack(spacing: 4) {
-                    HStack(spacing: 12) {
-                        Button("增加壁纸") { showingAdd = true }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(adminBusy)
-                        if adminBusy { ProgressView() }
-                        Spacer()
-                    }
-                    if !adminMessage.isEmpty {
-                        Text(adminMessage)
-                            .font(.caption)
-                            .foregroundStyle(adminMessageIsError ? .red : .secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .frame(height: (adminMessage.isEmpty ? 44 : 88) * (1 - collapse),
-                       alignment: .top)
-                .offset(y: -24 * collapse)
-                .opacity(max(0, 1 - collapse * 2.4))
-                .clipped()
-                .allowsHitTesting(collapse < 0.5)
+                .buttonStyle(PolishPressStyle())
+                .accessibilityLabel("清掉搜索")
+                .transition(.scale.combined(with: .opacity))
             }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: query.isEmpty)
+        .padding(8)
+        .modifier(LiquidGlassSearch())
+        .padding(.horizontal)
+        // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .frame(height: 48)
         .padding(.top, 6)
         .alert("下载壁纸请先注册账号", isPresented: $showRegisterPrompt) {
             Button("去注册") { showUserLogin = true }
@@ -942,25 +788,94 @@ struct CatalogView: View {
         }
     }
 
+    /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
+    /// 底一直是深模糊（最厚磨砂+压黑），封面透不出来、分类字清楚；
+    /// 不靠收起进度淡入，免得进度卡住时透明底叠字。
+    private var discoverCategoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(categories, id: \.self) { category in
+                    let selected = selectedCategory == category
+                    Button {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                            selectedCategory = category
+                        }
+                        PolishHaptic.tap()
+                    } label: {
+                        Text(category)
+                            .font(.subheadline.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .white : .white.opacity(0.75))
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background {
+                                if selected {
+                                    Capsule().fill(LinearGradient(
+                                        colors: [.blue, .cyan],
+                                        startPoint: .leading, endPoint: .trailing))
+                                        .shadow(color: .blue.opacity(0.45), radius: 8, y: 3)
+                                } else {
+                                    Capsule().fill(.white.opacity(0.14))
+                                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                                }
+                            }
+                            .scaleEffect(selected ? 1.05 : 1.0)
+                    }
+                    .buttonStyle(PolishPressStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal)
+            .frame(height: 42)
+        }
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThickMaterial)
+                Color.black.opacity(0.55)
+            }
+        }
+    }
+
+    /// 管理员行：只有登入的管理员能看到。跟搜索一起进滚动内容，上滑滑走。
+    @ViewBuilder
+    private var discoverAdminRow: some View {
+        if accountStore.isOwner {
+            VStack(spacing: 4) {
+                HStack(spacing: 12) {
+                    Button("增加壁纸") { showingAdd = true }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(adminBusy)
+                    if adminBusy { ProgressView() }
+                    Spacer()
+                }
+                if !adminMessage.isEmpty {
+                    Text(adminMessage)
+                        .font(.caption)
+                        .foregroundStyle(adminMessageIsError ? .red : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+    }
+
     /// 卡片网格（iPhone 页和 iPad 页共用）。
-    /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    /// ScrollView 的框从药丸底边开始（上下排布），卡片上滑只进得了药丸下边
-    /// 那一截、进不了药丸那一排；topInset 是给浮着的搜索+分类让的空位，
-    /// 上滑后封面就从分类栏下边穿过去。底边通到屏幕最底下。
-    private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
+    /// ScrollView 的框从药丸底边开始（上下排布），卡片进不了药丸那一排。
+    /// iPhone 页网格模式带筛选头：搜索+管理员行在内容流里上滑滑走，
+    /// 分类栏是吸顶头贴药丸下边，封面从分类下边穿过去。底边通到最底下。
+    private func catalogGrid(for items: [CatalogItem], showFilterHeader: Bool = false) -> some View {
         return ScrollView {
             VStack(spacing: 0) {
-            // 滚动量哨兵：放在内容流最顶（非懒加载），上滑时它的顶边
-            // 就往上走，量它比量懒加载网格背景可靠（背景量不到会收不掉搜索）。
-            Color.clear.frame(height: 0)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: CatalogScrollOffsetKey.self,
-                            value: geo.frame(in: .named("win97CatalogScroll")).minY)
-                    }
-                )
-            LazyVGrid(columns: columns, spacing: 12) {
+                if showFilterHeader {
+                    discoverSearchRow
+                    discoverAdminRow
+                }
+                LazyVGrid(columns: columns, spacing: 12,
+                          pinnedViews: showFilterHeader ? [.sectionHeaders] : []) {
+                    Section {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
                     // 下载走卡片上的下载按钮（2026-12-16 用户定）。
@@ -993,25 +908,17 @@ struct CatalogView: View {
                         )
                     }
                 }
-            }
-            .padding(.horizontal)
-            .padding(.top, topInset)
-            // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
-            }
-        }
-        .coordinateSpace(name: "win97CatalogScroll")
-        .onPreferenceChange(CatalogScrollOffsetKey.self) { minY in
-            // 只给 iOS 17 兜底：18+ 走下面的系统滚动量，哨兵滑出屏就停报，
-            // 两边都写会互相打架把进度拽回半截。
-            guard #unavailable(iOS 18.0) else { return }
-            let offset = min(max(-minY, 0), 64)
-            if abs(offset - catalogScrollOffset) > 0.5 {
-                catalogScrollOffset = offset
+                    } header: {
+                        if showFilterHeader {
+                            discoverCategoryBar
+                        }
+                    }
+                }
+                // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
+                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
             }
         }
-        .modifier(CatalogScrollOffsetModifier(offset: $catalogScrollOffset))
-        // 拖着网格滑的时候顺手收键盘：搜索栏都收起来了，键盘别还占着屏。
+        // 拖着网格滑的时候顺手收键盘：搜索栏都滑走了，键盘别还占着屏。
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.fetch() }
         .ignoresSafeArea(edges: .bottom)
