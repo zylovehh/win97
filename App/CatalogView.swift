@@ -387,6 +387,15 @@ enum AppBuild {
     static let tag = BuildInfo.tag
 }
 
+/// 目录网格滚动位置：内容顶边相对 ScrollView 框顶边的距离（上滑为负）。
+/// 只用来收起搜索栏，量到 64 就封顶，免得每滑一帧都重排整页。
+private struct CatalogScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -417,6 +426,28 @@ struct CatalogView: View {
     @State private var shareDuplicateTitle: String?
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
+    /// 网格上滑了多少（0 在顶，封顶 64）：搜索栏按这个比例收起，
+    /// 分类栏顺势顶到药丸下边固定；滑回顶上搜索栏自己归位。
+    @State private var catalogScrollOffset: CGFloat = 0
+
+    /// 搜索栏收起进度 0~1。没结果/目录没拉到时强制展开，
+    /// 不然搜索收起来了、结果又是空的，用户没地方改关键词。
+    private var catalogHeaderCollapse: CGFloat {
+        if store.items.isEmpty || filteredItems.isEmpty { return 0 }
+        return min(max(catalogScrollOffset / 56, 0), 1)
+    }
+
+    /// 网格内容顶边要让开的高度：搜索 + 分类（+ 管理员行）展开时的总高。
+    /// 内容垫这么高，顶栏浮在内容上边那一截正好盖住让开的空位；
+    /// 上滑时封面从分类栏下边穿过去（分类栏没实心底），但 ScrollView
+    /// 的框在药丸下边，封面结构上进不了药丸那一排。
+    private var catalogHeaderTopInset: CGFloat {
+        var height: CGFloat = 6 + 48 + 36 + 8
+        if accountStore.isOwner {
+            height += adminMessage.isEmpty ? 44 : 88
+        }
+        return height
+    }
 
     /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
     /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
@@ -499,13 +530,13 @@ struct CatalogView: View {
 
     var body: some View {
         NavigationStack {
-            // 顶栏在上、内容在下（上下排布，不再是顶栏浮在内容上边）：
-            // 最开始的版本就是这么排的，卡片一直在顶栏下边、从不上滑进药丸里。
-            // 后来改成顶栏浮层（ZStack）后卡片能上滑进顶栏，V2.9.12/13/14/15
-            // 试了裁剪、垫边、硬裁都没彻底卡住，所以改回最开始的上下排布——
-            // ScrollView 的框就从顶栏底边开始，卡片结构上就上不去，不用再卡。
+            // 药丸那排在上、内容在下（上下排布）：药丸一直固定不动，
+            // 内容区（ScrollView 的框）就从药丸底边开始，卡片结构上进不了
+            // 药丸那一排——这是 V2.9.12~15 四版浮层失败后定下的排法，不动它。
+            // 搜索+分类浮在内容区顶边（药丸下边那一截）：上滑搜索收起、
+            // 分类顶到药丸下边固定，封面从分类下边穿过去；下滑回顶搜索归位。
+            // 浮层只盖内容区、不盖药丸，所以旧毛病（卡片滑进药丸）不会回来。
             VStack(spacing: 0) {
-                // 顶栏：药丸那排在最上边，搜索头（只 iPhone 页网格模式）在它下边。
                 // 所有按钮都跟底部 dock 栏一样做液态玻璃（药丸分段条、切换钮、音乐钮、
                 // 搜索框），不再是全黑实心；分类那排是系统 bordered 钮，iOS 26 上也是玻璃。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
@@ -558,18 +589,25 @@ struct CatalogView: View {
                         MusicBounceButton(player: musicPlayer) { showingPlaylist = true }
                     }
                     .padding(.horizontal)
+                    .padding(.bottom, 2)
+                }
 
+                Group {
+                    if segment == 0 {
+                        discoverView
+                    } else {
+                        myView
+                    }
+                }
+                // 搜索+分类浮在内容区顶边（只 iPhone 页网格模式）：
+                // 框的顶边就是药丸底边，分类再怎么顶也顶不进药丸那一排。
+                .overlay(alignment: .top) {
                     if segment == 0 && !state.listMode {
                         discoverFilterHeader
                     }
-
                 }
-
-                if segment == 0 {
-                    discoverView
-                } else {
-                    myView
-                }
+                .onChange(of: segment) { _, _ in catalogScrollOffset = 0 }
+                .onChange(of: state.listMode) { _, _ in catalogScrollOffset = 0 }
             }
             .background(AppBackgroundView())
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
@@ -682,15 +720,19 @@ struct CatalogView: View {
     private var discoverView: some View {
         VStack(spacing: 8) {
             if store.loading && store.items.isEmpty {
+                // 搜索+分类浮在顶边，这几态没滚动内容，先垫出它们的高度别叠字。
+                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
                 ProgressView("正在拉目录…")
                 Spacer()
             } else if store.items.isEmpty {
+                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
                 Text("目录是空的或没拉到，请检查网络后重试。")
                     .foregroundStyle(.secondary)
                 Button("重新拉取") { Task { await store.fetch() } }
                     .buttonStyle(.bordered)
                 Spacer()
             } else if filteredItems.isEmpty {
+                if !state.listMode { Color.clear.frame(height: catalogHeaderTopInset) }
                 Text("没有符合的壁纸，换个关键词或分类试试。")
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -711,7 +753,7 @@ struct CatalogView: View {
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                catalogGrid(for: filteredItems)
+                catalogGrid(for: filteredItems, topInset: catalogHeaderTopInset)
                     // 列表切网格一样：淡入 + 微微放大，别硬切。
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -728,7 +770,11 @@ struct CatalogView: View {
     /// 搜索框、分类、管理员行：只留在网格模式（列表/堆叠模式下不要）。
     /// 从 discoverView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
     private var discoverFilterHeader: some View {
-        Group {
+        // 上滑收起进度：搜索栏和管理员行按进度缩高淡出，分类栏顺势
+        // 顶到药丸下边固定；分类栏本身没实心底，封面从它下边穿过去看得见。
+        let collapse = catalogHeaderCollapse
+        return VStack(spacing: 0) {
+            // 搜索栏：高 40 + 下边 8 间距，一起按进度收没。
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索标题或标签", text: $query)
@@ -739,7 +785,12 @@ struct CatalogView: View {
             .padding(.horizontal)
             // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
             .frame(maxWidth: 560)
+            .frame(height: 48 * (1 - collapse), alignment: .top)
+            .opacity(1 - collapse)
+            .clipped()
+            .allowsHitTesting(collapse < 0.5)
 
+            // 分类栏：一直留着，上滑后就贴在药丸下边。
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(categories, id: \.self) { category in
@@ -750,26 +801,38 @@ struct CatalogView: View {
                 }
                 .padding(.horizontal)
             }
+            .frame(height: 36)
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
+            // 跟搜索栏一样上滑收起、回顶回来，不挡封面穿分类。
             if accountStore.isOwner {
-                HStack(spacing: 12) {
-                    Button("增加壁纸") { showingAdd = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(adminBusy)
-                    if adminBusy { ProgressView() }
-                    Spacer()
+                VStack(spacing: 4) {
+                    HStack(spacing: 12) {
+                        Button("增加壁纸") { showingAdd = true }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(adminBusy)
+                        if adminBusy { ProgressView() }
+                        Spacer()
+                    }
+                    if !adminMessage.isEmpty {
+                        Text(adminMessage)
+                            .font(.caption)
+                            .foregroundStyle(adminMessageIsError ? .red : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 .padding(.horizontal)
-                if !adminMessage.isEmpty {
-                    Text(adminMessage)
-                        .font(.caption)
-                        .foregroundStyle(adminMessageIsError ? .red : .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal)
-                }
+                .padding(.top, 8)
+                .frame(height: (adminMessage.isEmpty ? 44 : 88) * (1 - collapse),
+                       alignment: .top)
+                .opacity(1 - collapse)
+                .clipped()
+                .allowsHitTesting(collapse < 0.5)
             }
         }
+        .padding(.top, 6)
         .alert("下载壁纸请先注册账号", isPresented: $showRegisterPrompt) {
             Button("去注册") { showUserLogin = true }
             Button("取消", role: .cancel) {}
@@ -783,9 +846,10 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// 从 discoverView / myView 抽出来：整页写在一起编译器推不出类型，拆小了才能编过。
-    /// 网格在顶栏下边（上下排布），ScrollView 的框就从顶栏底边开始，卡片结构上就
-    /// 上不去，不用再卡、不用再裁、不用再垫。底边通到屏幕最底下，下边卡片从最底下出来。
-    private func catalogGrid(for items: [CatalogItem]) -> some View {
+    /// ScrollView 的框从药丸底边开始（上下排布），卡片上滑只进得了药丸下边
+    /// 那一截、进不了药丸那一排；topInset 是给浮着的搜索+分类让的空位，
+    /// 上滑后封面就从分类栏下边穿过去。底边通到屏幕最底下。
+    private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
@@ -822,9 +886,28 @@ struct CatalogView: View {
                 }
             }
             .padding(.horizontal)
+            .padding(.top, topInset)
             // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
             .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
+            // 量内容顶边滑上去多少，喂给搜索栏收起；封顶 64，
+            // 收完之后再滑不更新状态，免得整页跟着每帧重排。
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: CatalogScrollOffsetKey.self,
+                        value: geo.frame(in: .named("win97CatalogScroll")).minY)
+                }
+            )
         }
+        .coordinateSpace(name: "win97CatalogScroll")
+        .onPreferenceChange(CatalogScrollOffsetKey.self) { minY in
+            let offset = min(max(-minY, 0), 64)
+            if abs(offset - catalogScrollOffset) > 0.5 {
+                catalogScrollOffset = offset
+            }
+        }
+        // 拖着网格滑的时候顺手收键盘：搜索栏都收起来了，键盘别还占着屏。
+        .scrollDismissesKeyboard(.interactively)
         .ignoresSafeArea(edges: .bottom)
     }
 
