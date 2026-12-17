@@ -167,7 +167,7 @@ struct ContentView: View {
                     : AnyShapeStyle(Color.white.opacity(0.28)))
                 .shadow(color: success ? .orange.opacity(0.9) : .clear, radius: 18)
         }
-        .frame(width: 176, height: 176)
+        .frame(width: 160, height: 160)
         .shadow(color: success ? Color(red: 1.00, green: 0.75, blue: 0.30).opacity(0.55) : .black.opacity(0.35), radius: 34)
         .padding(.vertical, 6)
     }
@@ -337,7 +337,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .frame(height: 220)
+                .frame(minHeight: 90, maxHeight: 220)
                 .onChange(of: logs.count) { _ in
                     if let last = logs.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
