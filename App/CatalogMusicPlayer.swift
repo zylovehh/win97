@@ -705,8 +705,11 @@ struct CatalogPlaylistView: View {
                         showingAudioPicker = true
                     } label: {
                         Label("添加本地歌曲", systemImage: "plus.circle")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .playlistGlassCapsule(horizontalPadding: 14)
                     }
-                    .listRowBackground(Color.white.opacity(0.10))
+                    .buttonStyle(PolishPressStyle())
+                    .listRowBackground(Color.clear)
                     if !addMessage.isEmpty {
                         Text(addMessage)
                             .font(.caption)
@@ -725,7 +728,12 @@ struct CatalogPlaylistView: View {
                             .font(.caption)
                             .frame(width: 36, alignment: .trailing)
                     }
-                    .listRowBackground(Color.white.opacity(0.10))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+                    // 静态透镜高光：滑块拖动时不跟手，免得整行偏折影响调音量。
+                    .lensGlass(Capsule(), interactive: false)
+                    .listRowBackground(Color.clear)
                 } header: {
                     Text("音量")
                 } footer: {
@@ -813,6 +821,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: player.playMode.icon)
                     .frame(maxWidth: .infinity)
+                    .playlistGlassCapsule()
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel("播放模式：\(player.playMode.label)")
@@ -824,6 +833,7 @@ struct CatalogPlaylistView: View {
                     Text("上一曲")
                 }
                 .frame(maxWidth: .infinity)
+                .playlistGlassCapsule()
             }
             .buttonStyle(PolishPressStyle())
             Button {
@@ -834,6 +844,7 @@ struct CatalogPlaylistView: View {
                     Text(player.isPlaying ? "暂停" : "播放")
                 }
                 .frame(maxWidth: .infinity)
+                .playlistGlassCapsule()
             }
             .buttonStyle(PolishPressStyle())
             Button {
@@ -844,6 +855,7 @@ struct CatalogPlaylistView: View {
                     Image(systemName: "forward.end.fill")
                 }
                 .frame(maxWidth: .infinity)
+                .playlistGlassCapsule()
             }
             .buttonStyle(PolishPressStyle())
         }
@@ -917,6 +929,12 @@ struct CatalogPlaylistView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 16))
+            // 静态透镜高光：拖进度时只留玻璃亮斑，不让整块跟着偏折。
+            .lensGlass(RoundedRectangle(cornerRadius: 16), interactive: false)
             Divider().opacity(0.35)
             playbackControls
         }
@@ -988,5 +1006,16 @@ private struct SheetGlassBackground: ViewModifier {
                 Color.black.opacity(0.18)
             }
         }
+    }
+}
+
+private extension View {
+    /// 歌单里的液态玻璃胶囊：半透底 + 系统玻璃 + 透镜高光跟指尖偏折。
+    /// 播放控制和添加本地歌曲共用，形状和透度保持一致。
+    func playlistGlassCapsule(horizontalPadding: CGFloat = 6) -> some View {
+        padding(.horizontal, horizontalPadding)
+            .padding(.vertical, 9)
+            .background(Color.white.opacity(0.08), in: Capsule())
+            .modifier(LiquidGlassBar())
     }
 }
