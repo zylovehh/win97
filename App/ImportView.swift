@@ -1051,6 +1051,8 @@ private struct ImportDetailView: View {
     @State private var method: Method = .direct
     @Namespace private var methodNS
     @State private var copiedDescriptor = false
+    /// 图层信息默认折叠，点标题展开。
+    @State private var showLayers = false
     @State private var methodBlockedNote = ""
     @State private var stoppingInstall = false
 
@@ -1214,10 +1216,30 @@ private struct ImportDetailView: View {
                     .polishCard()
                     .staggerAppear(index: 0)
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("图层信息").font(.subheadline.weight(.semibold))
-                        row("背景", layerText(info.backgroundFile, emptyWord: "无"))
-                        row("漂浮", layerText(info.floatingFile, emptyWord: "无"))
-                        row("前景", layerText(info.foregroundFile, emptyWord: "空壳"))
+                        Button {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                showLayers.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("图层信息").font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(showLayers ? "收起" : "展开")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(showLayers ? 180 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        if showLayers {
+                            row("背景", layerText(info.backgroundFile, emptyWord: "无"))
+                            row("漂浮", layerText(info.floatingFile, emptyWord: "无"))
+                            row("前景", layerText(info.foregroundFile, emptyWord: "空壳"))
+                        }
                     }
                     .padding(12)
                     .polishCard()
