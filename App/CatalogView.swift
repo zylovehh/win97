@@ -553,7 +553,7 @@ struct CatalogView: View {
                         .animation(.spring(response: 0.5, dampingFraction: 0.4), value: segment)
                         // iPad 上分段条不拉满屏：最多 560 宽，居中放。
                         .frame(maxWidth: 560)
-                        // 右：音乐按钮（放歌时跟着律动放大缩小转圈，点一下弹歌单）。
+                        // 右：音乐按钮（放歌时跟着律动放大缩小、不转圈，点一下弹歌单）。
                         MusicBounceButton(player: musicPlayer) { showingPlaylist = true }
                     }
                     .padding(.horizontal)
@@ -1574,17 +1574,14 @@ struct StaticDownloadPill: ViewModifier {
 }
 
 /// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；点一下弹歌单。
-/// 放歌时不上下跳——音符跟着律动放大缩小（弱段缩一点、强段放大），
-/// 同时慢慢转圈（约 3 秒一圈），强拍还有小音符飘出来；
-/// 停歌/暂停立刻回到原大小、正着停住，飘着的小音符也马上消失。
+/// 放歌时不上下跳、不转圈——音符只跟着律动放大缩小（弱段缩一点、强段放大），
+/// 强拍还有小音符飘出来；
+/// 停歌/暂停立刻回到原大小停住，飘着的小音符也马上消失。
 private struct MusicBounceButton: View {
     @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var notes: [FloatingNote] = []
-    /// 这次开始转圈的时刻：转角从这一刻算起，刚放歌时从正着慢慢转，
-    /// 不会一下跳到半圈。停歌清掉、转角回 0。
-    @State private var spinStartedAt: Date?
 
     /// 律动量 0~1：主要跟平滑律动量走（强段高、弱段低，慢慢起伏），
     /// 鼓点脉冲只轻轻点一下。没声/停歌接近 0。
@@ -1606,48 +1603,27 @@ private struct MusicBounceButton: View {
                 FloatingNoteView(note: note) { removeNote(note.id) }
             }
             .allowsHitTesting(false)
-            // 转圈跟着屏幕刷新走：放歌时约 120 度/秒慢慢转（3 秒一圈），
-            // 停歌或开了减弱动态就停住、正着显示，不上下跳。
-            TimelineView(.animation(paused: !player.isPlaying || reduceMotion)) { timeline in
-                Button(action: action) {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .scaleEffect(iconScale)
-                .rotationEffect(.degrees(spinAngle(at: timeline.date)))
-                .animation(.spring(response: 0.32, dampingFraction: 0.72), value: pulse)
-                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: player.isPlaying)
+            // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
+            Button(action: action) {
+                Image(systemName: "music.note")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .scaleEffect(reduceMotion ? 1 : iconScale)
+            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: pulse)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: player.isPlaying)
         }
         // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in
             if player.isPlaying, !reduceMotion, player.beatPulse > 0.55 { spawnNote() }
         }
-        // 放歌记下开转时刻；停歌/暂停：飘着的小音符马上消失，不等它们自己飘完，
-        // 转角也回正。
+        // 停歌/暂停：飘着的小音符马上消失，不等它们自己飘完。
         .onChange(of: player.isPlaying) { _, playing in
-            if playing {
-                spinStartedAt = Date()
-            } else {
-                spinStartedAt = nil
-                notes.removeAll()
-            }
+            if !playing { notes.removeAll() }
         }
-        // 回到目录页时歌已经在播：补记开转时刻，不然音符不转。
-        .onAppear {
-            if player.isPlaying, spinStartedAt == nil { spinStartedAt = Date() }
-        }
-    }
-
-    /// 当前转角：放歌时从开转时刻起匀速转，停歌回 0 度正着。
-    private func spinAngle(at date: Date) -> Double {
-        guard player.isPlaying, !reduceMotion, let spinStartedAt else { return 0 }
-        return (date.timeIntervalSince(spinStartedAt) * 120)
-            .truncatingRemainder(dividingBy: 360)
     }
 
     private func spawnNote() {
