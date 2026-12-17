@@ -1553,13 +1553,16 @@ struct InlineVideoCover: UIViewRepresentable {
 /// 标题栏圆钮和卡片圆钮共用：玻璃底透出壁纸，不再是全黑实心。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Circle())
-        } else {
-            content
-                .background(Circle().fill(Color.white.opacity(0.15)))
-                .clipShape(Circle())
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: Circle())
+            } else {
+                content
+                    .background(Circle().fill(Color.white.opacity(0.15)))
+                    .clipShape(Circle())
+            }
         }
+        .lensGlass(Circle())
     }
 }
 
@@ -1573,13 +1576,16 @@ private struct SegmentSelectedBackground: View {
 
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Capsule())
-        } else {
-            content
-                .background(Capsule().fill(Color.white.opacity(0.15)))
-                .clipShape(Capsule())
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: Capsule())
+            } else {
+                content
+                    .background(Capsule().fill(Color.white.opacity(0.15)))
+                    .clipShape(Capsule())
+            }
         }
+        .lensGlass(Capsule())
     }
 }
 
@@ -1588,26 +1594,32 @@ private struct LiquidGlassSegmented: ViewModifier {
 /// （internal：堆叠卡片的下载按钮也要用。）
 struct LiquidGlassBar: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Capsule())
-        } else {
-            content
-                .background(.white.opacity(0.06))
-                .clipShape(Capsule())
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: Capsule())
+            } else {
+                content
+                    .background(.white.opacity(0.06))
+                    .clipShape(Capsule())
+            }
         }
+        .lensGlass(Capsule())
     }
 }
 
 /// 搜索框底色：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
 private struct LiquidGlassSearch: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
-        } else {
-            content
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                content
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
         }
+        .lensGlass(RoundedRectangle(cornerRadius: 10))
     }
 }
 

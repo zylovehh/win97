@@ -15,11 +15,14 @@ import WebKit
 /// 液态透明胶囊：iOS 26+ 用透明系统玻璃，低版本回退半透明白。
 private struct LiquidGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: Capsule())
-        } else {
-            content.background(.white.opacity(0.06)).clipShape(Capsule())
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: Capsule())
+            } else {
+                content.background(.white.opacity(0.06)).clipShape(Capsule())
+            }
         }
+        .lensGlass(Capsule())
     }
 }
 
@@ -1994,13 +1997,17 @@ private struct ImportDetailView: View {
 private struct LiquidGlassCard: ViewModifier {
     let cornerRadius: CGFloat
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius))
-        } else {
-            content
-                .background(Color.white.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius))
+            } else {
+                content
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            }
         }
+        // 卡片在滚动里，只留静态透镜高光，不抢滚动手势。
+        .lensGlass(RoundedRectangle(cornerRadius: cornerRadius), interactive: false)
     }
 }
 

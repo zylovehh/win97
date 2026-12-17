@@ -486,6 +486,8 @@ struct PolishCardModifier: ViewModifier {
                                        startPoint: .top, endPoint: .bottom),
                         lineWidth: 1)
             }
+            // 静态透镜高光：左上亮斑 + 亮边，卡片也有玻璃透镜感。
+            .lensGlass(RoundedRectangle(cornerRadius: cornerRadius), interactive: false)
     }
 }
 
@@ -591,5 +593,82 @@ struct PolishSkeletonBlock: View {
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 液态玻璃透镜高光（指尖偏折）
+
+/// 透镜玻璃：高光像透镜一样被指尖吸住游移，轮廓随指尖微微偏折。
+/// 没碰时高光停在左上（光源在上），手指按住拖动时高光跟到指尖下、
+/// 边缘亮边朝指尖方向转、整块朝指尖轻倾，松手弹簧弹回。
+/// interactive=false 只留静态透镜高光（滚动里的卡片用，不抢手势）。
+/// 高光和亮边都不挡点按；开了「减弱动态效果」不跟手、不倾斜。
+struct LensGlassModifier<S: Shape>: ViewModifier {
+    let shape: S
+    var interactive: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 指尖在块内的位置（0~1）；nil = 没碰，高光回左上。
+    @State private var touch: UnitPoint?
+    /// 块的尺寸：把指尖坐标换算成 0~1 用。
+    @State private var size: CGSize = .zero
+
+    private var dx: CGFloat { touch.map { ($0.x - 0.5) * 2 } ?? 0 }
+    private var dy: CGFloat { touch.map { ($0.y - 0.5) * 2 } ?? 0 }
+
+    func body(content: Content) -> some View {
+        content
+            // 透镜高光：一团径向亮斑，中心跟指尖走，裁进形状里。
+            .overlay {
+                shape.fill(RadialGradient(
+                    colors: [.white.opacity(touch == nil ? 0.16 : 0.36),
+                             .white.opacity(0.05), .clear],
+                    center: touch ?? UnitPoint(x: 0.35, y: 0.12),
+                    startRadius: 0, endRadius: 170))
+                    .allowsHitTesting(false)
+            }
+            // 边缘亮边：亮的那头朝指尖，透明轮廓像被指尖折弯。
+            .overlay {
+                shape.stroke(LinearGradient(
+                    colors: [.white.opacity(touch == nil ? 0.38 : 0.60),
+                             .white.opacity(0.07), .white.opacity(0.24)],
+                    startPoint: touch ?? .topLeading,
+                    endPoint: .bottomTrailing),
+                    lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            // 轮廓偏折：朝指尖轻倾 + 微移，幅度小不夸张。
+            .rotation3DEffect(.degrees(touch == nil ? 0 : 4),
+                              axis: (x: -dy, y: dx, z: 0), perspective: 0.6)
+            .offset(x: dx * 2, y: dy * 1.5)
+            .animation(.spring(response: 0.38, dampingFraction: 0.62),
+                       value: touch == nil)
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { size = geo.size }
+                        .onChange(of: geo.size) { _, newSize in size = newSize }
+                }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard interactive, !reduceMotion,
+                              size.width > 0, size.height > 0 else { return }
+                        touch = UnitPoint(
+                            x: min(max(value.location.x / size.width, 0), 1),
+                            y: min(max(value.location.y / size.height, 0), 1))
+                    }
+                    .onEnded { _ in
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.60)) {
+                            touch = nil
+                        }
+                    })
+    }
+}
+
+extension View {
+    /// 套透镜玻璃高光：形状跟玻璃底一致，指尖拖动高光跟随偏折。
+    func lensGlass<S: Shape>(_ shape: S, interactive: Bool = true) -> some View {
+        modifier(LensGlassModifier(shape: shape, interactive: interactive))
     }
 }
