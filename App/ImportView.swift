@@ -27,8 +27,23 @@ private struct LiquidGlassCapsule: ViewModifier {
     }
 }
 
+/// 清透胶囊：只留透明系统玻璃，不叠透镜亮斑、不染色，
+/// 详情页按钮用，底下的背景透得出来，不发灰发闷。
+private struct ClearGlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear, in: Capsule())
+            } else {
+                content.background(.white.opacity(0.03)).clipShape(Capsule())
+            }
+        }
+    }
+}
+
 private extension View {
     func glassCapsule() -> some View { modifier(LiquidGlassCapsule()) }
+    func clearGlassCapsule() -> some View { modifier(ClearGlassCapsule()) }
 }
 
 /// 玻璃流光边：一条亮光沿胶囊边缘绕圈走，外加一层同色光晕，
@@ -37,7 +52,7 @@ private extension View {
 private struct FlowingGlassEdge: View {
     /// 两个主色（首尾同色接上，绕圈没有跳变）。
     let colors: [Color]
-    /// 绕一圈的秒数；安装中转快一点，看得出正在干活。
+    /// 绕一圈的秒数。
     var period: Double = 3.2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,24 +90,19 @@ private struct FlowingGlassEdge: View {
     }
 }
 
-/// 液态玻璃胶囊底：半透染色渐变 + 上半截镜面高光 + 系统玻璃，
-/// 不再是实心色块，底下的深色背景能透出来。
-private struct LiquidTintedCapsule: View {
-    let colors: [Color]
-
+/// 清透玻璃胶囊底：无染色，只有一层极淡的白和上沿微光，
+/// 底下的深色背景能透出来。选中药丸和安装按钮共用。
+private struct ClearGlassCapsuleFill: View {
     var body: some View {
         Capsule()
-            .fill(LinearGradient(colors: colors.map { $0.opacity(0.38) },
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .fill(.white.opacity(0.05))
             .overlay {
-                // 镜面高光：上亮下透，像光打在玻璃上半截。
                 Capsule().fill(LinearGradient(
-                    stops: [.init(color: .white.opacity(0.30), location: 0),
-                            .init(color: .white.opacity(0.06), location: 0.45),
-                            .init(color: .clear, location: 0.7)],
+                    stops: [.init(color: .white.opacity(0.10), location: 0),
+                            .init(color: .clear, location: 0.55)],
                     startPoint: .top, endPoint: .bottom))
             }
-            .glassCapsule()
+            .clearGlassCapsule()
     }
 }
 
@@ -1266,12 +1276,12 @@ private struct ImportDetailView: View {
                     HStack(spacing: 10) {
                         Button(depthBusy ? "正在开启…" : "开启深景") { Task { await runEnableDepth() } }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).clearGlassCapsule()
                             .buttonStyle(PolishPressStyle())
                             .disabled(state.packageData == nil || depthBusy)
                         Button("版本范围") { showSupportRange = true }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).clearGlassCapsule()
                             .buttonStyle(PolishPressStyle())
                             .popover(isPresented: $showSupportRange) {
                                 VersionRangeTableView()
@@ -1304,18 +1314,17 @@ private struct ImportDetailView: View {
                                 } label: {
                                     Text(item.1)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(ok ? (method == item.0 ? .white : Color.green) : Color.gray)
+                                        .foregroundStyle(ok ? (method == item.0 ? Color.white : Color.white.opacity(0.72)) : Color.gray)
                                         // 选中字微微放大，跟药丸滑动同一个弹簧。
                                         .scaleEffect(method == item.0 ? 1.06 : 1)
                                         .frame(maxWidth: .infinity)
                                         .frame(minHeight: 44)
                                         .background {
                                             if method == item.0 {
-                                                // 选中药丸：绿青液态玻璃，边缘流光环绕，
-                                                // 切换时整颗滑过去（matchedGeometry）。
-                                                LiquidTintedCapsule(colors: [.green, .teal, .cyan])
+                                                // 选中药丸：清透无色玻璃，只有这里
+                                                // 有光圈环绕，切换时整颗滑过去。
+                                                ClearGlassCapsuleFill()
                                                     .overlay { FlowingGlassEdge(colors: [.green, .cyan]) }
-                                                    .shadow(color: .green.opacity(0.35), radius: 8, y: 3)
                                                     .matchedGeometryEffect(id: "methodPill", in: methodNS)
                                             }
                                         }
@@ -1327,16 +1336,9 @@ private struct ImportDetailView: View {
                             }
                         }
                         .padding(3)
-                        // 分段外框也是液态玻璃：半透底 + 系统玻璃 + 发丝高光边，
+                        // 分段外框清透玻璃：不染色、不描边，
                         // 选中药丸在玻璃槽里滑动。
-                        .background {
-                            Capsule().fill(Color.white.opacity(0.05))
-                        }
-                        .glassCapsule()
-                        .overlay(Capsule().stroke(
-                            LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.08)],
-                                           startPoint: .top, endPoint: .bottom),
-                            lineWidth: 1))
+                        .clearGlassCapsule()
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
@@ -1370,14 +1372,9 @@ private struct ImportDetailView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        // 安装按钮同款液态玻璃：蓝青半透染色 + 镜面高光 +
-                        // 边缘流光环绕，不再是实心蓝块；安装中流光转快。
-                        .background { LiquidTintedCapsule(colors: [.blue, .cyan, .teal]) }
-                        .overlay {
-                            FlowingGlassEdge(colors: [.blue, .cyan],
-                                             period: installing ? 1.4 : 3.2)
-                        }
-                        .shadow(color: .cyan.opacity(0.4), radius: 14, y: 5)
+                        // 安装按钮清透无色玻璃：不染色、不环绕光圈，
+                        // 光圈只留给安装方式选中项。
+                        .background { ClearGlassCapsuleFill() }
                         .opacity(state.packageData == nil ? 0.45 : 1)
                     }
                     .buttonStyle(PolishPressStyle())
@@ -1388,9 +1385,8 @@ private struct ImportDetailView: View {
                     } label: {
                         Label(refreshBusy ? "正在刷新…" : "刷新 PosterBoard",
                               systemImage: "arrow.clockwise")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
-                            .frame(maxWidth: .infinity).padding(.vertical, 11).glassCapsule()
-                            .overlay(Capsule().stroke(Color.blue.opacity(0.7), lineWidth: 1))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).padding(.vertical, 11).clearGlassCapsule()
                     }
                     .buttonStyle(PolishPressStyle())
                     .disabled(refreshBusy)
