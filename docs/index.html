@@ -3,150 +3,138 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#05070f">
+<meta name="theme-color" content="#0c1734">
 <meta name="color-scheme" content="dark">
 <title>壁纸三件套 - 下载</title>
 <meta name="description" content="壁纸匣、壁纸查看器、壁纸坊，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{--accent:#8b5cf6;--accent2:#2563eb;--mx:50%;--my:18%}
 html,body{height:100%}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;background:#05070f;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;position:relative}
-.aurora{position:fixed;inset:-20%;z-index:0;pointer-events:none;filter:blur(60px) saturate(1.4);opacity:.85}
-.aurora i{position:absolute;border-radius:50%;mix-blend-mode:screen;will-change:transform}
-.aurora i:nth-child(1){width:70vmax;height:45vmax;left:-15%;top:-18%;background:radial-gradient(closest-side,#0ea5e9,transparent);animation:floatA 14s ease-in-out infinite alternate}
-.aurora i:nth-child(2){width:65vmax;height:50vmax;right:-20%;top:5%;background:radial-gradient(closest-side,#7c3aed,transparent);animation:floatB 18s ease-in-out infinite alternate}
-.aurora i:nth-child(3){width:60vmax;height:42vmax;left:5%;bottom:-22%;background:radial-gradient(closest-side,#059669,transparent);animation:floatC 16s ease-in-out infinite alternate}
-.aurora i:nth-child(4){width:45vmax;height:35vmax;right:0;bottom:-10%;background:radial-gradient(closest-side,#db2777,transparent);opacity:.55;animation:floatA 20s ease-in-out infinite alternate-reverse}
-@keyframes floatA{to{transform:translate(18vw,10vh) rotate(25deg) scale(1.15)}}
-@keyframes floatB{to{transform:translate(-15vw,14vh) rotate(-20deg) scale(1.2)}}
-@keyframes floatC{to{transform:translate(12vw,-12vh) scale(1.1)}}
-.grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.5;background:radial-gradient(120% 90% at 50% 0%,transparent 40%,rgba(0,0,0,.55) 100%)}
-main{position:relative;z-index:2;height:100dvh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 12px)}
-header{text-align:center;flex:none}
-header .tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.35em;color:#bae6fd;border:1px solid rgba(186,230,253,.35);border-radius:999px;padding:5px 14px 5px 18px;background:rgba(255,255,255,.06);backdrop-filter:blur(8px)}
-header h1{font-size:clamp(34px,9vw,46px);font-weight:900;letter-spacing:.02em;line-height:1.1;margin-top:10px;text-shadow:0 4px 30px rgba(56,189,248,.45)}
-header p{font-size:14px;font-weight:600;color:rgba(255,255,255,.75);margin-top:5px}
-.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;perspective:1100px;touch-action:pan-y}
-.card{position:relative;flex:none;width:min(46vw,210px);aspect-ratio:9/18.5;max-height:100%;border-radius:30px;overflow:hidden;cursor:pointer;border:1px solid rgba(255,255,255,.28);box-shadow:0 24px 60px rgba(0,0,0,.6);transition:transform .65s cubic-bezier(.22,1.4,.36,1),opacity .5s,filter .5s,box-shadow .5s;will-change:transform}
-.card .art{position:absolute;inset:0}
-.card .sheen{position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 48%,transparent 62%);transform:translateX(-120%);pointer-events:none}
-.card.active .sheen{animation:sheen 2.8s ease-in-out infinite}
-@keyframes sheen{0%,55%{transform:translateX(-120%)}90%,100%{transform:translateX(120%)}}
-.card .clock{position:absolute;top:9%;left:0;right:0;text-align:center;font-weight:800;font-size:clamp(30px,8vw,42px);letter-spacing:.01em;text-shadow:0 2px 18px rgba(0,0,0,.45)}
-.card .name{position:absolute;left:0;right:0;bottom:7%;text-align:center;font-size:clamp(20px,5.5vw,27px);font-weight:900;letter-spacing:.08em;text-shadow:0 3px 16px rgba(0,0,0,.65)}
-.card .ver{position:absolute;top:12px;right:12px;font-size:11px;font-weight:800;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);padding:3px 9px;border-radius:999px;backdrop-filter:blur(6px)}
-/* 壁纸匣 · 翡翠绿重色 */
-.c-installer .art{background:radial-gradient(90% 55% at 50% 0%,#6ee7b7 0%,transparent 55%),radial-gradient(80% 60% at 85% 90%,#0d9488 0%,transparent 60%),linear-gradient(165deg,#065f46,#022c22 70%)}
-.c-installer .art::after{content:"";position:absolute;inset:auto -20% -12% -20%;height:55%;background:radial-gradient(50% 100% at 50% 100%,rgba(52,211,153,.85),transparent 70%)}
-/* 壁纸坊 · 紫蓝重色（中间） */
-.c-editor .art{background:radial-gradient(90% 55% at 50% 0%,#c4b5fd 0%,transparent 55%),radial-gradient(85% 60% at 10% 95%,#2563eb 0%,transparent 62%),linear-gradient(165deg,#5b21b6,#120826 72%)}
-.c-editor .art::after{content:"";position:absolute;inset:auto -20% -12% -20%;height:55%;background:radial-gradient(50% 100% at 50% 100%,rgba(139,92,246,.9),transparent 70%)}
-/* 查看器 · 橙红重色 */
-.c-viewer .art{background:radial-gradient(90% 55% at 50% 0%,#fcd34d 0%,transparent 55%),radial-gradient(85% 60% at 90% 95%,#dc2626 0%,transparent 62%),linear-gradient(165deg,#9a3412,#2a0a04 72%)}
-.c-viewer .art::after{content:"";position:absolute;inset:auto -20% -12% -20%;height:55%;background:radial-gradient(50% 100% at 50% 100%,rgba(249,115,22,.9),transparent 70%)}
-.card.side{transform:scale(.78) rotateY(var(--ry,18deg));opacity:.55;filter:saturate(.85) brightness(.75);z-index:1;margin:0 -9vw}
-.card.active{transform:scale(1) rotateY(0);opacity:1;z-index:3}
-.card.active.c-installer{box-shadow:0 30px 70px rgba(16,185,129,.45)}
-.card.active.c-editor{box-shadow:0 30px 70px rgba(139,92,246,.55)}
-.card.active.c-viewer{box-shadow:0 30px 70px rgba(249,115,22,.45)}
-.card:active{transition-duration:.15s}
-.dots{flex:none;display:flex;justify-content:center;gap:8px;padding:6px 0 2px}
-.dots button{width:26px;height:6px;border:0;border-radius:999px;background:rgba(255,255,255,.28);cursor:pointer;transition:all .45s cubic-bezier(.22,1.4,.36,1)}
-.dots button.on{width:44px;background:var(--accent,#8b5cf6);box-shadow:0 0 16px var(--accent,#8b5cf6)}
-.panel{flex:none;text-align:center;padding-top:8px}
-.panel .desc{font-size:16px;font-weight:800;min-height:22px}
-.panel .meta{font-size:12.5px;font-weight:600;color:rgba(255,255,255,.65);margin-top:3px;min-height:17px}
-.btns{display:flex;gap:10px;margin-top:12px}
-.btns a{flex:1;text-decoration:none;font-weight:900;border-radius:18px;padding:16px 8px;font-size:17px;transition:transform .18s,box-shadow .4s,background .4s;position:relative;overflow:hidden}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;position:relative;background:linear-gradient(170deg,#0c1734,#15264c 58%,#1b1f4d);transition:background .8s}
+/* 彩色光晕：给液态玻璃东西折射，别太亮 */
+.aurora{position:fixed;inset:-18%;z-index:0;pointer-events:none;filter:blur(52px) saturate(1.5);opacity:.9}
+.aurora i{position:absolute;border-radius:50%;mix-blend-mode:screen;will-change:transform;transition:background .8s}
+.aurora i:nth-child(1){width:72vmax;height:48vmax;left:-16%;top:-20%;background:radial-gradient(closest-side,var(--accent2),transparent);animation:floatA 15s ease-in-out infinite alternate}
+.aurora i:nth-child(2){width:62vmax;height:50vmax;right:-22%;top:2%;background:radial-gradient(closest-side,var(--accent),transparent);animation:floatB 18s ease-in-out infinite alternate}
+.aurora i:nth-child(3){width:58vmax;height:44vmax;left:2%;bottom:-24%;background:radial-gradient(closest-side,#0ea5e9,transparent);opacity:.75;animation:floatC 16s ease-in-out infinite alternate}
+.aurora i:nth-child(4){width:44vmax;height:36vmax;right:-4%;bottom:-12%;background:radial-gradient(closest-side,#db2777,transparent);opacity:.5;animation:floatA 21s ease-in-out infinite alternate-reverse}
+@keyframes floatA{to{transform:translate(16vw,9vh) rotate(22deg) scale(1.14)}}
+@keyframes floatB{to{transform:translate(-14vw,13vh) rotate(-18deg) scale(1.18)}}
+@keyframes floatC{to{transform:translate(11vw,-11vh) scale(1.1)}}
+.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(125% 92% at 50% 0%,transparent 46%,rgba(2,6,20,.5) 100%)}
+main{position:relative;z-index:2;height:100dvh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 12px)}
+/* 液态玻璃共用件：清透底 + 折射模糊 + 厚度内沿 + 跟指尖透镜高光 + 边缘亮弧游移 */
+.glass{position:relative;background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.045) 46%,rgba(255,255,255,.09));-webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.14),inset 1px 0 0 rgba(255,255,255,.18),inset -1px 0 0 rgba(255,255,255,.1),0 18px 44px -14px rgba(0,0,0,.55)}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(240px 170px at var(--mx) var(--my),rgba(255,255,255,.34),rgba(255,255,255,.07) 46%,transparent 68%);transition:opacity .3s}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.5px;background:conic-gradient(from var(--arc,0deg),transparent 0 68%,rgba(255,255,255,.95) 82%,transparent 94%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:arc 9s linear infinite;opacity:.85}
+@property --arc{syntax:"<angle>";initial-value:0deg;inherits:false}
+@keyframes arc{to{--arc:360deg}}
+header{flex:none;display:flex;align-items:center;justify-content:space-between;border-radius:999px;padding:10px 18px}
+header .brand{font-size:19px;font-weight:900;letter-spacing:.06em}
+header .tag{font-size:12px;font-weight:800;letter-spacing:.22em;color:rgba(255,255,255,.88)}
+/* 分段切换：透镜药丸滑过去 */
+.seg{flex:none;position:relative;display:flex;border-radius:999px;padding:5px}
+.seg .lens{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);border-radius:999px;background:linear-gradient(150deg,rgba(255,255,255,.34),rgba(255,255,255,.1));border:1px solid rgba(255,255,255,.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -8px 16px rgba(255,255,255,.14),0 10px 26px -8px var(--accent);transition:transform .55s cubic-bezier(.22,1.45,.36,1)}
+.seg button{flex:1;position:relative;z-index:1;border:0;background:none;color:rgba(255,255,255,.72);font:inherit;font-size:16px;font-weight:800;padding:13px 4px;border-radius:999px;cursor:pointer;transition:color .3s,transform .18s}
+.seg button.on{color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.4)}
+.seg button:active{transform:scale(.94)}
+/* 主卡 */
+.card{flex:1;min-height:0;border-radius:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 22px;touch-action:pan-y;overflow:hidden}
+.orb{position:relative;flex:none;width:clamp(104px,30vw,142px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:clamp(40px,12vw,56px);font-weight:900;letter-spacing:.02em;color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.4);background:radial-gradient(62% 52% at 32% 24%,rgba(255,255,255,.75),rgba(255,255,255,.14) 52%,transparent 72%),linear-gradient(155deg,var(--accent),var(--accent2));border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 2px 3px rgba(255,255,255,.8),inset 0 -18px 30px rgba(0,0,0,.28),0 26px 54px -14px var(--accent);transition:background .6s;animation:bob 5.5s ease-in-out infinite}
+.orb::after{content:"";position:absolute;inset:7% 12% auto;height:34%;border-radius:50%;background:linear-gradient(rgba(255,255,255,.75),transparent);filter:blur(3px);pointer-events:none}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.card h1{font-size:clamp(38px,11vw,54px);font-weight:900;letter-spacing:.05em;line-height:1.08;margin-top:18px;text-shadow:0 5px 30px rgba(0,0,0,.45)}
+.card .desc{font-size:16.5px;font-weight:700;color:rgba(255,255,255,.88);margin-top:8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:15px}
+.chips span{font-size:12.5px;font-weight:800;padding:6px 13px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.34);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.btns{flex:none;display:flex;gap:11px}
+.btns a{position:relative;text-decoration:none;text-align:center;font-weight:900;border-radius:999px;padding:17px 10px;font-size:18px;color:#fff;transition:transform .18s;overflow:hidden}
 .btns a:active{transform:scale(.94)}
-a.main{background:var(--accent,#8b5cf6);color:#fff;box-shadow:0 14px 34px -8px var(--accent,#8b5cf6)}
-a.main::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-130%);animation:sheen 3.2s ease-in-out infinite}
-a.alt{flex:.62;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(10px);font-size:15px}
-.note{flex:none;text-align:center;font-size:12.5px;line-height:1.55;color:rgba(255,255,255,.68);padding-top:12px}
+a.main{flex:1.55;background:linear-gradient(150deg,rgba(255,255,255,.3),rgba(255,255,255,.08) 48%,rgba(255,255,255,.16));-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -10px 20px color-mix(in srgb,var(--accent) 45%,transparent),0 18px 40px -12px var(--accent);text-shadow:0 2px 12px rgba(0,0,0,.35)}
+a.alt{flex:1;background:rgba(255,255,255,.09);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.5);font-size:16px}
+.note{flex:none;border-radius:22px;padding:12px 16px;font-size:12.5px;line-height:1.55;color:rgba(255,255,255,.82);text-align:center}
 .note b{color:#fff}
-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px}
-footer .qq{font-size:14px;font-weight:800}
-footer .qq span{color:rgba(255,255,255,.65);font-weight:600}
-footer a.join{background:#30d158;color:#04150a;font-weight:900;font-size:14px;text-decoration:none;padding:10px 20px;border-radius:999px;box-shadow:0 10px 26px -8px #30d158;transition:transform .18s}
+footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:999px;padding:8px 8px 8px 20px}
+footer .qq{font-size:14.5px;font-weight:900;letter-spacing:.03em}
+footer .qq span{color:rgba(255,255,255,.72);font-weight:700}
+footer a.join{background:linear-gradient(150deg,rgba(255,255,255,.42),rgba(255,255,255,.14));-webkit-backdrop-filter:blur(14px) saturate(1.7);backdrop-filter:blur(14px) saturate(1.7);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 12px 28px -10px #30d158;color:#eafff1;font-weight:900;font-size:15px;text-decoration:none;padding:11px 24px;border-radius:999px;transition:transform .18s}
 footer a.join:active{transform:scale(.93)}
 .pop{animation:pop .55s cubic-bezier(.22,1.6,.36,1)}
-@keyframes pop{0%{transform:translateY(10px);opacity:0}100%{transform:none;opacity:1}}
-@media (max-height:680px){header h1{font-size:30px}.card{width:min(40vw,180px)}.btns a{padding:13px 8px}.note{display:none}}
-@media (prefers-reduced-motion:reduce){.aurora i,.card.active .sheen,a.main::after{animation:none}.card{transition:none}}
+@keyframes pop{0%{transform:translateY(12px) scale(.985);opacity:.35}100%{transform:none;opacity:1}}
+@media (max-height:700px){.orb{width:92px}.card h1{font-size:34px;margin-top:12px}.note{display:none}.btns a{padding:14px 10px}}
+@media (prefers-reduced-motion:reduce){.aurora i,.orb,.glass::after{animation:none}.seg .lens{transition:none}}
 </style>
 </head>
 <body>
 <div class="aurora"><i></i><i></i><i></i><i></i></div>
-<div class="grain"></div>
-<main>
-<header>
-<span class="tag">交互壁纸</span>
-<h1>壁纸三件套</h1>
-<p>点封面切换 · iOS 17+</p>
-</header>
+<div class="vignette"></div>
+<main id="main">
+<header class="glass"><span class="brand">壁纸三件套</span><span class="tag">交互壁纸 · iOS 17+</span></header>
 
-<div class="stage" id="stage">
-<article class="card c-installer side" data-i="0" style="--ry:20deg" aria-label="壁纸匣">
-<div class="art"></div><div class="sheen"></div><div class="clock">9:41</div><span class="ver">V3.1.2</span><div class="name">壁纸匣</div>
-</article>
-<article class="card c-editor active" data-i="1" aria-label="壁纸坊">
-<div class="art"></div><div class="sheen"></div><div class="clock">9:41</div><span class="ver">V1.1.4</span><div class="name">壁纸坊</div>
-</article>
-<article class="card c-viewer side" data-i="2" style="--ry:-20deg" aria-label="壁纸查看器">
-<div class="art"></div><div class="sheen"></div><div class="clock">9:41</div><span class="ver">V1.4</span><div class="name">查看器</div>
-</article>
-</div>
+<nav class="seg glass" id="seg" aria-label="选择软件">
+<span class="lens" id="lens"></span>
+<button data-i="0">壁纸匣</button><button data-i="1" class="on">壁纸坊</button><button data-i="2">查看器</button>
+</nav>
 
-<div class="dots" id="dots"><button data-i="0" aria-label="壁纸匣"></button><button data-i="1" class="on" aria-label="壁纸坊"></button><button data-i="2" aria-label="壁纸查看器"></button></div>
+<section class="card glass" id="card">
+<div class="orb" id="orb">坊</div>
+<h1 id="appName">壁纸坊</h1>
+<p class="desc" id="desc">交互壁纸编辑器，自己做壁纸</p>
+<div class="chips"><span id="verChip">V1.1.4</span><span>未签名</span><span>点上方切换 · 左右滑</span></div>
+</section>
 
-<section class="panel" id="panel">
-<div class="desc" id="desc">交互壁纸编辑器，自己做壁纸</div>
-<div class="meta" id="meta">壁纸坊 V1.1.4 · 未签名</div>
 <div class="btns">
 <a class="main" id="mainBtn" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">下载壁纸坊</a>
 <a class="alt" id="altBtn" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
 </div>
-</section>
 
-<p class="note"><b>装之前先看：</b>未签名包，下载后用 AltStore / SideStore / 全能签 / 爱思自己签名安装。壁纸匣装壁纸前先按 App 里指引配对。</p>
+<p class="note glass"><b>装之前先看：</b>未签名包，下载后用 AltStore / SideStore / 全能签 / 爱思自己签名安装。壁纸匣装壁纸前先按 App 里指引配对。</p>
 
-<footer>
+<footer class="glass">
 <div class="qq">QQ 交流群 <span>153226955</span></div>
 <a class="join" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">加入</a>
 </footer>
 </main>
 <script>
 var apps=[
-{name:"壁纸匣",desc:"交互壁纸安装器，目录里挑了直接装",meta:"壁纸匣 V3.1.2 · 约 9.0 MB · 未签名",accent:"#10b981",
+{name:"壁纸匣",glyph:"匣",desc:"交互壁纸安装器，目录里挑了直接装",ver:"V3.1.2 · 约 9.0 MB",accent:"#10b981",accent2:"#0d9488",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.2-unsigned.ipa"},
-{name:"壁纸坊",desc:"交互壁纸编辑器，自己做壁纸",meta:"壁纸坊 V1.1.4 · 未签名",accent:"#8b5cf6",
+{name:"壁纸坊",glyph:"坊",desc:"交互壁纸编辑器，自己做壁纸",ver:"V1.1.4",accent:"#8b5cf6",accent2:"#2563eb",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa"},
-{name:"查看器",desc:"看壁纸、播动画、录预览视频",meta:"壁纸查看器 V1.4 · 约 13.5 MB · 未签名",accent:"#f97316",
+{name:"查看器",glyph:"看",desc:"看壁纸、播动画、录预览视频",ver:"V1.4 · 约 13.5 MB",accent:"#f97316",accent2:"#dc2626",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa"}
 ];
-var cur=1,cards=[].slice.call(document.querySelectorAll(".card")),dots=[].slice.call(document.querySelectorAll(".dots button"));
+var cur=1,btns=[].slice.call(document.querySelectorAll(".seg button"));
 function show(i){
- cur=(i+3)%3;var a=apps[cur];
- document.documentElement.style.setProperty("--accent",a.accent);
- cards.forEach(function(c,j){c.classList.toggle("active",j===cur);c.classList.toggle("side",j!==cur);c.style.setProperty("--ry",j<cur?"20deg":"-20deg")});
- dots.forEach(function(d,j){d.classList.toggle("on",j===cur)});
- var p=document.getElementById("panel");
+ cur=(i+3)%3;var a=apps[cur],root=document.documentElement.style;
+ root.setProperty("--accent",a.accent);root.setProperty("--accent2",a.accent2);
+ document.getElementById("lens").style.transform="translateX("+(cur*100)+"%)";
+ btns.forEach(function(b,j){b.classList.toggle("on",j===cur)});
+ var card=document.getElementById("card");
+ document.getElementById("orb").textContent=a.glyph;
+ document.getElementById("appName").textContent=a.name;
  document.getElementById("desc").textContent=a.desc;
- document.getElementById("meta").textContent=a.meta;
+ document.getElementById("verChip").textContent=a.ver;
  var m=document.getElementById("mainBtn");m.href=a.main;m.textContent="下载"+a.name;
  document.getElementById("altBtn").href=a.alt;
- p.classList.remove("pop");void p.offsetWidth;p.classList.add("pop");
+ card.classList.remove("pop");void card.offsetWidth;card.classList.add("pop");
  if(navigator.vibrate)navigator.vibrate(12);
 }
-cards.forEach(function(c){c.addEventListener("click",function(){show(+c.dataset.i)})});
-dots.forEach(function(d){d.addEventListener("click",function(){show(+d.dataset.i)})});
-var sx=null,stage=document.getElementById("stage");
-stage.addEventListener("touchstart",function(e){sx=e.touches[0].clientX},{passive:true});
-stage.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>42)show(cur+(dx<0?1:-1))},{passive:true});
+btns.forEach(function(b){b.addEventListener("click",function(){show(+b.dataset.i)})});
+var sx=null,card=document.getElementById("card");
+card.addEventListener("touchstart",function(e){sx=e.touches[0].clientX},{passive:true});
+card.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>42)show(cur+(dx<0?1:-1))},{passive:true});
 document.addEventListener("keydown",function(e){if(e.key==="ArrowLeft")show(cur-1);if(e.key==="ArrowRight")show(cur+1)});
+/* 透镜高光跟指尖 */
+document.getElementById("main").addEventListener("pointermove",function(e){
+ var r=e.currentTarget.getBoundingClientRect();
+ document.documentElement.style.setProperty("--mx",((e.clientX-r.left)/r.width*100)+"%");
+ document.documentElement.style.setProperty("--my",((e.clientY-r.top)/r.height*100)+"%");
+},{passive:true});
 show(1);
 </script>
 </body>
