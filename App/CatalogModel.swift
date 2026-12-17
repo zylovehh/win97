@@ -97,6 +97,32 @@ struct DownloadedItem: Identifiable, Codable, Equatable {
 /// GitHub 上的一个文件，按地区排 7 条线路，一条挂了自动试下一条：
 /// 国内（中国）优先走代理镜像——GitHub 原站在国内经常慢甚至打不开；
 /// 国外优先走原站和 jsDelivr——本机实测原站和 Fastly 最快（0.8 秒）。
+/// 镜像列表配置：优先读服务器 version.json 里 mirrors 那节（查更新时拉到就存本地），
+/// 拉不到用内置兜底。以后哪条镜像挂了，改服务器配置就行，不用发新版。
+/// proxy：前缀 + raw 直链；cdn：前缀 + 用户/仓库@分支/路径。
+enum MirrorConfig {
+    static let fallbackProxy = ["https://gh-proxy.com/", "https://ghproxy.net/"]
+    static let fallbackCDN = ["https://cdn.jsdmirror.com/gh/", "https://fastly.jsdelivr.net/gh/",
+                              "https://gcore.jsdelivr.net/gh/", "https://cdn.jsdelivr.net/gh/"]
+    static var proxy: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-proxy") ?? []
+        return saved.isEmpty ? fallbackProxy : saved
+    }
+    static var cdn: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-cdn") ?? []
+        return saved.isEmpty ? fallbackCDN : saved
+    }
+    /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
+    static func save(proxy: [String]?, cdn: [String]?) {
+        if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
+            UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
+        }
+        if let cdn, !cdn.isEmpty, cdn.allSatisfy({ $0.hasPrefix("https://") }) {
+            UserDefaults.standard.set(cdn, forKey: "win97-mirror-cdn")
+        }
+    }
+}
+
 enum MirrorRoutes {
     /// 是否优先走国内镜像：地区是中国，或时区是上海/重庆。
     /// 语言故意不算——海外华人手机多半也是简体中文，但在马来西亚这类地方
@@ -113,12 +139,8 @@ enum MirrorRoutes {
     static func repoFileURLs(slug: String, branch: String, path: String) -> [URL] {
         let cleanPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)/\(cleanPath)"
-        let ghFast = "https://ghfast.top/\(raw)"
-        let ghProxy = "https://gh-proxy.com/\(raw)"
-        let ghProxyNet = "https://ghproxy.net/\(raw)"
-        let jsdMirror = "https://cdn.jsdmirror.com/gh/\(slug)@\(branch)/\(cleanPath)"
-        let jsDelivr = "https://fastly.jsdelivr.net/gh/\(slug)@\(branch)/\(cleanPath)"
-        let gcore = "https://gcore.jsdelivr.net/gh/\(slug)@\(branch)/\(cleanPath)"
+        let proxies = MirrorConfig.proxy.map { "\($0)\(raw)" }
+        let cdns = MirrorConfig.cdn.map { "\($0)\(slug)@\(branch)/\(cleanPath)" }
         // 七牛云（win97-catalog 专属国内加速）：测试域名是 HTTP，得配 ATS 例外；
         // 国内优先走它，断了自动切回原来那 7 条；国外不用它。
         // 注意：七牛云空间里必须已经传好目录文件，没传好之前别推这版（会先 404 再回落）。
@@ -128,12 +150,12 @@ enum MirrorRoutes {
         if prefersCNMirror {
             // 七牛云只镜像 win97-catalog 这个仓库（main 分支），别的仓库不加。
             if slug == "zylovehh/win97-catalog", branch == "main" {
-                ordered = [jsDelivr, gcore, jsdMirror, ghFast, ghProxy, ghProxyNet, qiniu, raw]
+                ordered = cdns + proxies + [qiniu, raw]
             } else {
-                ordered = [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+                ordered = proxies + cdns + [raw]
             }
         } else {
-            ordered = [raw, jsDelivr, gcore, ghFast, ghProxy, ghProxyNet, jsdMirror]
+            ordered = [raw] + cdns + proxies
         }
         var ordered2 = ordered
         if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
@@ -150,21 +172,17 @@ enum MirrorRoutes {
     /// 一个仓库的根地址（不带具体文件），按地区排好序，供目录表这类按根拼地址的调用方用。
     static func repoBaseURLs(slug: String, branch: String) -> [String] {
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)"
-        let ghFast = "https://ghfast.top/\(raw)"
-        let ghProxy = "https://gh-proxy.com/\(raw)"
-        let ghProxyNet = "https://ghproxy.net/\(raw)"
-        let jsdMirror = "https://cdn.jsdmirror.com/gh/\(slug)@\(branch)"
-        let jsDelivr = "https://fastly.jsdelivr.net/gh/\(slug)@\(branch)"
-        let gcore = "https://gcore.jsdelivr.net/gh/\(slug)@\(branch)"
+        let proxies = MirrorConfig.proxy.map { "\($0)\(raw)" }
+        let cdns = MirrorConfig.cdn.map { "\($0)\(slug)@\(branch)" }
         // 七牛云（同上）：只镜像 win97-catalog/main，国内优先。
         let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com"
         if prefersCNMirror {
             if slug == "zylovehh/win97-catalog", branch == "main" {
-                return [jsDelivr, gcore, jsdMirror, ghFast, ghProxy, ghProxyNet, qiniu, raw]
+                return cdns + proxies + [qiniu, raw]
             }
-            return [ghFast, ghProxy, ghProxyNet, jsdMirror, jsDelivr, gcore, raw]
+            return proxies + cdns + [raw]
         } else {
-            return [raw, jsDelivr, gcore, ghFast, ghProxy, ghProxyNet, jsdMirror]
+            return [raw] + cdns + proxies
         }
     }
 
@@ -185,14 +203,13 @@ enum MirrorRoutes {
     /// 拆不出来返回 nil。
     static func parseRepoFile(_ address: String) -> (slug: String, branch: String, path: String)? {
         // 代理前缀先剥掉，里面就是一条 raw 直链。
-        for prefix in ["https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/"] {
+        for prefix in MirrorConfig.proxy + MirrorConfig.fallbackProxy + ["https://ghfast.top/"] {
             if address.hasPrefix(prefix) {
                 return parseRepoFile(String(address.dropFirst(prefix.count)))
             }
         }
         // jsDelivr 系 / jsdmirror：.../gh/<slug>@<branch>/<path>
-        for host in ["https://fastly.jsdelivr.net/gh/", "https://cdn.jsdelivr.net/gh/",
-                     "https://gcore.jsdelivr.net/gh/", "https://cdn.jsdmirror.com/gh/"] {
+for host in MirrorConfig.cdn + MirrorConfig.fallbackCDN {
             guard address.hasPrefix(host) else { continue }
             let rest = String(address.dropFirst(host.count))
             guard let at = rest.firstIndex(of: "@"),

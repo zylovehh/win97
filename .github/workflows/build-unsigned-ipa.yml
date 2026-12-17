@@ -9,6 +9,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -54,3 +57,9 @@ jobs:
         with:
           name: Win97-unsigned-ipa
           path: Win97-unsigned.ipa
+
+      - name: Publish release IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v3.1.2 Win97-unsigned.ipa --title "壁纸匣 V3.1.2" --notes "镜像列表改服务器配置，挂了改配置不用发新版。" || gh release upload v3.1.2 Win97-unsigned.ipa --clobber

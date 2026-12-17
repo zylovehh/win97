@@ -306,6 +306,15 @@ struct RemoteVersion: Decodable {
     /// 安装器那节（可选）：安装包直链 + 构建号。
     /// 老 version.json 没有这节也能解（全是可选字段）。
     let installer: AppRelease?
+    /// 镜像列表（服务器配置，挂了改这里不用发新版）；没有就用 App 内置兜底。
+    let mirrors: MirrorList?
+    /// 钥匙助手那节（可选）：助手包直链，换助手只改服务器配置。
+    let helper: AppRelease?
+
+    struct MirrorList: Decodable {
+        let proxy: [String]?
+        let cdn: [String]?
+    }
 
     struct AppRelease: Decodable {
         let tag: String?
@@ -396,17 +405,24 @@ enum UpdateChecker {
                 request.timeoutInterval = 15
                 let (data, _) = try await URLSession.shared.data(for: request)
                 let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
-                // 整数码比较：Double 直接比有浮点误差（V2.9.2 的本地
-                // 2.9019999… < 远端 2.902，会误报有新版）。
-                if UpdateChecker.versionCode(remote.number) > UpdateChecker.versionCode(local) {
-                    return .available(remote)
-                }
-                return .upToDate
+                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn)
+                return remote
             } catch {
                 continue
             }
         }
-        return .failed
+        return nil
+    }
+
+    static func checkForUpdate() async -> UpdateCheckResult {
+        let local = localVersionNumber()
+        guard let remote = await fetchRemoteVersion() else { return .failed }
+        // 整数码比较：Double 直接比有浮点误差（V2.9.2 的本地
+        // 2.9019999… < 远端 2.902，会误报有新版）。
+        if UpdateChecker.versionCode(remote.number) > UpdateChecker.versionCode(local) {
+            return .available(remote)
+        }
+        return .upToDate
     }
 }
 
@@ -533,7 +549,10 @@ struct UpdateSheet: View {
         downloadError = nil
         defer { downloading = false }
         let fileName = url.lastPathComponent
-        var urls = MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/\(fileName)")
+        // 按服务器配置里的包地址拆镜像列表逐条试，配置换地址/镜像都不用发新版。
+        var urls = MirrorRoutes.mirrorURLs(for: url.absoluteString)
+        for extra in MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/\(fileName)")
+        where !urls.contains(extra) { urls.append(extra) }
         if !urls.contains(url) { urls.insert(url, at: 0) }
         var lastError: Error?
         for candidate in urls {

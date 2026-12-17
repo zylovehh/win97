@@ -312,7 +312,14 @@ struct StatusView: View {
         helperMessage = "正在下载…"
         Task {
             defer { helperDownloading = false }
-            let urls = MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/TokenHelper-unsigned.ipa")
+            // 先拉服务器配置：助手包地址和镜像列表都以服务器为准，拉不到走内置兜底。
+            var urls: [URL] = []
+            if let remote = await UpdateChecker.fetchRemoteVersion(),
+               let ipa = remote.helper?.ipa {
+                urls = MirrorRoutes.mirrorURLs(for: ipa)
+            }
+            for extra in MirrorRoutes.repoFileURLs(slug: "zylovehh/win97", branch: "main", path: "docs/TokenHelper-unsigned.ipa")
+            where !urls.contains(extra) { urls.append(extra) }
             var data: Data?
             for url in urls {
                 if let (d, r) = try? await URLSession.shared.data(from: url),
@@ -764,8 +771,7 @@ struct RouteStatusPage: View {
         ("镜像一","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("镜像二","gcore.jsdelivr.net","https://gcore.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("镜像三","cdn.jsdmirror.com","https://cdn.jsdmirror.com/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("镜像四","ghfast.top","https://ghfast.top/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
-        ("镜像五","gh-proxy.com","https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
+        ("镜像四","gh-proxy.com","https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
         ("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"),
         ("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
     ]
