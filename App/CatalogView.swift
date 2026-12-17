@@ -396,6 +396,28 @@ private struct CatalogScrollOffsetKey: PreferenceKey {
     }
 }
 
+/// 量目录网格上滑了多少。真机教训（2026-12-18）：靠内容顶边哨兵量，
+/// 哨兵一滑出屏幕就不再报数，收起进度卡在半截——搜索残影叠封面、
+/// 分类没顶到药丸下、模糊底也没出来。所以 iOS 18+ 直接读系统滚动量
+/// （contentOffset 永远在报），哨兵只留给 iOS 17 兜底。
+private struct CatalogScrollOffsetModifier: ViewModifier {
+    @Binding var offset: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geo in
+                // 在顶时 contentOffset.y = -contentInsets.top，补回来才是上滑量。
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { _, newValue in
+                let value = min(max(newValue, 0), 64)
+                if abs(value - offset) > 0.5 { offset = value }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
@@ -434,7 +456,7 @@ struct CatalogView: View {
     /// 不然搜索收起来了、结果又是空的，用户没地方改关键词。
     private var catalogHeaderCollapse: CGFloat {
         if store.items.isEmpty || filteredItems.isEmpty { return 0 }
-        return min(max(catalogScrollOffset / 44, 0), 1)
+        return min(max(catalogScrollOffset / 36, 0), 1)
     }
 
     /// 网格内容顶边要让开的高度：搜索 + 分类（+ 管理员行）展开时的总高。
@@ -823,7 +845,7 @@ struct CatalogView: View {
             .frame(maxWidth: 560)
             .frame(height: 48 * (1 - collapse), alignment: .top)
             .offset(y: -24 * collapse)
-            .opacity(max(0, 1 - collapse * 1.6))
+            .opacity(max(0, 1 - collapse * 2.4))
             .clipped()
             .allowsHitTesting(collapse < 0.5)
             }
@@ -867,11 +889,15 @@ struct CatalogView: View {
             }
             .frame(height: 36)
             .background {
+                // 模糊底向上多盖 6pt 到药丸底边：封面穿分类时，
+                // 分类和药丸之间那条缝里也不露封面字。
                 ZStack {
                     Rectangle().fill(.regularMaterial)
                     Color.black.opacity(0.35)
                 }
-                .opacity(collapse)
+                .frame(height: 42)
+                .offset(y: -3)
+                .opacity(min(1, collapse * 1.6))
             }
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
@@ -899,7 +925,7 @@ struct CatalogView: View {
                 .frame(height: (adminMessage.isEmpty ? 44 : 88) * (1 - collapse),
                        alignment: .top)
                 .offset(y: -24 * collapse)
-                .opacity(max(0, 1 - collapse * 1.6))
+                .opacity(max(0, 1 - collapse * 2.4))
                 .clipped()
                 .allowsHitTesting(collapse < 0.5)
             }
@@ -976,11 +1002,15 @@ struct CatalogView: View {
         }
         .coordinateSpace(name: "win97CatalogScroll")
         .onPreferenceChange(CatalogScrollOffsetKey.self) { minY in
+            // 只给 iOS 17 兜底：18+ 走下面的系统滚动量，哨兵滑出屏就停报，
+            // 两边都写会互相打架把进度拽回半截。
+            guard #unavailable(iOS 18.0) else { return }
             let offset = min(max(-minY, 0), 64)
             if abs(offset - catalogScrollOffset) > 0.5 {
                 catalogScrollOffset = offset
             }
         }
+        .modifier(CatalogScrollOffsetModifier(offset: $catalogScrollOffset))
         // 拖着网格滑的时候顺手收键盘：搜索栏都收起来了，键盘别还占着屏。
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.fetch() }
@@ -1617,14 +1647,12 @@ private struct MusicBounceButton: View {
     let action: () -> Void
     @State private var notes: [FloatingNote] = []
 
-    /// 跳动量 0~1：几乎全跟鼓点脉冲走，整体电平只带一小点；
-    /// 脉冲再过一条拉开差距的曲线——弱拍压得更低、强拍顶满，
-    /// 拍间脉冲落下就跟着回落到接近原位，起伏才明显。
-    /// 不垫底——没鼓点、没声就接近 0，音符静止，不再固定节奏硬跳。
+    /// 跳动量 0~1：主要跟平滑律动量走（强段高、弱段低，慢慢起伏），
+    /// 鼓点脉冲只轻轻点一下。别夸张——最高也就跳 9pt 上下。
+    /// 没声/停歌接近 0，音符静止，不固定节奏硬跳。
     private var bounce: CGFloat {
         guard player.isPlaying else { return 0 }
-        let pulse = pow(CGFloat(player.beatPulse), 1.15)
-        return min(1, pulse * 0.92 + CGFloat(player.level) * 0.08)
+        return min(1, CGFloat(player.groove) * 0.7 + CGFloat(player.beatPulse) * 0.3)
     }
 
     var body: some View {
@@ -1642,18 +1670,16 @@ private struct MusicBounceButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // 跟真实鼓点跳：强拍跳高约 18pt、放大到约 1.55 倍，弱拍只跳几 pt，
-            // 拍间落回原位；左右摆向每个鼓点换一次，摆幅也跟脉冲大小走。
-            // 动画速度跟拍子走：拍越强冲得越快，回落也跟得上、不拖在高处。
-            .offset(y: -bounce * 18)
-            .scaleEffect(1 + bounce * 0.55)
-            .rotationEffect(.degrees((player.beatCount % 2 == 0 ? 1 : -1) * Double(player.beatPulse) * 14))
-            .animation(.spring(response: 0.16 - bounce * 0.07, dampingFraction: 0.55), value: player.beatPulse)
-            .animation(.easeOut(duration: 0.05), value: player.level)
+            // 平缓律动：最高跳约 9pt、放大到约 1.2 倍，弱段只动两三 pt；
+            // 左右只轻轻摆几度。动画放慢放软，跟着音乐起伏不蹦。
+            .offset(y: -bounce * 9)
+            .scaleEffect(1 + bounce * 0.2)
+            .rotationEffect(.degrees((player.beatCount % 2 == 0 ? 1 : -1) * Double(player.beatPulse) * 5))
+            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: bounce)
         }
         // 小音符跟着强鼓点飘，不再按固定时间飘；没歌/弱拍不飘。
         .onChange(of: player.beatCount) { _, _ in
-            if player.isPlaying, player.beatPulse > 0.62 { spawnNote() }
+            if player.isPlaying, player.beatPulse > 0.78 { spawnNote() }
         }
     }
 

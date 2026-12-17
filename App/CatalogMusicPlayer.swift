@@ -116,6 +116,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 强拍接近满格、弱拍只有一小截，随后在拍间快速落回接近 0，跳动才有起伏；
     /// 音乐按钮的跳幅和速度主要跟它走。
     @Published private(set) var beatPulse: Double = 0
+    /// 平滑律动量（0...1）：跟整体响度慢慢起伏——强段高、弱段低，
+    /// 起得稍快、落得慢，音乐按钮主要跟它走，跳得平缓不夸张；
+    /// 鼓点脉冲只在上面轻轻点一下，不再主导跳幅。
+    @Published private(set) var groove: Double = 0
     /// 鼓点计数：每抓到一个明显鼓点加一，按钮靠它左右换向、飘小音符。
     @Published private(set) var beatCount: Int = 0
     /// 播放进度（秒）：歌单卡片的进度条用，约 0.25 秒刷一次不抖。
@@ -445,6 +449,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     private func resetMeter() {
         level = 0
         beatPulse = 0
+        groove = 0
         meterBaseline = 0
     }
 
@@ -483,6 +488,11 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         } else {
             level = max(raw, level * 0.82)
         }
+        // 平滑律动：目标跟响度走（太小声压到 0），每 0.03 秒只挪一小步——
+        // 往上挪三成（约 0.1 秒跟上强段），往下只挪半成多（约半秒慢慢落），
+        // 强弱段之间是平缓起伏，不是逐拍蹦。
+        let grooveTarget = min(1, max(0, (raw - 0.08) / 0.72))
+        groove += (grooveTarget - groove) * (grooveTarget > groove ? 0.30 : 0.055)
         // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍。
         // 脉冲不垫底、跟冲出多少成正比：绝对冲出量算一部分，再按相对平均线
         // 冲出多少算一部分——安静段的强拍也跳得高，响段的弱拍只小跳；
@@ -496,9 +506,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             beatPulse = min(1, onset * 2.2 + relative * 0.45)
             beatCount += 1
         } else {
-            // 拍间回落：每 0.03 秒落到八成，约 0.3 秒落到一成上下，
-            // 下一拍来之前基本回到原位，不一直顶在高处。
-            beatPulse *= 0.80
+            // 拍间回落放慢：每 0.03 秒落到八成八，约半秒落到一成上下，
+            // 跟律动量一起平缓起伏，不逐拍硬蹦。
+            beatPulse *= 0.88
             if beatPulse < 0.01 { beatPulse = 0 }
         }
         if abs(player.currentTime - playbackPosition) > 0.25 {
@@ -828,8 +838,8 @@ struct CatalogPlaylistView: View {
                     Image(systemName: "music.note")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.white)
-                        .scaleEffect(1 + player.beatPulse * 0.18)
-                        .offset(y: -player.beatPulse * 4)
+                        .scaleEffect(1 + player.groove * 0.1 + player.beatPulse * 0.05)
+                        .offset(y: -(player.groove * 2 + player.beatPulse))
                 }
                 .frame(width: 64, height: 64)
                 .shadow(color: .purple.opacity(0.45), radius: 14, y: 6)
@@ -843,8 +853,8 @@ struct CatalogPlaylistView: View {
                     // 波形：7 根条跟真实电平和鼓点起伏，强拍高弱拍低。
                     HStack(alignment: .center, spacing: 3) {
                         ForEach(0..<7, id: \.self) { i in
-                            let wave = 0.25 + player.level * 0.45
-                                + player.beatPulse * (i % 2 == 0 ? 0.55 : 0.3)
+                            let wave = 0.2 + player.groove * 0.55
+                                + player.beatPulse * (i % 2 == 0 ? 0.25 : 0.12)
                             Capsule()
                                 .fill(LinearGradient(colors: [.cyan, .blue],
                                                      startPoint: .bottom, endPoint: .top))
@@ -852,7 +862,7 @@ struct CatalogPlaylistView: View {
                         }
                     }
                     .frame(height: 22)
-                    .animation(.spring(response: 0.18, dampingFraction: 0.6), value: player.beatPulse)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.7), value: player.groove)
                     .accessibilityHidden(true)
                 }
                 Spacer()
