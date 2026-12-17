@@ -66,6 +66,8 @@ func ALGetGrappaToken(
 
 /// 全页背景：仓库里 App/app-background.jpg（网页上传的原图），
 /// 各页根视图垫在它上面，卡片用半透明底，背景才透得出来。
+/// 必须挂在 ScrollView / 页面根视图上，不能挂滚动内容里的 VStack：
+/// 背景只铺满挂载视图的大小，挂内层内容上就会变成一条窄带、两边黑边。
 /// 找不到图时回退深蓝渐变 + 光晕，不会闪白屏。
 /// 图只解一次：static 只初始化一次，第一次用到时解开，之后各页复用同一张，
 /// 不再每次 body 都重新读盘解图（切页签时主线程上不再重复解图）。
@@ -111,6 +113,8 @@ struct AppBackgroundView: View {
                         .blendMode(.screen)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }

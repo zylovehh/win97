@@ -1823,6 +1823,7 @@ private struct AddWallpaperView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("增加壁纸")
             .navigationBarTitleDisplayMode(.inline)
@@ -2259,6 +2260,7 @@ private struct ReplaceVideoView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("换视频")
             .navigationBarTitleDisplayMode(.inline)
@@ -2713,6 +2715,7 @@ private struct ReplacePackageView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("换壁纸")
             .navigationBarTitleDisplayMode(.inline)
@@ -2827,6 +2830,7 @@ private struct RenameView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("换名字")
             .navigationBarTitleDisplayMode(.inline)
@@ -2925,6 +2929,7 @@ private struct RetagView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("换标签")
             .navigationBarTitleDisplayMode(.inline)
@@ -3137,6 +3142,7 @@ struct BatchImportView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("批量导入壁纸包")
             .navigationBarTitleDisplayMode(.inline)
@@ -3472,6 +3478,7 @@ struct SubmitWallpaperView: View {
                 Spacer()
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(AppBackgroundView())
             .navigationTitle("上传壁纸")
             .navigationBarTitleDisplayMode(.inline)

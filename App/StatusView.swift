@@ -300,7 +300,6 @@ struct StatusView: View {
                     }
                 }
                 .padding()
-                .background(AppBackgroundView())
                 .navigationTitle("状态")
                 .onAppear {
                     state.refreshPairingStatus()
@@ -308,6 +307,7 @@ struct StatusView: View {
                     // 进状态页不再自动连内置 VPN：需要时去“回环 VPN”页手动点“开启内置 VPN”。
                 }
             }
+            .background(AppBackgroundView())
             .overlay {
                 if showUpdateSheet, let remote = updateSheetRemote {
                     CenteredUpdatePopup(remote: remote, isPresented: $showUpdateSheet)
@@ -490,9 +490,9 @@ private struct StatusVPNPage: View {
                 .polishCard()
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("回环 VPN")
         }
+        .background(AppBackgroundView())
     }
 
     private func check() async {
@@ -572,7 +572,6 @@ struct StatusPairingPage: View {
                 }.buttonStyle(GlassButtonStyle())
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("配对记录")
             .sheet(isPresented: $showPairingPicker) {
                 DocumentPicker(contentTypes: [.propertyList]) { url in
@@ -583,6 +582,7 @@ struct StatusPairingPage: View {
                 }
             }
         }
+        .background(AppBackgroundView())
     }
 }
 
@@ -644,10 +644,10 @@ private struct StatusTokenPage: View {
                 .polishCard()
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("导入令牌")
             .onAppear { presence = UniversalChannel.importedTokenPresence }
         }
+        .background(AppBackgroundView())
     }
 
     private func save() {
@@ -677,9 +677,9 @@ private struct StatusHistoryPage: View {
                 }
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("已安装记录")
         }
+        .background(AppBackgroundView())
     }
 }
 
@@ -706,7 +706,6 @@ private struct StatusLogPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("应用失败异常诊断日志")
             .onAppear {
                 logFileURL = InstallLog.shared.makeShareableLogFile()
@@ -729,6 +728,7 @@ private struct StatusLogPage: View {
                 }
             }
         }
+        .background(AppBackgroundView())
     }
 
 }
@@ -766,9 +766,9 @@ private struct AuthorPage: View {
                 .buttonStyle(PolishPressStyle())
             }
             .padding()
-            .background(AppBackgroundView())
             .navigationTitle("作者")
         }
+        .background(AppBackgroundView())
     }
 }
 

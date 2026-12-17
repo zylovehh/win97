@@ -342,6 +342,7 @@ struct ThemeBackgroundView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
         }
     }
