@@ -589,16 +589,25 @@ struct PolishSkeletonBlock: View {
     }
 }
 
-// MARK: - 液态玻璃透镜高光（指尖偏折）
+// MARK: - 真液态玻璃（清透折射 + 透镜高光 + 边缘游移）
 
-/// 透镜玻璃：高光像透镜一样被指尖吸住游移，轮廓随指尖微微偏折。
-/// 没碰时高光停在左上（光源在上），手指按住拖动时高光跟到指尖下、
-/// 整块朝指尖轻倾，松手弹簧弹回；不描边缘高光，免得一圈太亮。
-/// interactive=false 只留静态透镜高光（滚动里的卡片用，不抢手势）。
-/// 高光不挡点按；开了「减弱动态效果」不跟手、不倾斜。
+/// 真液态玻璃按钮：底是系统透明玻璃（iOS 26+ 自带折射，背景在胶囊里
+/// 被透镜弯折、放大，里边不填色、不染色），上面叠三层光学件：
+/// ① 透镜亮斑：径向高光停左上，手指拖动跟到指尖下，整块朝指尖轻倾；
+/// ② 厚度内沿：内侧一圈糊开的亮沿 + 上沿镜面线 + 下沿回光，
+///    像玻璃有厚度、光在边缘折射（只给按钮，卡片不描边，免得一圈太亮）；
+/// ③ 边缘游移：一段亮弧沿边缘慢慢绕圈走，手指按住时亮弧转到指尖方向。
+/// interactive=false 只留静态高光且绝不挂拖动手势（滚动里的满宽按钮用，
+/// 挂手势会吃掉上滑，状态页实测）；wandering 只给少数显眼按钮，
+/// 满屏小圆钮不逐个跑动画，免得费电发热。
+/// 高光不挡点按；开了「减弱动态效果」不跟手、不倾斜、亮弧停住。
 struct LensGlassModifier<S: Shape>: ViewModifier {
     let shape: S
     var interactive: Bool = true
+    /// 按钮才开：厚度内沿 + 上沿镜面 + 下沿回光。
+    var rimmed: Bool = false
+    /// 显眼按钮才开：亮弧沿边缘游移绕圈。
+    var wandering: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 指尖在块内的位置（0~1）；nil = 没碰，高光回左上。
     @State private var touch: UnitPoint?
@@ -608,16 +617,72 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
     private var dx: CGFloat { touch.map { ($0.x - 0.5) * 2 } ?? 0 }
     private var dy: CGFloat { touch.map { ($0.y - 0.5) * 2 } ?? 0 }
 
+    /// 亮弧角度：手指按住时指向指尖，没碰时慢慢绕圈（约 9 秒一圈）。
+    private func arcAngle(at date: Date) -> Angle {
+        if touch != nil {
+            return .radians(atan2(Double(dy), Double(dx)))
+        }
+        let t = date.timeIntervalSinceReferenceDate
+        return .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360 - 120)
+    }
+
+    /// 边缘亮弧：一小段亮、其余近乎透明，糊开一层当透光光晕。
+    private func edgeArc(angle: Angle) -> some View {
+        let arc = AngularGradient(
+            gradient: Gradient(stops: [
+                .init(color: .white.opacity(0.85), location: 0),
+                .init(color: .white.opacity(0.25), location: 0.08),
+                .init(color: .white.opacity(0.04), location: 0.22),
+                .init(color: .white.opacity(0.04), location: 0.78),
+                .init(color: .white.opacity(0.25), location: 0.92),
+                .init(color: .white.opacity(0.85), location: 1),
+            ]),
+            center: .center, angle: angle)
+        return ZStack {
+            shape.stroke(arc, lineWidth: 3).blur(radius: 3).opacity(0.4)
+            shape.stroke(arc, lineWidth: 1.4)
+        }
+        .allowsHitTesting(false)
+    }
+
     func body(content: Content) -> some View {
         content
-            // 透镜高光：一团径向亮斑，中心跟指尖走，裁进形状里。
+            // 透镜亮斑：一团径向亮斑，中心跟指尖走，裁进形状里。
+            // 按钮版压淡一点，折射交给系统玻璃，亮斑只当镜面反光。
             .overlay {
                 shape.fill(RadialGradient(
-                    colors: [.white.opacity(touch == nil ? 0.16 : 0.36),
-                             .white.opacity(0.05), .clear],
+                    colors: [.white.opacity(touch == nil ? (rimmed ? 0.10 : 0.16) : 0.32),
+                             .white.opacity(0.04), .clear],
                     center: touch ?? UnitPoint(x: 0.35, y: 0.12),
                     startRadius: 0, endRadius: 170))
                     .allowsHitTesting(false)
+            }
+            // 厚度内沿：内侧糊亮沿 + 上沿镜面线 + 下沿回光。
+            .overlay {
+                if rimmed {
+                    ZStack {
+                        shape.stroke(.white.opacity(0.30), lineWidth: 5)
+                            .blur(radius: 5)
+                            .clipShape(shape)
+                        shape.stroke(
+                            LinearGradient(colors: [.white.opacity(0.55),
+                                                    .white.opacity(0.06),
+                                                    .white.opacity(0.22)],
+                                           startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            // 边缘游移亮弧。
+            .overlay {
+                if rimmed && wandering && !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+                        edgeArc(angle: arcAngle(at: timeline.date))
+                    }
+                } else if rimmed {
+                    edgeArc(angle: .degrees(-120))
+                }
             }
             // 轮廓偏折：朝指尖轻倾 + 微移，幅度小不夸张。
             .rotation3DEffect(.degrees(touch == nil ? 0 : 4),
@@ -632,8 +697,8 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
                         .onChange(of: geo.size) { _, newSize in size = newSize }
                 }
             }
-            // 静态玻璃（滚动里的卡片）绝不挂拖动手势：满宽卡片一挂手势，
-            // 手指落在哪张卡上滚动就被它吃掉，整页上滑失效（状态页实测）。
+            // 静态玻璃（滚动里的卡片/满宽按钮）绝不挂拖动手势：满宽件一挂
+            // 手势，手指落在哪儿滚动就被它吃掉，整页上滑失效（状态页实测）。
             // including .none 时手势根本不参与识别，滚动照常。
             // 只有 interactive 的小件/固定栏才跟指尖。
             .simultaneousGesture(
@@ -653,9 +718,50 @@ struct LensGlassModifier<S: Shape>: ViewModifier {
     }
 }
 
+/// 真液态玻璃按钮底：系统透明玻璃折射 + 透镜高光 + 厚度内沿 + 边缘游移。
+/// iOS 26+ 用可交互的透明系统玻璃：按下时玻璃本身会形变、折射跟着变，
+/// 里边不填色，背景原样透出来被弯折。低版本回退极淡白底 + 同套高光。
+struct LiquidGlassButtonModifier<S: Shape>: ViewModifier {
+    let shape: S
+    var interactive: Bool = true
+    var wandering: Bool = false
+
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear.interactive(), in: shape)
+            } else {
+                content.background(.white.opacity(0.05)).clipShape(shape)
+            }
+        }
+        .lensGlass(shape, interactive: interactive, rimmed: true, wandering: wandering)
+    }
+}
+
+/// 真液态玻璃填充件：当 background 用（选中药丸、安装按钮底），
+/// 尺寸跟被垫的标签走，里边完全清透，只有折射和高光。
+struct LiquidGlassFill<S: Shape>: View {
+    let shape: S
+    var wandering: Bool = false
+
+    var body: some View {
+        shape.fill(Color.clear)
+            .liquidGlassButton(shape, interactive: false, wandering: wandering)
+    }
+}
+
 extension View {
     /// 套透镜玻璃高光：形状跟玻璃底一致，指尖拖动高光跟随偏折。
-    func lensGlass<S: Shape>(_ shape: S, interactive: Bool = true) -> some View {
-        modifier(LensGlassModifier(shape: shape, interactive: interactive))
+    func lensGlass<S: Shape>(_ shape: S, interactive: Bool = true,
+                             rimmed: Bool = false, wandering: Bool = false) -> some View {
+        modifier(LensGlassModifier(shape: shape, interactive: interactive,
+                                   rimmed: rimmed, wandering: wandering))
+    }
+
+    /// 套真液态玻璃按钮底：清透折射 + 透镜高光 + 边缘游移。
+    func liquidGlassButton<S: Shape>(_ shape: S, interactive: Bool = true,
+                                     wandering: Bool = false) -> some View {
+        modifier(LiquidGlassButtonModifier(shape: shape, interactive: interactive,
+                                           wandering: wandering))
     }
 }

@@ -755,13 +755,7 @@ struct CatalogPlaylistView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
-                            .background(Color.white.opacity(0.10), in: Capsule())
-                            .overlay {
-                                Capsule().stroke(
-                                    LinearGradient(colors: [.white.opacity(0.30), .white.opacity(0.08)],
-                                                   startPoint: .top, endPoint: .bottom),
-                                    lineWidth: 1)
-                            }
+                            // 真液态玻璃一层就够，不再叠白底和描边。
                             .modifier(LiquidGlassBar())
                     }
                     .buttonStyle(PolishPressStyle())
@@ -1010,12 +1004,11 @@ private struct SheetGlassBackground: ViewModifier {
 }
 
 private extension View {
-    /// 歌单里的液态玻璃胶囊：半透底 + 系统玻璃 + 透镜高光跟指尖偏折。
+    /// 歌单里的真液态玻璃胶囊：里边清透不填白，折射 + 透镜高光跟指尖。
     /// 播放控制和添加本地歌曲共用，形状和透度保持一致。
     func playlistGlassCapsule(horizontalPadding: CGFloat = 6, interactive: Bool = true) -> some View {
         padding(.horizontal, horizontalPadding)
             .padding(.vertical, 9)
-            .background(Color.white.opacity(0.08), in: Capsule())
             .modifier(LiquidGlassBar(interactive: interactive))
     }
 }

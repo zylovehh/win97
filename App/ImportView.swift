@@ -12,32 +12,18 @@ import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
-/// 液态透明胶囊：iOS 26+ 用透明系统玻璃，低版本回退半透明白。
+/// 真液态玻璃胶囊：清透折射 + 透镜高光 + 边缘亮弧游移，里边不填色。
+/// 满宽胶囊在详情滚动里：不挂拖动手势，不抢上滑，亮弧自己慢慢绕。
 private struct LiquidGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: Capsule())
-            } else {
-                content.background(.white.opacity(0.06)).clipShape(Capsule())
-            }
-        }
-        // 满宽胶囊在详情滚动里：静态高光，不抢上滑。
-        .lensGlass(Capsule(), interactive: false)
+        content.liquidGlassButton(Capsule(), interactive: false, wandering: true)
     }
 }
 
-/// 清透胶囊：只留透明系统玻璃，不叠透镜亮斑、不染色，
-/// 详情页按钮用，底下的背景透得出来，不发灰发闷。
+/// 清透胶囊：同真液态玻璃，详情页按钮用，背景透出来被折射，不发灰发闷。
 private struct ClearGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: Capsule())
-            } else {
-                content.background(.white.opacity(0.03)).clipShape(Capsule())
-            }
-        }
+        content.liquidGlassButton(Capsule(), interactive: false, wandering: true)
     }
 }
 
@@ -90,12 +76,13 @@ private struct FlowingGlassEdge: View {
     }
 }
 
-/// 清透胶囊底：里边完全透明，不填色、不叠玻璃折射，
-/// 底下的背景原样透出来。选中药丸和安装按钮共用。
+/// 真液态玻璃胶囊底：里边完全清透不填色，背景透出来被透镜折射，
+/// 边缘亮弧游移。选中药丸和安装按钮共用；选中药丸已有流光环绕，
+/// 那里传 wandering=false，免得两圈光打架。
 private struct ClearGlassCapsuleFill: View {
+    var wandering: Bool = true
     var body: some View {
-        Capsule()
-            .fill(Color.clear)
+        LiquidGlassFill(shape: Capsule(), wandering: wandering)
     }
 }
 
@@ -1316,7 +1303,7 @@ private struct ImportDetailView: View {
                                             if method == item.0 {
                                                 // 选中药丸：清透无色玻璃，只有这里
                                                 // 有光圈环绕，切换时整颗滑过去。
-                                                ClearGlassCapsuleFill()
+                                                ClearGlassCapsuleFill(wandering: false)
                                                     .overlay { FlowingGlassEdge(colors: [.white, .white]) }
                                                     .matchedGeometryEffect(id: "methodPill", in: methodNS)
                                             }
@@ -1329,9 +1316,16 @@ private struct ImportDetailView: View {
                             }
                         }
                         .padding(3)
-                        // 分段外框里边完全透明：不叠玻璃折射，
-                        // 只留一圈淡淡发丝边，选中药丸在里边滑动。
-                        .overlay { Capsule().stroke(.white.opacity(0.15), lineWidth: 1) }
+                        // 分段外框里边完全透明：只留上亮下暗的镜面边认轮廓，
+                        // 折射在选中药丸那颗透镜上，免得两层玻璃叠着发闷。
+                        .overlay {
+                            Capsule().stroke(
+                                LinearGradient(colors: [.white.opacity(0.38),
+                                                        .white.opacity(0.08),
+                                                        .white.opacity(0.18)],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: 1)
+                        }
                         .onAppear {
                             // 默认选的是直刷；本机版本不支持直刷时，
                             // 一进来就换成第一个能用的，别停在灰掉的选项上。
@@ -1365,10 +1359,9 @@ private struct ImportDetailView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        // 安装按钮里边完全透明：不填色、不环绕光圈，
-                        // 只留一圈淡淡发丝边认轮廓。
+                        // 安装按钮真液态玻璃：里边清透折射、边缘亮弧游移，
+                        // 不环绕流光圈（环绕只留安装方式选中项）。
                         .background { ClearGlassCapsuleFill() }
-                        .overlay { Capsule().stroke(.white.opacity(0.22), lineWidth: 1) }
                         .opacity(state.packageData == nil ? 0.45 : 1)
                     }
                     .buttonStyle(PolishPressStyle())

@@ -1460,39 +1460,22 @@ struct InlineVideoCover: UIViewRepresentable {
 /// 标题栏圆钮和卡片圆钮共用：玻璃底透出壁纸，不再是全黑实心。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: Circle())
-            } else {
-                content
-                    .background(Circle().fill(Color.white.opacity(0.15)))
-                    .clipShape(Circle())
-            }
-        }
-        .lensGlass(Circle())
+        // 满屏小圆钮：真液态玻璃 + 静态边缘亮弧，不逐个跑游移动画。
+        content.liquidGlassButton(Circle())
     }
 }
 
-/// 分段条外框：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
-/// 选中那段的小药丸底：白 0.25，比玻璃外框亮一档。
+/// 分段条外框：真液态玻璃，清透折射，边缘亮弧游移（全屏就这一条）。
+/// 选中那段的小药丸：一颗清透透镜，里边不填白，靠折射和边缘光认选中。
 private struct SegmentSelectedBackground: View {
     var body: some View {
-        Capsule().fill(Color.white.opacity(0.25))
+        LiquidGlassFill(shape: Capsule())
     }
 }
 
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: Capsule())
-            } else {
-                content
-                    .background(Capsule().fill(Color.white.opacity(0.15)))
-                    .clipShape(Capsule())
-            }
-        }
-        .lensGlass(Capsule())
+        content.liquidGlassButton(Capsule(), wandering: true)
     }
 }
 
@@ -1504,33 +1487,16 @@ struct LiquidGlassBar: ViewModifier {
     /// 小药丸（下载/播放按钮）保持 true，高光跟指尖。
     var interactive: Bool = true
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: Capsule())
-            } else {
-                content
-                    .background(.white.opacity(0.06))
-                    .clipShape(Capsule())
-            }
-        }
-        .lensGlass(Capsule(), interactive: interactive)
+        // 下载药丸满屏都是：真液态玻璃 + 静态亮弧，不逐个游移。
+        content.liquidGlassButton(Capsule(), interactive: interactive)
     }
 }
 
 /// 搜索框底色：跟底部 dock 栏一样的液态玻璃（iOS 26+ 系统液态玻璃，低版本半透明底）。
 private struct LiquidGlassSearch: ViewModifier {
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear, in: RoundedRectangle(cornerRadius: 10))
-            } else {
-                content
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-        }
-        // 搜索框在滚动内容里：静态高光，不抢上滑。
-        .lensGlass(RoundedRectangle(cornerRadius: 10), interactive: false)
+        // 搜索框在滚动内容里：真液态玻璃静态版，不抢上滑、不游移。
+        content.liquidGlassButton(RoundedRectangle(cornerRadius: 10), interactive: false)
     }
 }
 

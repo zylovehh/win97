@@ -14,15 +14,9 @@ struct GlassButtonStyle: ButtonStyle {
             .foregroundStyle(.white)
             .padding(.horizontal, 20)
             .frame(minHeight: 44)
-            .background {
-                if #available(iOS 26.0, *) {
-                    Capsule().glassEffect(.clear)
-                } else {
-                    Capsule().fill(.white.opacity(0.06))
-                }
-            }
-            // 按钮在二级页滚动里：只留静态高光，挂拖动会吃掉上滑。
-            .lensGlass(Capsule(), interactive: false)
+            // 真液态玻璃：清透折射 + 边缘亮弧；按钮在二级页滚动里，
+            // 不挂拖动手势，挂了会吃掉上滑。
+            .liquidGlassButton(Capsule(), interactive: false)
             // 点动特效：点下缩一点、松开弹簧弹回，跟底部 dock 栏的点动一样。
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.spring(response: 0.35, dampingFraction: 0.55), value: configuration.isPressed)
