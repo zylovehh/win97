@@ -2,66 +2,159 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>壁纸匣 · 壁纸查看器 · 壁纸坊 - 下载</title>
 <style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0d0d0f; color: #f2f2f2; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 48px 20px 32px; }
-.card { max-width: 560px; width: 100%; text-align: center; }
-h1 { font-size: 34px; margin-bottom: 6px; }
-.sub { color: #9a9aa0; font-size: 15px; margin-bottom: 28px; }
-.app { background: #1c1c1f; border: 1px solid #2c2c30; border-radius: 20px; padding: 24px 22px; margin-bottom: 20px; text-align: center; }
-.app h2 { font-size: 24px; margin-bottom: 4px; }
-.app .desc { color: #9a9aa0; font-size: 14px; margin-bottom: 16px; }
-.version { display: inline-block; background: #0d0d0f; border: 1px solid #2c2c30; border-radius: 999px; padding: 6px 16px; font-size: 13px; color: #d7d7db; margin-bottom: 18px; }
-.btn { display: block; width: 100%; padding: 16px; border-radius: 14px; font-size: 17px; font-weight: 600; text-decoration: none; margin-bottom: 12px; }
-.btn-primary { background: #0a84ff; color: #fff; }
-.btn-secondary { background: #0d0d0f; color: #f2f2f2; border: 1px solid #2c2c30; font-weight: 500; }
-.note { color: #9a9aa0; font-size: 13px; margin: 8px 0 4px; line-height: 1.6; }
-.steps { text-align: left; background: #1c1c1f; border: 1px solid #2c2c30; border-radius: 16px; padding: 20px 22px; margin-top: 8px; }
-.steps h2 { font-size: 16px; margin-bottom: 12px; }
-.steps ol { padding-left: 20px; }
-.steps li { font-size: 14px; line-height: 1.8; color: #d7d7db; }
-.qq { background: #1c1c1f; border: 1px solid #2c2c30; border-radius: 16px; padding: 20px 22px; margin-top: 20px; text-align: center; }
-.qq h2 { font-size: 16px; margin-bottom: 8px; }
-.qq .num { color: #9a9aa0; font-size: 14px; margin-bottom: 14px; }
-.btn-qq { background: #12b76a; color: #fff; margin-bottom: 0; }
-.foot { margin-top: 28px; color: #66666c; font-size: 12px; }
+  /* finesse 深蓝高级感 + ui-motion 动效参数集中管理 */
+  :root{
+    --ink:#eef3ff; --muted:#9db1d8; --faint:#6f83ad;
+    --glass:rgba(148,184,255,.08); --glass-2:rgba(148,184,255,.13);
+    --line:rgba(168,199,255,.18); --line-soft:rgba(168,199,255,.10);
+    --blue:#2f7bff; --cyan:#38d6ff; --violet:#7c6cff; --green:#17c37b;
+    --dur-small:200ms; --dur-panel:420ms;
+    --ease-out:cubic-bezier(.22,1,.36,1); --ease-spring:cubic-bezier(.34,1.4,.64,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html{overflow-x:clip}
+  body{
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink); min-height:100svh; overflow-x:clip;
+    background:
+      radial-gradient(1100px 620px at 85% -10%, rgba(56,214,255,.20), transparent 60%),
+      radial-gradient(900px 700px at -15% 30%, rgba(124,108,255,.22), transparent 62%),
+      radial-gradient(800px 600px at 110% 85%, rgba(47,123,255,.16), transparent 60%),
+      linear-gradient(180deg,#050b1d 0%,#07122e 45%,#04081a 100%);
+    padding:max(44px,env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; align-items:center;
+  }
+  /* 缓慢漂移的极光光晕，营造纵深（只动 transform） */
+  .aurora{position:fixed;inset:-20% -10%;pointer-events:none;z-index:0;filter:blur(60px);opacity:.55;
+    background:
+      radial-gradient(38% 30% at 22% 18%, rgba(56,214,255,.35), transparent 70%),
+      radial-gradient(34% 28% at 82% 30%, rgba(124,108,255,.32), transparent 70%),
+      radial-gradient(30% 26% at 60% 88%, rgba(47,123,255,.30), transparent 70%);
+    animation:drift 18s ease-in-out infinite alternate}
+  @keyframes drift{from{transform:translate3d(-2%,-1%,0) scale(1)}to{transform:translate3d(2%,2%,0) scale(1.06)}}
+  /* 细颗粒噪点，避免大面积渐变发廉价 */
+  .grain{position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.05;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.9'/%3E%3C/svg%3E")}
+  .wrap{position:relative;z-index:2;width:100%;max-width:580px}
+  /* 入场：一组元素依次浮现，间隔 60ms（ui-motion 列表依次出现） */
+  .rise{opacity:0;transform:translateY(18px);animation:rise var(--dur-panel) var(--ease-out) forwards;animation-delay:calc(var(--i,0)*60ms)}
+  @keyframes rise{to{opacity:1;transform:none}}
+  header{text-align:center;margin-bottom:30px}
+  .badge{display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:999px;
+    background:var(--glass);border:1px solid var(--line-soft);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    font-size:12.5px;color:var(--muted);letter-spacing:.14em}
+  .badge i{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.75)}}
+  h1{font-size:clamp(38px,10vw,52px);font-weight:800;letter-spacing:.02em;line-height:1.12;margin:18px 0 10px;
+    background:linear-gradient(100deg,#f4f8ff 20%,#9fd8ff 48%,#c9bcff 72%,#f4f8ff 95%);
+    background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:sheen 7s ease-in-out infinite}
+  @keyframes sheen{0%,100%{background-position:0% 0}50%{background-position:100% 0}}
+  .sub{color:var(--muted);font-size:15px;line-height:1.65}
+  /* 玻璃卡：半透明 + 模糊 + 发丝边 + 顶部高光 */
+  .app{position:relative;border-radius:26px;padding:26px 24px 22px;margin-bottom:18px;overflow:hidden;
+    background:linear-gradient(160deg,var(--glass-2),var(--glass) 55%,rgba(148,184,255,.04));
+    border:1px solid var(--line);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);
+    box-shadow:0 24px 50px -22px rgba(2,8,32,.85), inset 0 1px 0 rgba(220,236,255,.22);
+    transition:transform var(--dur-panel) var(--ease-out),border-color var(--dur-small) ease}
+  .app::before{content:"";position:absolute;inset:0 0 auto;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(190,222,255,.55),transparent)}
+  @media(hover:hover){.app:hover{transform:translateY(-3px);border-color:rgba(168,199,255,.34)}}
+  .app-head{display:flex;align-items:center;gap:15px;margin-bottom:18px;text-align:left}
+  .icon{flex:none;width:54px;height:54px;border-radius:16px;display:grid;place-items:center;
+    background:linear-gradient(145deg,rgba(56,214,255,.28),rgba(124,108,255,.30));
+    border:1px solid rgba(190,222,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -10px rgba(47,123,255,.8)}
+  .icon svg{width:27px;height:27px;stroke:#eaf4ff;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .app h2{font-size:23px;font-weight:750;letter-spacing:.01em}
+  .app .desc{color:var(--muted);font-size:13.5px;margin-top:3px}
+  .version{display:inline-block;padding:6px 14px;border-radius:999px;font-size:12.5px;color:#cfe2ff;
+    background:rgba(6,16,42,.55);border:1px solid var(--line-soft);margin-bottom:18px;font-variant-numeric:tabular-nums}
+  .btn{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+    min-height:54px;padding:15px 18px;border-radius:16px;font-size:16.5px;font-weight:650;text-decoration:none;
+    overflow:hidden;transition:transform var(--dur-small) var(--ease-spring),filter var(--dur-small) ease,background var(--dur-small) ease}
+  .btn:active{transform:scale(.97)} /* 按下态缩放（ui-motion 按钮反馈） */
+  .btn-primary{color:#fff;background:linear-gradient(120deg,var(--blue),#1f9dff 55%,var(--cyan));
+    box-shadow:0 14px 30px -12px rgba(47,140,255,.85),inset 0 1px 0 rgba(255,255,255,.4);margin-bottom:11px}
+  /* 主按钮流光扫过，模仿高级下载按钮的扫光反馈 */
+  .btn-primary::after{content:"";position:absolute;inset:0;transform:translateX(-130%) skewX(-18deg);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:sweep 3.6s ease-in-out infinite}
+  @keyframes sweep{0%,55%{transform:translateX(-130%) skewX(-18deg)}85%,100%{transform:translateX(130%) skewX(-18deg)}}
+  @media(hover:hover){.btn-primary:hover{filter:brightness(1.09)}}
+  .btn-secondary{color:#dbe8ff;background:rgba(10,22,52,.45);border:1px solid var(--line);font-weight:550}
+  @media(hover:hover){.btn-secondary:hover{background:rgba(30,54,110,.5)}}
+  .note{color:var(--faint);font-size:12.5px;margin-top:14px;text-align:center}
+  .panel{border-radius:22px;padding:22px 24px;margin-bottom:18px;
+    background:linear-gradient(160deg,var(--glass),rgba(148,184,255,.04));
+    border:1px solid var(--line-soft);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+    box-shadow:0 20px 44px -24px rgba(2,8,32,.8),inset 0 1px 0 rgba(220,236,255,.16)}
+  .panel h2{font-size:16px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:9px}
+  .panel h2::before{content:"";width:4px;height:16px;border-radius:2px;background:linear-gradient(180deg,var(--cyan),var(--violet))}
+  .steps ol{list-style:none;counter-reset:s}
+  .steps li{counter-increment:s;position:relative;padding:7px 0 7px 38px;font-size:14px;line-height:1.7;color:#c9d9f6}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:7px;width:24px;height:24px;border-radius:50%;
+    display:grid;place-items:center;font-size:12px;font-weight:700;color:#bfe3ff;
+    background:rgba(47,123,255,.18);border:1px solid rgba(120,180,255,.4)}
+  .qq{text-align:center}
+  .qq h2{justify-content:center}
+  .qq .num{color:var(--muted);font-size:13.5px;line-height:1.7;margin-bottom:16px}
+  .btn-qq{color:#fff;background:linear-gradient(120deg,#0da968,var(--green) 60%,#2fe08f);
+    box-shadow:0 14px 30px -14px rgba(23,195,123,.8),inset 0 1px 0 rgba(255,255,255,.35)}
+  @media(hover:hover){.btn-qq:hover{filter:brightness(1.08)}}
+  .foot{margin-top:26px;text-align:center;color:var(--faint);font-size:12px;letter-spacing:.04em}
+  /* 尊重系统减少动效设置 */
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+    .rise{opacity:1;transform:none}
+  }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>壁纸三件套</h1>
-    <p class="sub">安装器 · 查看器 · 编辑器，三个 App 都在这里下</p>
+  <div class="aurora" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <main class="wrap">
+    <header class="rise" style="--i:0">
+      <span class="badge"><i></i>交互壁纸三件套</span>
+      <h1>壁纸三件套</h1>
+      <p class="sub">安装器 · 查看器 · 编辑器，三个 App 都在这里下</p>
+    </header>
 
-    <div class="app">
-      <h2>壁纸匣</h2>
-      <p class="desc">交互壁纸安装器</p>
+    <section class="app rise" style="--i:1">
+      <div class="app-head">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="9" cy="8" r="1.6"/></svg></div>
+        <div><h2>壁纸匣</h2><p class="desc">交互壁纸安装器</p></div>
+      </div>
       <div class="version">V3.1.2 · 2026-12-17 · 约 9.0 MB · 未签名</div>
       <a class="btn btn-primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/Win97-V3.1.2-unsigned.ipa">下载（国内镜像）</a>
       <a class="btn btn-secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.1.2-unsigned.ipa">备用下载</a>
       <p class="note">交互壁纸安装器</p>
-    </div>
+    </section>
 
-    <div class="app">
-      <h2>壁纸查看器</h2>
-      <p class="desc">看壁纸、播动画、录预览视频</p>
+    <section class="app rise" style="--i:2">
+      <div class="app-head">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3.2"/></svg></div>
+        <div><h2>壁纸查看器</h2><p class="desc">看壁纸、播动画、录预览视频</p></div>
+      </div>
       <div class="version">V1.4 · 2026-11-23 · 约 13.5 MB · 未签名</div>
       <a class="btn btn-primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa">下载（国内镜像）</a>
       <a class="btn btn-secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa">备用下载</a>
       <p class="note">看壁纸、播动画、录预览视频</p>
-    </div>
+    </section>
 
-    <div class="app">
-      <h2>壁纸坊</h2>
-      <p class="desc">交互壁纸编辑器</p>
+    <section class="app rise" style="--i:3">
+      <div class="app-head">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
+        <div><h2>壁纸坊</h2><p class="desc">交互壁纸编辑器</p></div>
+      </div>
       <div class="version">V1.1.4 · 2026-12-17 · 约 7.0 MB · 未签名</div>
       <a class="btn btn-primary" href="https://cdn.jsdmirror.com/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">下载（国内镜像）</a>
       <a class="btn btn-secondary" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
       <p class="note">交互壁纸编辑器</p>
-    </div>
+    </section>
 
-    <div class="steps">
+    <section class="panel steps rise" style="--i:4">
       <h2>装之前先看</h2>
       <ol>
         <li>这三个包都是未签名的，下载后需要自己签名才能安装。</li>
@@ -69,13 +162,15 @@ h1 { font-size: 34px; margin-bottom: 6px; }
         <li>壁纸匣装壁纸前先按 App 里的配对指引配对。</li>
         <li>壁纸匣需要 iOS 17 或以上；查看器、编辑器需要 iOS 16 或以上。</li>
       </ol>
-    </div>
-    <div class="qq">
+    </section>
+
+    <section class="panel qq rise" style="--i:5">
       <h2>QQ 交流群</h2>
       <p class="num">群号：153226955（手机没装 QQ 可以手动搜群号加群）</p>
       <a class="btn btn-qq" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">加入 QQ 群</a>
-    </div>
-    <p class="foot">壁纸匣 V3.1.1 · 壁纸查看器 V1.4 · 壁纸坊 V1.1.3</p>
-  </div>
+    </section>
+
+    <p class="foot rise" style="--i:6">壁纸匣 V3.1.1 · 壁纸查看器 V1.4 · 壁纸坊 V1.1.3</p>
+  </main>
 </body>
 </html>
