@@ -394,8 +394,7 @@ enum UpdateChecker {
     /// 拉 version.json，比版本号。几条线路都拉不到就报 failed（调用方决定要不要提示）。
     /// 每条线路 15 秒超时 + 时间戳破缓存（目录拉取早有了，查更新这次也补上，
     /// 不然 CDN 缓存的旧 version.json 会让新版查不出来）。
-    static func checkForUpdate() async -> UpdateCheckResult {
-        let local = localVersionNumber()
+    static func fetchRemoteVersion() async -> RemoteVersion? {
         for urlString in versionURLs {
             guard var components = URLComponents(string: urlString) else { continue }
             components.queryItems = [URLQueryItem(name: "ts", value: String(Int(Date().timeIntervalSince1970)))]
