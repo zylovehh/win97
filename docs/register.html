@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>壁纸匣注册账号</title>
+<style>
+body{margin:0;background:#141419;color:#eee;font-family:-apple-system,sans-serif;display:flex;justify-content:center;padding:24px 16px}
+.card{width:100%;max-width:380px;background:#1e1e26;border-radius:20px;padding:24px}
+h2{margin:0 0 6px;font-size:22px}p{color:#aaa;font-size:14px;margin:0 0 18px;line-height:1.5}
+label{font-size:13px;color:#bbb;display:block;margin:14px 0 6px}
+input{width:100%;box-sizing:border-box;background:#141419;border:1px solid #333;border-radius:12px;color:#eee;padding:13px;font-size:16px}
+button{width:100%;margin-top:20px;background:#3b82f6;color:#fff;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600}
+button:disabled{opacity:.5}
+#msg{margin-top:16px;font-size:14px;line-height:1.6;white-space:pre-wrap}
+.ok{color:#4ade80}.err{color:#f87171}
+</style></head><body>
+<div class="card">
+<h2>壁纸匣注册账号</h2>
+<p>注册好后，回到壁纸匣 App 里用同一个账号登录，就能下载目录壁纸了。</p>
+<label>昵称</label><input id="nick" placeholder="随便起个名字" autocomplete="nickname">
+<label>账号</label><input id="account" placeholder="字母数字都行" autocomplete="username">
+<label>密码（至少 6 位）</label><input id="password" type="password" placeholder="自己记好" autocomplete="new-password">
+<button id="btn" onclick="reg()">注册</button>
+<div id="msg"></div>
+</div>
+<script>
+async function reg(){
+  const nick=document.getElementById('nick').value.trim();
+  const account=document.getElementById('account').value.trim();
+  const password=document.getElementById('password').value;
+  const msg=document.getElementById('msg'),btn=document.getElementById('btn');
+  msg.className='';msg.textContent='';
+  if(!account||password.length<6){msg.className='err';msg.textContent='账号不能为空，密码至少 6 位。';return;}
+  btn.disabled=true;btn.textContent='注册中…';
+  const hosts=['https://api.zytendies.cc.cd','https://win97-submit.zy5226858.workers.dev'];
+  let last='';
+  for(const h of hosts){
+    try{
+      const r=await fetch(h+'/register',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({account,password,nick:nick||account,device:'web'})});
+      const d=await r.json();
+      if(d.ok){msg.className='ok';msg.textContent='注册成功！回到壁纸匣 App，管理 → 用户登入，用这个账号登录就行。';btn.textContent='注册成功';return;}
+      last=d.error||d.msg||('失败（'+r.status+'）');break;
+    }catch(e){last='连不上服务器，换个网络再试。';}
+  }
+  msg.className='err';msg.textContent=last;btn.disabled=false;btn.textContent='注册';
+}
+</script></body></html>
