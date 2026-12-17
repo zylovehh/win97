@@ -1620,25 +1620,8 @@ static NSDictionary *ProbeProviderDomain(NSString *prov, NSString *domOverride, 
 static NSDictionary<NSString *, NSNumber *> *gInoOf = nil;
 
 static NSDictionary<NSString *, NSNumber *> *BuildInoMap(void) {
-    // Built exactly once from one completed sweep snapshot. dispatch_once blocks the
-    // second caller until the immutable map is fully published.
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSArray<NSDictionary *> *paths = SweepSnapshot();
-        if (!paths.count) paths = hd_inode_sweep(1200000, 10)[@"paths"];
-        NSMutableDictionary *m = [NSMutableDictionary dictionary];
-        for (NSDictionary *en in paths) {
-            NSString *p = en[@"path"];
-            if (!p) continue;
-            m[p] = en[@"ino"];
-            // fsgetpath reports /private/var/...; callers often hold the /var/... spelling.
-            if ([p hasPrefix:@"/private"]) m[[p substringFromIndex:8]] = en[@"ino"];
-            else m[[@"/private" stringByAppendingString:p]] = en[@"ino"];
-        }
-        gInoOf = [m copy];
-        L(@"inode map: %lu paths", (unsigned long)gInoOf.count);
-    });
-    return gInoOf;
+    // 照 HotBox：没有全盘扫描，inode 表恒为空（hd_fid_grant 的兜底路径用）。
+    return @{};
 }
 
 /// Grant a path through the LocalStorage provider's `fid=<inode>` item namespace rather
@@ -1993,6 +1976,10 @@ NSDictionary *hd_adopt_self_carrier(void) {
 // 参考探测对 0x2070 只做存在性检查（0x100007774），fpid 的 blob/domain 解析
 // 仅用于日志，绝不因 fpid 格式变化拒用户的文件夹。装入后落盘到
 // Documents/ImportedCarrier.bookmark 供冷启动读回。
+static NSData *gImportedCarrierBM = nil;
+static NSString *gImportedCarrierBlob = nil;
+static NSString *gImportedCarrierDomain = nil;
+
 NSDictionary *hd_import_carrier(NSData *data) {
     L(@"import_carrier -> %lu bytes", (unsigned long)data.length);
     if (data.length < 0x10)
