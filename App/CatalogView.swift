@@ -3093,7 +3093,7 @@ struct SubmitWallpaperView: View {
     @State private var copied = false
 
     /// 投稿箱地址（云端小程序把关，包存七牛，管理员带密码审核）。
-    private let submitURL = URL(string: "https://win97-submit.zy5226858.workers.dev/upload")!
+    private let submitHosts = ["https://api.zytendies.cc.cd", "https://win97-submit.zy5226858.workers.dev"]
 
     var body: some View {
         NavigationStack {
@@ -3181,10 +3181,6 @@ struct SubmitWallpaperView: View {
         uploading = true
         defer { uploading = false }
         let boundary = "win97-" + UUID().uuidString
-        var request = URLRequest(url: submitURL)
-        request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 300
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
@@ -3209,17 +3205,25 @@ struct SubmitWallpaperView: View {
             body.append("\r\n".data(using: .utf8)!)
         }
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-        do {
-            let (respData, response) = try await URLSession.shared.upload(for: request, from: body)
-            let text = String(data: respData, encoding: .utf8) ?? ""
-            if (response as? HTTPURLResponse)?.statusCode == 200, text.contains("\"ok\":1") {
-                message = "上传成功，等管理员审核进目录。"
-            } else {
-                message = "上传失败，稍后再试。\(text)"
+        for host in submitHosts {
+            var request = URLRequest(url: URL(string: host + "/upload")!)
+            request.httpMethod = "POST"
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            request.timeoutInterval = 300
+            do {
+                let (respData, response) = try await URLSession.shared.upload(for: request, from: body)
+                let text = String(data: respData, encoding: .utf8) ?? ""
+                if (response as? HTTPURLResponse)?.statusCode == 200, text.contains("\"ok\":1") {
+                    message = "上传成功，等管理员审核进目录。"
+                } else {
+                    message = "上传失败，稍后再试。\(text)"
+                }
+                return
+            } catch {
+                continue
             }
-        } catch {
-            message = "上传失败，检查网络再试。"
         }
+        message = "上传失败，检查网络再试。"
     }
 }
 

@@ -583,26 +583,34 @@ struct UserLoginView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
     private func auth(register: Bool) async {
-        let url = URL(string: "https://win97-submit.zy5226858.workers.dev/" + (register ? "register" : "login"))!
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "account": account, "password": password,
-            "nick": nick, "device": DeviceIssuance.deviceCode])
-        do {
-            let (data, _) = try await URLSession.shared.data(for: req)
+        let hosts = ["https://api.zytendies.cc.cd", "https://win97-submit.zy5226858.workers.dev"]
+        var lastError: Error?
+        for host in hosts {
+            let url = URL(string: host + "/" + (register ? "register" : "login"))!
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 20
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "account": account, "password": password,
+                "nick": nick, "device": DeviceIssuance.deviceCode])
+            do {
+                let (data, _) = try await URLSession.shared.data(for: req)
             let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             if (obj?["ok"] as? Int) == 1 {
                 userNick = obj?["nick"] as? String ?? account
                 UserDefaults.standard.set(account, forKey: "win97-user-account")
                 message = register ? "注册成功。" : "登录成功。"
                 password = ""
-            } else {
-                message = obj?["msg"] as? String ?? "没成功，再试一次。"
+                } else {
+                    message = obj?["msg"] as? String ?? "没成功，再试一次。"
+                }
+                return
+            } catch {
+                lastError = error
             }
-        } catch {
-            message = "连不上服务器，检查网络再试。"
         }
+        _ = lastError
+        message = "连不上服务器，检查网络再试。"
     }
 }
