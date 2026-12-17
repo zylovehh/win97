@@ -475,14 +475,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍；
         // 脉冲大小跟冲出多少成正比，强拍满格、弱拍小跳，没冲出就不跳。
         let onset = raw - meterBaseline
-        meterBaseline += (raw - meterBaseline) * 0.045
+        meterBaseline += (raw - meterBaseline) * 0.02
         let now = Date()
-        if onset > 0.10, raw > 0.22, now.timeIntervalSince(lastBeatAt) >= 0.18 {
+        if onset > 0.035, raw > 0.10, now.timeIntervalSince(lastBeatAt) >= 0.14 {
             lastBeatAt = now
-            beatPulse = min(1, 0.45 + onset * 2.4)
+            beatPulse = min(1, 0.55 + onset * 3.5)
             beatCount += 1
         } else {
-            beatPulse *= 0.76
+            beatPulse *= 0.88
             if beatPulse < 0.01 { beatPulse = 0 }
         }
         maybeSaveResume()

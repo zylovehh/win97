@@ -1488,7 +1488,7 @@ private struct MusicBounceButton: View {
     /// 不垫底——没鼓点、没声就接近 0，音符静止，不再固定节奏硬跳。
     private var bounce: CGFloat {
         guard player.isPlaying else { return 0 }
-        return min(1, CGFloat(player.beatPulse) * 0.9 + CGFloat(player.level) * 0.3)
+        return min(1, CGFloat(player.beatPulse) * 0.75 + CGFloat(player.level) * 0.55)
     }
 
     var body: some View {
