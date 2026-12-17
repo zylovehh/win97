@@ -10,6 +10,7 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// 歌单里的一首歌：内置歌（包里自带）或本地歌（用户从文件里加进来的）。
@@ -28,6 +29,8 @@ struct PlaylistTrack: Identifiable, Equatable {
     /// 配置歌的远程地址（version.json 的 music 节）；内置/本地歌为 nil。
     /// 配置歌先下到 Documents/RemoteMusic/ 缓存再播。
     var remoteURL: String? = nil
+    /// 专辑封面地址（配置歌/内置歌）；本地歌优先读文件里自带的封面。
+    var artworkURL: String? = nil
 
     /// 时长文案（3:13 这种）；不知道就显示“–:––”。
     var durationText: String {
@@ -93,7 +96,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 内置歌单（包里自带的一首，真名真歌手）。
     /// 时长先写实测值（Listening for the Weather 208 秒），启动后从文件里再读一遍校对。
     @Published private(set) var builtInTracks: [PlaylistTrack] = [
-        PlaylistTrack(id: "builtin-bmf", title: "BMF", artist: "SZA", duration: 180, fileName: "BMF-SZA.mp3", isBuiltIn: true, sha256: ""),
+        PlaylistTrack(id: "builtin-bmf", title: "BMF", artist: "SZA", duration: 180, fileName: "BMF-SZA.mp3", isBuiltIn: true, sha256: "", artworkURL: "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/50/fa/17/50fa1760-8a36-5cef-93bf-aab5b5257b18/196871766913.jpg/600x600bb.jpg"),
     ]
     /// 服务器配置的歌曲（version.json 的 music 节，打开 App 拉到存本地）；
     /// 排在歌单最前面，同名同歌手的内置歌被它顶掉不重复。
@@ -128,6 +131,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var wavePhase: Double = 0
     /// 播放进度（秒）：歌单卡片的进度条用，约 0.25 秒刷一次不抖。
     @Published private(set) var playbackPosition: TimeInterval = 0
+    /// 当前歌的专辑封面：歌单转盘里转的就是它；读不到时为 nil，转盘退回音符样子。
+    @Published private(set) var currentArtwork: UIImage?
 
     /// 拖进度条跳到指定秒数（没在播也能拖，拖完从那里接着播/停着）。
     func seek(to seconds: TimeInterval) {
@@ -172,7 +177,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let ext = (URL(string: t.url)?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "mp3"
             return PlaylistTrack(id: "config-\(i)-\(t.title)", title: t.title, artist: t.artist,
                                  duration: t.duration ?? 0, fileName: "config-\(i).\(ext)",
-                                 isBuiltIn: false, sha256: "", remoteURL: t.url)
+                                 isBuiltIn: false, sha256: "", remoteURL: t.url, artworkURL: t.artwork)
         }
     }
 
@@ -309,6 +314,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player = nil
         isPlaying = false
         currentTrack = nil
+        currentArtwork = nil
         resetMeter()
         UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
         UserDefaults.standard.removeObject(forKey: "win97-last-position")
@@ -410,6 +416,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player = newPlayer
         currentTrack = track
         isPlaying = true
+        loadArtwork(for: track, fileURL: url)
         startMetering()
     }
 
@@ -418,6 +425,32 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         guard flag else { return }
         Task { @MainActor in self.playNext() }
+    }
+
+    /// 读专辑封面：先读音频文件里自带的（本地歌多半有），没有再按封面地址下。
+    /// 后台读，不卡播放；读回来时歌已经切走就丢掉，不串封面。
+    private func loadArtwork(for track: PlaylistTrack, fileURL: URL) {
+        currentArtwork = nil
+        let artworkURL = track.artworkURL.flatMap(URL.init(string:))
+        Task { [weak self] in
+            var image: UIImage?
+            let asset = AVURLAsset(url: fileURL)
+            if let metadata = try? await asset.load(.commonMetadata) {
+                for item in metadata where item.commonKey == .commonKeyArtwork {
+                    if let data = try? await item.load(.dataValue), let data {
+                        image = UIImage(data: data)
+                        break
+                    }
+                }
+            }
+            if image == nil, let artworkURL,
+               let (data, response) = try? await URLSession.shared.data(from: artworkURL),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                image = UIImage(data: data)
+            }
+            guard let self, self.currentTrack?.id == track.id else { return }
+            self.currentArtwork = image
+        }
     }
 
     /// 一首歌的音频文件地址：内置歌走包里，本地歌走 Documents/LocalMusic/。
@@ -867,18 +900,31 @@ struct CatalogPlaylistView: View {
         return VStack(spacing: 12) {
             HStack(spacing: 14) {
                 ZStack {
-                    Circle()
-                        .fill(ThemeManager.shared.accentGradient)
-                    Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
-                    Image(systemName: "music.note")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
-                        .scaleEffect(1 + player.groove * 0.1 + player.beatPulse * 0.05)
-                        .offset(y: -(player.groove * 2 + player.beatPulse))
+                    if let artwork = player.currentArtwork {
+                        // 专辑封面裁成圆盘转：中间留个唱片孔，边缘一圈细亮边认轮廓。
+                        Image(uiImage: artwork)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(Circle())
+                        Circle().stroke(.white.opacity(0.35), lineWidth: 1)
+                        Circle().fill(.black.opacity(0.55)).frame(width: 14, height: 14)
+                        Circle().stroke(.white.opacity(0.5), lineWidth: 1).frame(width: 14, height: 14)
+                    } else {
+                        Circle()
+                            .fill(ThemeManager.shared.accentGradient)
+                        Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(.white)
+                            .scaleEffect(1 + player.groove * 0.1 + player.beatPulse * 0.05)
+                            .offset(y: -(player.groove * 2 + player.beatPulse))
+                    }
                 }
                 .frame(width: 64, height: 64)
                 .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 14, y: 6)
-                .rotationEffect(.degrees(player.isPlaying ? player.playbackPosition * 12 : 0))
+                // 暂停停在当前角度不跳回正位，续播接着转。
+                .rotationEffect(.degrees(player.playbackPosition * 18))
                 .animation(.linear(duration: 0.3), value: player.playbackPosition)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track?.title ?? "还没播放")

@@ -157,6 +157,8 @@ struct MusicConfigTrack: Codable, Equatable {
     var url: String
     /// 秒；没写/不知道就 0，播的时候从文件里读。
     var duration: Double?
+    /// 专辑封面地址；没写就读音频文件里自带的，再没有转盘显示音符。
+    var artwork: String?
 }
 
 enum MirrorRoutes {
