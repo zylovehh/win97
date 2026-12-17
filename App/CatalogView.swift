@@ -434,7 +434,7 @@ struct CatalogView: View {
     /// 不然搜索收起来了、结果又是空的，用户没地方改关键词。
     private var catalogHeaderCollapse: CGFloat {
         if store.items.isEmpty || filteredItems.isEmpty { return 0 }
-        return min(max(catalogScrollOffset / 56, 0), 1)
+        return min(max(catalogScrollOffset / 44, 0), 1)
     }
 
     /// 网格内容顶边要让开的高度：搜索 + 分类（+ 管理员行）展开时的总高。
@@ -774,7 +774,9 @@ struct CatalogView: View {
         // 顶到药丸下边固定；吸顶后分类栏垫一层模糊底，封面穿过去时字不透。
         let collapse = catalogHeaderCollapse
         return VStack(spacing: 0) {
-            // 搜索栏：高 40 + 下边 8 间距，一起按进度收没。
+            // 搜索栏：高 40 + 下边 8 间距，一起按进度收没。收完直接从
+            // 层级里拿掉（玻璃效果缩高裁剪后仍可能溢出叠字，拿掉最干净）。
+            if collapse < 1 {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索标题或标签", text: $query)
@@ -786,9 +788,11 @@ struct CatalogView: View {
             // iPad 上搜索框不拉满屏：最多 560 宽，居中放。
             .frame(maxWidth: 560)
             .frame(height: 48 * (1 - collapse), alignment: .top)
-            .opacity(1 - collapse)
+            .offset(y: -24 * collapse)
+            .opacity(max(0, 1 - collapse * 1.6))
             .clipped()
             .allowsHitTesting(collapse < 0.5)
+            }
 
             // 分类栏：一直留着，上滑后就贴在药丸下边。吸顶时垫模糊底
             // （ultraThinMaterial 按收起进度淡入，另压一点黑），封面从
@@ -806,15 +810,15 @@ struct CatalogView: View {
             .frame(height: 36)
             .background {
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    Color.black.opacity(0.18)
+                    Rectangle().fill(.regularMaterial)
+                    Color.black.opacity(0.35)
                 }
                 .opacity(collapse)
             }
 
             // 管理员行：只有登入的管理员能看到（别人看不到、也点不到）。
             // 跟搜索栏一样上滑收起、回顶回来，不挡封面穿分类。
-            if accountStore.isOwner {
+            if accountStore.isOwner && collapse < 1 {
                 VStack(spacing: 4) {
                     HStack(spacing: 12) {
                         Button("增加壁纸") { showingAdd = true }
@@ -836,7 +840,8 @@ struct CatalogView: View {
                 .padding(.top, 8)
                 .frame(height: (adminMessage.isEmpty ? 44 : 88) * (1 - collapse),
                        alignment: .top)
-                .opacity(1 - collapse)
+                .offset(y: -24 * collapse)
+                .opacity(max(0, 1 - collapse * 1.6))
                 .clipped()
                 .allowsHitTesting(collapse < 0.5)
             }
@@ -860,6 +865,17 @@ struct CatalogView: View {
     /// 上滑后封面就从分类栏下边穿过去。底边通到屏幕最底下。
     private func catalogGrid(for items: [CatalogItem], topInset: CGFloat = 0) -> some View {
         return ScrollView {
+            VStack(spacing: 0) {
+            // 滚动量哨兵：放在内容流最顶（非懒加载），上滑时它的顶边
+            // 就往上走，量它比量懒加载网格背景可靠（背景量不到会收不掉搜索）。
+            Color.clear.frame(height: 0)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: CatalogScrollOffsetKey.self,
+                            value: geo.frame(in: .named("win97CatalogScroll")).minY)
+                    }
+                )
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { item in
                     // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
@@ -898,15 +914,7 @@ struct CatalogView: View {
             .padding(.top, topInset)
             // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
             .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
-            // 量内容顶边滑上去多少，喂给搜索栏收起；封顶 64，
-            // 收完之后再滑不更新状态，免得整页跟着每帧重排。
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: CatalogScrollOffsetKey.self,
-                        value: geo.frame(in: .named("win97CatalogScroll")).minY)
-                }
-            )
+            }
         }
         .coordinateSpace(name: "win97CatalogScroll")
         .onPreferenceChange(CatalogScrollOffsetKey.self) { minY in
@@ -1475,6 +1483,12 @@ private struct MusicBounceButton: View {
     let action: () -> Void
     @State private var notes: [FloatingNote] = []
 
+    /// 放大后的跳动量 0~1：原始音量读数偏小，乘 1.8 再垫 0.3，
+    /// 小声段落也跳得明显，大声时封顶不夸张过头。
+    private var bounce: CGFloat {
+        min(1, player.level * 1.8 + 0.3)
+    }
+
     var body: some View {
         ZStack {
             // 飘出来的小音符（放歌时才有）：不挡点按。
@@ -1484,23 +1498,24 @@ private struct MusicBounceButton: View {
             .allowsHitTesting(false)
             Button(action: action) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 22))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .offset(y: player.isPlaying ? -player.level * 8 : 0)
-            // 跳动只缩小再放大回按钮本身大小，不超过按钮：音量越大缩得越小（最小 0.86），
-            // 音量小了就弹回原大，永远不大过按钮本身。
-            .scaleEffect(player.isPlaying ? 1 - player.level * 0.14 : 1)
-            .animation(.easeOut(duration: 0.08), value: player.level)
+            // 跳动要明显：音量读数先放大并垫个底（小声也看得见跳），
+            // 上下跳最高约 15pt、放大到约 1.45 倍、带一点左右摆。
+            .offset(y: player.isPlaying ? -bounce * 15 : 0)
+            .scaleEffect(player.isPlaying ? 1 + bounce * 0.45 : 1)
+            .rotationEffect(.degrees(player.isPlaying ? (bounce - 0.5) * 18 : 0))
+            .animation(.spring(response: 0.16, dampingFraction: 0.45), value: player.level)
         }
         // 放歌时每 0.8 秒飘一个小音符；停了就停掉（task 跟着 isPlaying 走，自动取消）。
         .task(id: player.isPlaying) {
             guard player.isPlaying else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 800_000_000)
+                try? await Task.sleep(nanoseconds: 550_000_000)
                 guard !Task.isCancelled else { return }
                 spawnNote()
             }
@@ -1533,13 +1548,13 @@ private struct FloatingNoteView: View {
 
     var body: some View {
         Text(note.symbol)
-            .font(.system(size: 16, weight: .bold))
+            .font(.system(size: 20, weight: .bold))
             .foregroundStyle(.red)
             .opacity(opacity)
             .offset(x: note.x, y: y)
             .onAppear {
                 withAnimation(.easeOut(duration: 1.5)) {
-                    y = -32
+                    y = -44
                     opacity = 0
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { onDone() }
