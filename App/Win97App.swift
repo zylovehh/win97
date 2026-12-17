@@ -84,19 +84,12 @@ struct AppBackgroundView: View {
             // 非默认主题：主题渐变 + 光晕（ThemeBackgroundView 里画）。
             ThemeBackgroundView()
         } else {
-            // 默认主题：背景图接近纯黑，液态玻璃没东西可折射、看着发灰。
-            // 图上叠一层提亮的深蓝底 + 彩色光晕（蓝/青/紫/粉紫，浓度压住别太亮），
-            // 原图纹理还透得出来，按钮走到哪都有颜色可透。图找不到时同一套底兜底，
-            // 不再纯黑。
+            // 默认主题：深蓝底 + 彩色光晕垫在下边，图案图用滤色叠在最上边。
+            // 图是黑底线条，滤色时黑底透掉、线条原样显出来，不再被光晕盖成雾，
+            // 图案清楚，按钮也有颜色可折射。图找不到时同一套底兜底。
             ZStack {
                 LinearGradient(colors: [Color(hex: "#0C1734"), Color(hex: "#15264C")],
                                startPoint: .top, endPoint: .bottom)
-                if let image = Self.backgroundImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .opacity(0.55)
-                }
                 GeometryReader { geo in
                     Circle().fill(Color(hex: "#2F6BFF8C")).frame(width: 400, height: 400).blur(radius: 85)
                         .position(x: 30, y: 80)
@@ -109,8 +102,14 @@ struct AppBackgroundView: View {
                     Circle().fill(Color(hex: "#00C2FF40")).frame(width: 340, height: 340).blur(radius: 95)
                         .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
                 }
-                LinearGradient(colors: [.white.opacity(0.07), .clear],
-                               startPoint: .top, endPoint: .center)
+                if let image = Self.backgroundImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .contrast(1.35)
+                        .saturation(1.4)
+                        .blendMode(.screen)
+                }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
