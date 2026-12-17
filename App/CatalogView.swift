@@ -1637,22 +1637,30 @@ struct RoundGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；放歌时跟着音量上下跳动+轻微缩放，
-/// 停了就停在原位；点一下弹歌单。跳动幅度直接读播放器的音量表读数（level 0...1），
-/// 音量表约 0.03 秒刷一次抓鼓点，按钮跳幅和速度都跟真实电平走。
-/// 强鼓点时飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
-/// 一次最多 4 个，不挡按钮和字；歌停了就不飘了。音符用红色、字大一号加粗，明显一点。
+/// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；点一下弹歌单。
+/// 放歌时不上下跳——音符跟着律动放大缩小（弱段缩一点、强段放大），
+/// 同时慢慢转圈（约 3 秒一圈），强拍还有小音符飘出来；
+/// 停歌/暂停立刻回到原大小、正着停住，飘着的小音符也马上消失。
 private struct MusicBounceButton: View {
     @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var notes: [FloatingNote] = []
+    /// 这次开始转圈的时刻：转角从这一刻算起，刚放歌时从正着慢慢转，
+    /// 不会一下跳到半圈。停歌清掉、转角回 0。
+    @State private var spinStartedAt: Date?
 
-    /// 跳动量 0~1：主要跟平滑律动量走（强段高、弱段低，慢慢起伏），
-    /// 鼓点脉冲只轻轻点一下。别夸张——最高也就跳 9pt 上下。
-    /// 没声/停歌接近 0，音符静止，不固定节奏硬跳。
-    private var bounce: CGFloat {
+    /// 律动量 0~1：主要跟平滑律动量走（强段高、弱段低，慢慢起伏），
+    /// 鼓点脉冲只轻轻点一下。没声/停歌接近 0。
+    private var pulse: CGFloat {
         guard player.isPlaying else { return 0 }
         return min(1, CGFloat(player.groove) * 0.7 + CGFloat(player.beatPulse) * 0.3)
+    }
+
+    /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
+    /// 停歌回 1 倍原大小。
+    private var iconScale: CGFloat {
+        player.isPlaying ? 0.88 + pulse * 0.34 : 1
     }
 
     var body: some View {
@@ -1662,31 +1670,57 @@ private struct MusicBounceButton: View {
                 FloatingNoteView(note: note) { removeNote(note.id) }
             }
             .allowsHitTesting(false)
-            Button(action: action) {
-                Image(systemName: "music.note")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            // 转圈跟着屏幕刷新走：放歌时约 120 度/秒慢慢转（3 秒一圈），
+            // 停歌或开了减弱动态就停住、正着显示，不上下跳。
+            TimelineView(.animation(paused: !player.isPlaying || reduceMotion)) { timeline in
+                Button(action: action) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .scaleEffect(iconScale)
+                .rotationEffect(.degrees(spinAngle(at: timeline.date)))
+                .animation(.spring(response: 0.32, dampingFraction: 0.72), value: pulse)
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: player.isPlaying)
             }
-            .buttonStyle(.plain)
-            // 平缓律动：最高跳约 9pt、放大到约 1.2 倍，弱段只动两三 pt；
-            // 左右只轻轻摆几度。动画放慢放软，跟着音乐起伏不蹦。
-            .offset(y: -bounce * 9)
-            .scaleEffect(1 + bounce * 0.2)
-            .rotationEffect(.degrees((player.beatCount % 2 == 0 ? 1 : -1) * Double(player.beatPulse) * 5))
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: bounce)
         }
-        // 小音符跟着强鼓点飘，不再按固定时间飘；没歌/弱拍不飘。
+        // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in
-            if player.isPlaying, player.beatPulse > 0.78 { spawnNote() }
+            if player.isPlaying, !reduceMotion, player.beatPulse > 0.55 { spawnNote() }
+        }
+        // 放歌记下开转时刻；停歌/暂停：飘着的小音符马上消失，不等它们自己飘完，
+        // 转角也回正。
+        .onChange(of: player.isPlaying) { _, playing in
+            if playing {
+                spinStartedAt = Date()
+            } else {
+                spinStartedAt = nil
+                notes.removeAll()
+            }
+        }
+        // 回到目录页时歌已经在播：补记开转时刻，不然音符不转。
+        .onAppear {
+            if player.isPlaying, spinStartedAt == nil { spinStartedAt = Date() }
         }
     }
 
+    /// 当前转角：放歌时从开转时刻起匀速转，停歌回 0 度正着。
+    private func spinAngle(at date: Date) -> Double {
+        guard player.isPlaying, !reduceMotion, let spinStartedAt else { return 0 }
+        return (date.timeIntervalSince(spinStartedAt) * 120)
+            .truncatingRemainder(dividingBy: 360)
+    }
+
     private func spawnNote() {
-        guard notes.count < 4 else { return }
+        guard notes.count < 5 else { return }
         let symbols = ["♪", "♫"]
-        notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪", x: CGFloat.random(in: -10...10)))
+        notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪",
+                                  x: CGFloat.random(in: -12...12),
+                                  swayX: CGFloat.random(in: -14...14),
+                                  tilt: Double.random(in: -24...24)))
     }
 
     private func removeNote(_ id: UUID) {
@@ -1694,17 +1728,22 @@ private struct MusicBounceButton: View {
     }
 }
 
-/// 从音乐按钮飘出来的一个小音符：往上飘、慢慢变淡消失（1.5 秒），飘完通知外面把它删掉。
+/// 从音乐按钮飘出来的一个小音符：往上飘、边飘边斜、慢慢变淡消失（1.5 秒），
+/// 飘完通知外面把它删掉；停歌时外面会直接清空，不等飘完。
 private struct FloatingNote: Identifiable {
     let id = UUID()
     let symbol: String
     let x: CGFloat
+    let swayX: CGFloat
+    let tilt: Double
 }
 
 private struct FloatingNoteView: View {
     let note: FloatingNote
     let onDone: () -> Void
     @State private var y: CGFloat = 0
+    @State private var x: CGFloat = 0
+    @State private var tilt: Double = 0
     @State private var opacity: Double = 1.0
 
     var body: some View {
@@ -1712,10 +1751,13 @@ private struct FloatingNoteView: View {
             .font(.system(size: 20, weight: .bold))
             .foregroundStyle(.red)
             .opacity(opacity)
-            .offset(x: note.x, y: y)
+            .rotationEffect(.degrees(tilt))
+            .offset(x: note.x + x, y: y)
             .onAppear {
                 withAnimation(.easeOut(duration: 1.5)) {
-                    y = -44
+                    y = -48
+                    x = note.swayX
+                    tilt = note.tilt
                     opacity = 0
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { onDone() }
