@@ -53,6 +53,7 @@ struct QQGroupBar: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        HStack(spacing: 10) {
         Button {
             if let url = URL(string: "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=153226955&card_type=group&source=qrcode") {
                 openURL(url)
@@ -71,6 +72,19 @@ struct QQGroupBar: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        Button {
+            if let url = URL(string: "https://www.zytendies.cc.cd/win97/") { openURL(url) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle")
+                Text("下载地址")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        }
     }
 }
 
