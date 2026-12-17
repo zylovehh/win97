@@ -112,8 +112,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 音量表读数（0...1）：放歌时约 0.03 秒刷一次，读真实平均/峰值电平；
     /// 停了就回 0，按钮停在原位。
     @Published private(set) var level: Double = 0
-    /// 鼓点脉冲（0...1）：电平突然冲过最近一段的平均线时打满，随后快速落下；
-    /// 音乐按钮的跳幅和速度主要跟它走，强拍跳得高而快，弱拍/没声基本不动。
+    /// 鼓点脉冲（0...1）：电平突然冲过最近一段的平均线时按冲出多少给值，不垫底——
+    /// 强拍接近满格、弱拍只有一小截，随后在拍间快速落回接近 0，跳动才有起伏；
+    /// 音乐按钮的跳幅和速度主要跟它走。
     @Published private(set) var beatPulse: Double = 0
     /// 鼓点计数：每抓到一个明显鼓点加一，按钮靠它左右换向、飘小音符。
     @Published private(set) var beatCount: Int = 0
@@ -125,7 +126,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     private var meterTimer: Timer?
     /// 最近一段电平的慢平均线：鼓点就是电平突然冲过这条线。
     private var meterBaseline: Double = 0
-    /// 上一个鼓点的时间：两个鼓点至少隔 0.18 秒，免得一拍里连打好几下。
+    /// 上一个鼓点的时间：两个鼓点至少隔 0.14 秒，免得一拍里连打好几下。
     private var lastBeatAt = Date.distantPast
     private var localRecords: [LocalTrackRecord] = []
     /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
@@ -472,17 +473,22 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         } else {
             level = max(raw, level * 0.82)
         }
-        // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍；
-        // 脉冲大小跟冲出多少成正比，强拍满格、弱拍小跳，没冲出就不跳。
+        // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍。
+        // 脉冲不垫底、跟冲出多少成正比：绝对冲出量算一部分，再按相对平均线
+        // 冲出多少算一部分——安静段的强拍也跳得高，响段的弱拍只小跳；
+        // 强拍接近满格、弱拍一小截，没冲出就不跳，起伏才拉得开。
         let onset = raw - meterBaseline
         meterBaseline += (raw - meterBaseline) * 0.02
         let now = Date()
         if onset > 0.035, raw > 0.10, now.timeIntervalSince(lastBeatAt) >= 0.14 {
             lastBeatAt = now
-            beatPulse = min(1, 0.55 + onset * 3.5)
+            let relative = onset / max(0.14, meterBaseline * 0.5)
+            beatPulse = min(1, onset * 2.2 + relative * 0.45)
             beatCount += 1
         } else {
-            beatPulse *= 0.88
+            // 拍间回落：每 0.03 秒落到八成，约 0.3 秒落到一成上下，
+            // 下一拍来之前基本回到原位，不一直顶在高处。
+            beatPulse *= 0.80
             if beatPulse < 0.01 { beatPulse = 0 }
         }
         maybeSaveResume()

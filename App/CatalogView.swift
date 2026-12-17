@@ -1484,11 +1484,14 @@ private struct MusicBounceButton: View {
     let action: () -> Void
     @State private var notes: [FloatingNote] = []
 
-    /// 跳动量 0~1：主要跟鼓点脉冲走，再带一点整体电平；
+    /// 跳动量 0~1：几乎全跟鼓点脉冲走，整体电平只带一小点；
+    /// 脉冲再过一条拉开差距的曲线——弱拍压得更低、强拍顶满，
+    /// 拍间脉冲落下就跟着回落到接近原位，起伏才明显。
     /// 不垫底——没鼓点、没声就接近 0，音符静止，不再固定节奏硬跳。
     private var bounce: CGFloat {
         guard player.isPlaying else { return 0 }
-        return min(1, CGFloat(player.beatPulse) * 0.75 + CGFloat(player.level) * 0.55)
+        let pulse = pow(CGFloat(player.beatPulse), 1.15)
+        return min(1, pulse * 0.92 + CGFloat(player.level) * 0.08)
     }
 
     var body: some View {
@@ -1506,12 +1509,13 @@ private struct MusicBounceButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // 跟真实鼓点跳：强拍跳高约 16pt、放大到约 1.5 倍，弱拍只小跳；
-            // 左右摆向每个鼓点换一次。动画速度也跟拍子走：拍越强冲得越快。
-            .offset(y: -bounce * 16)
-            .scaleEffect(1 + bounce * 0.5)
+            // 跟真实鼓点跳：强拍跳高约 18pt、放大到约 1.55 倍，弱拍只跳几 pt，
+            // 拍间落回原位；左右摆向每个鼓点换一次，摆幅也跟脉冲大小走。
+            // 动画速度跟拍子走：拍越强冲得越快，回落也跟得上、不拖在高处。
+            .offset(y: -bounce * 18)
+            .scaleEffect(1 + bounce * 0.55)
             .rotationEffect(.degrees((player.beatCount % 2 == 0 ? 1 : -1) * Double(player.beatPulse) * 14))
-            .animation(.spring(response: 0.22 - bounce * 0.13, dampingFraction: 0.42), value: player.beatPulse)
+            .animation(.spring(response: 0.16 - bounce * 0.07, dampingFraction: 0.55), value: player.beatPulse)
             .animation(.easeOut(duration: 0.05), value: player.level)
         }
         // 小音符跟着强鼓点飘，不再按固定时间飘；没歌/弱拍不飘。
