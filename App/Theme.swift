@@ -807,7 +807,10 @@ struct LiquidGlassButtonModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
-                content.glassEffect(.clear.interactive(), in: shape)
+                // interactive=false 时系统玻璃也不能带交互：之前不管传啥都写死
+                // .interactive()，套在按钮上会跟按钮自己的点按抢，标题栏左上角
+                // 切换钮真机点不动就是这个根子。静态玻璃只折射、不抢点按。
+                content.glassEffect(interactive ? .clear.interactive() : .clear, in: shape)
             } else {
                 content.background(.white.opacity(0.05)).clipShape(shape)
             }

@@ -1475,8 +1475,10 @@ struct InlineVideoCover: UIViewRepresentable {
 /// 标题栏圆钮和卡片圆钮共用：玻璃底透出壁纸，不再是全黑实心。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        // 满屏小圆钮：真液态玻璃 + 静态边缘亮弧，不逐个跑游移动画。
-        content.liquidGlassButton(Circle())
+        // 标题栏/卡片圆钮都是按钮：玻璃必须静态（interactive=false），
+        // 不挂拖动手势、系统玻璃不带交互，免得抢点按——左上角切换钮
+        // 真机失效就是它还开着交互。样子不变：清透折射 + 静态亮弧。
+        content.liquidGlassButton(Circle(), interactive: false)
     }
 }
 
@@ -1490,7 +1492,9 @@ private struct SegmentSelectedBackground: View {
 
 private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
-        content.liquidGlassButton(Capsule(), wandering: true)
+        // 分段条里边是两个按钮：外框玻璃同样静态，不抢里边按钮的点按，
+        // 边缘亮弧照常游移。
+        content.liquidGlassButton(Capsule(), interactive: false, wandering: true)
     }
 }
 
@@ -1535,6 +1539,8 @@ struct RoundGlassButtonStyle: ButtonStyle {
             .frame(width: size, height: size)
             .contentShape(Circle())
             .modifier(LiquidGlassCircle())
+            // 玻璃层外边再钉一次整圈命中区：圆钮边缘点下去也算数。
+            .contentShape(Circle())
             .scaleEffect(configuration.isPressed ? 0.88 : 1.0)
             .opacity(configuration.isPressed ? 0.65 : 1.0)
             .animation(.spring(response: 0.35, dampingFraction: 0.55), value: configuration.isPressed)
