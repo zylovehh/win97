@@ -109,15 +109,24 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published var volume: Double = defaultVolume {
         didSet { player?.volume = Float(volume) }
     }
-    /// 音量表读数（0...1）：放歌时 0.08 秒刷一次，音乐按钮跟着它上下跳动；
+    /// 音量表读数（0...1）：放歌时约 0.03 秒刷一次，读真实平均/峰值电平；
     /// 停了就回 0，按钮停在原位。
     @Published private(set) var level: Double = 0
+    /// 鼓点脉冲（0...1）：电平突然冲过最近一段的平均线时打满，随后快速落下；
+    /// 音乐按钮的跳幅和速度主要跟它走，强拍跳得高而快，弱拍/没声基本不动。
+    @Published private(set) var beatPulse: Double = 0
+    /// 鼓点计数：每抓到一个明显鼓点加一，按钮靠它左右换向、飘小音符。
+    @Published private(set) var beatCount: Int = 0
     /// 播放模式（默认循环播放）：点歌单里的模式按钮换一种，轮着切；
     /// 不存起来，每次进 App 都回到默认的循环播放。
     @Published var playMode: PlayMode = .repeatAll
 
     private var player: AVAudioPlayer?
     private var meterTimer: Timer?
+    /// 最近一段电平的慢平均线：鼓点就是电平突然冲过这条线。
+    private var meterBaseline: Double = 0
+    /// 上一个鼓点的时间：两个鼓点至少隔 0.18 秒，免得一拍里连打好几下。
+    private var lastBeatAt = Date.distantPast
     private var localRecords: [LocalTrackRecord] = []
     /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
     private var lastResumeSaveAt = Date.distantPast
@@ -221,7 +230,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         if let player, player.isPlaying {
             player.pause()
             isPlaying = false
-            level = 0
+            resetMeter()
             stopMetering()
         } else if let player {
             player.play()
@@ -281,7 +290,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player = nil
         isPlaying = false
         currentTrack = nil
-        level = 0
+        resetMeter()
         UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
         UserDefaults.standard.removeObject(forKey: "win97-last-position")
     }
@@ -365,6 +374,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// startPosition 大于 0 时先跳到那个位置再播（断点续播用）。
     private func startPlayer(with url: URL, track: PlaylistTrack, startPosition: TimeInterval = 0) {
         stopMetering()
+        resetMeter()
         player?.stop()
         guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
             stop()
@@ -406,10 +416,11 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     // MARK: - 音量表（音乐按钮跳动 + 播完自动下一首 + 断点续播存盘）
 
-    /// 0.08 秒刷一次音量表，读数归一化到 0...1，稍微平滑一下不让按钮抖得太碎。
+    /// 约 0.03 秒刷一次音量表（约每秒 33 次），才跟得上鼓点；
+    /// 旧的 0.08 秒一刷，鼓点早就过去了，跳起来像固定节奏。
     private func startMetering() {
         stopMetering()
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateMeter() }
         }
     }
@@ -419,26 +430,61 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         meterTimer = nil
     }
 
+    /// 电平清零：暂停/停歌/没歌时按钮立刻静止，不留余跳。
+    private func resetMeter() {
+        level = 0
+        beatPulse = 0
+        meterBaseline = 0
+    }
+
     /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就停住（中途断了：电话打断、
     /// 切后台被停）。播完自动下一首走系统回调 audioPlayerDidFinishPlaying，
     /// 这里不再轮询 currentTime 去猜播没播完——轮询不准，播完会漏跳、播一首就停。
     /// 播着的时候每 5 秒存一次断点。
     private func updateMeter() {
         guard let player else {
-            level = 0
+            resetMeter()
             return
         }
         if !player.isPlaying {
-            level = 0
+            resetMeter()
             isPlaying = false
             stopMetering()
             return
         }
         player.updateMeters()
-        // averagePower 是分贝（-160...0），-50dB 以下当没声，0dB 当满格。
-        let power = player.averagePower(forChannel: 0)
-        let raw = min(1, max(0, (power + 50) / 50) * 1.15)
-        level = level * 0.3 + Double(raw) * 0.7
+        // 所有声道都读，取最响的那个：平均电平看整体响度，峰值电平抓鼓点那一下。
+        // 都是分贝（-160...0），-55dB 以下当没声，0dB 当满格；开方拉开小声段的差别。
+        var avgDB: Float = -160
+        var peakDB: Float = -160
+        for ch in 0..<max(1, player.numberOfChannels) {
+            avgDB = max(avgDB, player.averagePower(forChannel: ch))
+            peakDB = max(peakDB, player.peakPower(forChannel: ch))
+        }
+        func norm(_ db: Float) -> Double {
+            let v = min(1, max(0, (Double(db) + 55) / 55))
+            return v * v * (3 - 2 * v)
+        }
+        let raw = min(1, norm(avgDB) * 0.45 + norm(peakDB) * 0.75)
+        // 快起慢落：鼓点一来立刻冲上去，落下稍慢一点，跳动才有弹性又不碎抖。
+        if raw > level {
+            level = level * 0.2 + raw * 0.8
+        } else {
+            level = max(raw, level * 0.82)
+        }
+        // 抓鼓点：电平突然高出最近一段的平均线一截，就是一拍；
+        // 脉冲大小跟冲出多少成正比，强拍满格、弱拍小跳，没冲出就不跳。
+        let onset = raw - meterBaseline
+        meterBaseline += (raw - meterBaseline) * 0.045
+        let now = Date()
+        if onset > 0.10, raw > 0.22, now.timeIntervalSince(lastBeatAt) >= 0.18 {
+            lastBeatAt = now
+            beatPulse = min(1, 0.45 + onset * 2.4)
+            beatCount += 1
+        } else {
+            beatPulse *= 0.76
+            if beatPulse < 0.01 { beatPulse = 0 }
+        }
         maybeSaveResume()
     }
 

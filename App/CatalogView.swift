@@ -1475,18 +1475,19 @@ struct RoundGlassButtonStyle: ButtonStyle {
 
 /// 顶行右边的音乐按钮：不要玻璃圆圈，只留音符图标；放歌时跟着音量上下跳动+轻微缩放，
 /// 停了就停在原位；点一下弹歌单。跳动幅度直接读播放器的音量表读数（level 0...1），
-/// 音量表 0.08 秒刷一次，按钮就跟着 0.08 秒缓动一次，连起来就是跟着音乐跳。
-/// 放歌的时候每 0.8 秒飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
+/// 音量表约 0.03 秒刷一次抓鼓点，按钮跳幅和速度都跟真实电平走。
+/// 强鼓点时飘出一个小音符（♪ 或 ♫，用文字写），往上飘、慢慢变淡消失；
 /// 一次最多 4 个，不挡按钮和字；歌停了就不飘了。音符用红色、字大一号加粗，明显一点。
 private struct MusicBounceButton: View {
     @ObservedObject var player: CatalogMusicPlayer
     let action: () -> Void
     @State private var notes: [FloatingNote] = []
 
-    /// 放大后的跳动量 0~1：原始音量读数偏小，乘 1.8 再垫 0.3，
-    /// 小声段落也跳得明显，大声时封顶不夸张过头。
+    /// 跳动量 0~1：主要跟鼓点脉冲走，再带一点整体电平；
+    /// 不垫底——没鼓点、没声就接近 0，音符静止，不再固定节奏硬跳。
     private var bounce: CGFloat {
-        min(1, player.level * 1.8 + 0.3)
+        guard player.isPlaying else { return 0 }
+        return min(1, CGFloat(player.beatPulse) * 0.9 + CGFloat(player.level) * 0.3)
     }
 
     var body: some View {
@@ -1504,21 +1505,17 @@ private struct MusicBounceButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // 跳动要明显：音量读数先放大并垫个底（小声也看得见跳），
-            // 上下跳最高约 15pt、放大到约 1.45 倍、带一点左右摆。
-            .offset(y: player.isPlaying ? -bounce * 15 : 0)
-            .scaleEffect(player.isPlaying ? 1 + bounce * 0.45 : 1)
-            .rotationEffect(.degrees(player.isPlaying ? (bounce - 0.5) * 18 : 0))
-            .animation(.spring(response: 0.16, dampingFraction: 0.45), value: player.level)
+            // 跟真实鼓点跳：强拍跳高约 16pt、放大到约 1.5 倍，弱拍只小跳；
+            // 左右摆向每个鼓点换一次。动画速度也跟拍子走：拍越强冲得越快。
+            .offset(y: -bounce * 16)
+            .scaleEffect(1 + bounce * 0.5)
+            .rotationEffect(.degrees((player.beatCount % 2 == 0 ? 1 : -1) * Double(player.beatPulse) * 14))
+            .animation(.spring(response: 0.22 - bounce * 0.13, dampingFraction: 0.42), value: player.beatPulse)
+            .animation(.easeOut(duration: 0.05), value: player.level)
         }
-        // 放歌时每 0.8 秒飘一个小音符；停了就停掉（task 跟着 isPlaying 走，自动取消）。
-        .task(id: player.isPlaying) {
-            guard player.isPlaying else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 550_000_000)
-                guard !Task.isCancelled else { return }
-                spawnNote()
-            }
+        // 小音符跟着强鼓点飘，不再按固定时间飘；没歌/弱拍不飘。
+        .onChange(of: player.beatCount) { _, _ in
+            if player.isPlaying, player.beatPulse > 0.62 { spawnNote() }
         }
     }
 
