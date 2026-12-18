@@ -897,6 +897,10 @@ struct CatalogView: View {
                 }
                 .frame(width: 78, height: 32)
                 .modifier(CapsuleGlass())
+                .overlay {
+                    StarTrailOverlay(active: !showShortcutPanel && !reduceMotion)
+                        .allowsHitTesting(false)
+                }
                 .opacity(showShortcutPanel ? 0 : 1)
                 .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
                 .frame(width: 78, height: 42)
@@ -1989,6 +1993,60 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
             RoundedRectangle(cornerRadius: 20)
                 .frame(width: 78 + (width - 78) * progress,
                        height: 42 + (height - 42) * progress)
+        }
+    }
+}
+
+/// 星光绕边：一颗亮星贴着胶囊边线走，拖着渐淡的光尾，
+/// 对面还有一颗错开半圈，照网页里按钮边框星光的样子。
+/// 面板展开或开了减动效就停，不白耗电。
+private struct StarTrailOverlay: View {
+    var active: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { timeline in
+            Canvas { context, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let perimeter = 2 * (size.width - size.height) + .pi * size.height
+                for head in [0.0, 0.5] {
+                    let headDistance = (t / 3.2 + head).truncatingRemainder(dividingBy: 1) * perimeter
+                    for step in stride(from: 26, through: 0, by: -1) {
+                        let fade = 1 - Double(step) / 27
+                        let point = perimeterPoint(distance: headDistance - Double(step) * 2.0,
+                                                   size: size, perimeter: perimeter)
+                        let radius = 0.7 + 1.7 * fade
+                        let rect = CGRect(x: point.x - radius, y: point.y - radius,
+                                          width: radius * 2, height: radius * 2)
+                        context.fill(Path(ellipseIn: rect),
+                                     with: .color(.white.opacity(0.10 * fade)))
+                        let core = radius * 0.45
+                        context.fill(Path(ellipseIn: CGRect(x: point.x - core, y: point.y - core,
+                                                            width: core * 2, height: core * 2)),
+                                     with: .color(.white.opacity(0.95 * fade)))
+                    }
+                }
+            }
+        }
+    }
+
+    /// 胶囊边线上按弧长取点：上边直行、右半圆、下边直行、左半圆。
+    private func perimeterPoint(distance: Double, size: CGSize, perimeter: Double) -> CGPoint {
+        var d = distance.truncatingRemainder(dividingBy: perimeter)
+        if d < 0 { d += perimeter }
+        let r = size.height / 2
+        let straight = size.width - size.height
+        let arc = Double.pi * Double(r)
+        if d < straight {
+            return CGPoint(x: r + CGFloat(d), y: 0.5)
+        } else if d < straight + arc {
+            let angle = -Double.pi / 2 + (d - straight) / Double(r)
+            return CGPoint(x: size.width - r + r * CGFloat(cos(angle)),
+                           y: r + r * CGFloat(sin(angle)))
+        } else if d < straight * 2 + arc {
+            return CGPoint(x: size.width - r - CGFloat(d - straight - arc), y: size.height - 0.5)
+        } else {
+            let angle = Double.pi / 2 + (d - straight * 2 - arc) / Double(r)
+            return CGPoint(x: r + r * CGFloat(cos(angle)),
+                           y: r + r * CGFloat(sin(angle)))
         }
     }
 }
