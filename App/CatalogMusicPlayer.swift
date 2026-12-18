@@ -947,30 +947,44 @@ struct CatalogPlaylistView: View {
                         .font(.headline).lineLimit(1)
                     Text(track?.artist ?? "点下面任意一首开始")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    // 波形：7 根条持续起伏——每根错开相位跟着波形相位走，
-                    // 起伏幅度跟律动量和鼓点走：强段摆得大、弱段摆得小，
-                    // 响度稳住时也一直动，不会动几下就定住；停歌回低位静止。
-                    HStack(alignment: .center, spacing: 3) {
-                        ForEach(0..<7, id: \.self) { i in
-                            let sway = player.isPlaying
-                                ? sin(player.wavePhase + Double(i) * 0.9)
-                                    * (0.10 + player.groove * 0.16)
-                                : 0
-                            let wave = player.isPlaying
-                                ? 0.30 + player.groove * 0.42 + sway
-                                    + player.beatPulse * (i % 2 == 0 ? 0.16 : 0.08)
-                                : 0.18
-                            Capsule()
-                                .fill(ThemeManager.shared.secondaryGradient)
-                                .frame(width: 4, height: max(4, 22 * min(max(wave, 0.12), 1)))
-                        }
-                    }
-                    .frame(height: 22)
-                    .animation(.linear(duration: 0.05), value: player.wavePhase)
-                    .accessibilityHidden(true)
                 }
                 Spacer()
             }
+            // 彩色频率波形（照哥哥发的视频）：整排细条从左到右走彩虹色，
+            // 大多是小点，左边一簇高条上下对称跳，强拍冲得高、弱段落回小点；
+            // 高度跟真实电平律动量和鼓点走，每根错开相位，停歌回一排暗小点。
+            GeometryReader { geo in
+                let count = max(24, Int(geo.size.width / 5.5))
+                HStack(alignment: .center, spacing: 3) {
+                    ForEach(0..<count, id: \.self) { i in
+                        let frac = Double(i) / Double(max(count - 1, 1))
+                        // 主峰在左侧约两成处（视频里高条就在那），另两个小峰在中右。
+                        let mainPeak = exp(-pow((frac - 0.20) / 0.045, 2))
+                        let midPeak = exp(-pow((frac - 0.55) / 0.06, 2)) * 0.35
+                        let sidePeak = exp(-pow((frac - 0.82) / 0.05, 2)) * 0.22
+                        let envelope = mainPeak + midPeak + sidePeak
+                        // 每根自己的相位和伪随机系数，跳起来不整齐划一。
+                        let hash = abs(sin(Double(i) * 12.9898) * 43758.5453)
+                            .truncatingRemainder(dividingBy: 1)
+                        let sway = 0.55 + 0.45 * sin(player.wavePhase * 1.4
+                            + Double(i) * 0.85 + hash * 6.28)
+                        let drive = player.isPlaying
+                            ? 0.15 + player.groove * 0.55 + player.beatPulse * 0.55
+                            : 0
+                        let wave = min(1, envelope * drive * sway
+                            + (player.isPlaying ? hash * player.groove * 0.10 : 0))
+                        Capsule()
+                            .fill(Color(hue: (frac * 1.55).truncatingRemainder(dividingBy: 1),
+                                        saturation: 0.75,
+                                        brightness: player.isPlaying ? 1 : 0.45))
+                            .frame(width: 2.5, height: max(3, 38 * wave))
+                    }
+                }
+                .frame(width: geo.size.width, height: 38)
+            }
+            .frame(height: 38)
+            .animation(.linear(duration: 0.05), value: player.wavePhase)
+            .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Slider(
                     value: Binding(
