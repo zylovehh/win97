@@ -4,25 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- 浏览器上下栏跟页面同色：theme-color 必须等于页面顶/底边缘色，栏才不发黑隔断 -->
-<meta name="theme-color" content="#14121f">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14121f">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#14121f">
+<meta name="theme-color" content="#000000">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#000000">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>壁纸四件套 - 下载</title>
 <meta name="description" content="壁纸匣、壁纸坊、查看器、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13);--edge:#14121f}
+:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13);--edge:#000000}
 html,body{height:100%}
 /* html/body 底色 = theme-color = 页面顶底边缘色，三处同色浏览器栏才连成一片 */
 html{background:var(--edge)}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(160deg,var(--edge) 0%,#191527 18%,#12101e 52%,#171224 82%,var(--edge) 100%);position:relative}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(160deg,#000 0%,#191527 22%,#12101e 52%,#171224 78%,#000 100%);position:relative}
 /* 背景铺进安全区：用 lvh 撑满含浏览器栏的整屏，栏收起展开都不露黑 */
-#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:.72}
+#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:.92}
 /* 顶底边缘渐隐到同色：Safari 采样页面顶/底色染上下栏，边缘同色就无隔断 */
-.edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,var(--edge) 0,rgba(20,18,31,0) 11%,rgba(20,18,31,0) 89%,var(--edge) 100%)}
-.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(12,11,20,.46) 24%,rgba(12,11,20,.28) 68%,rgba(12,11,20,.40))}
+.edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,#000 0,rgba(0,0,0,0) 14%,rgba(0,0,0,0) 86%,#000 100%)}
+.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(8,7,14,.34) 24%,rgba(8,7,14,.16) 68%,rgba(8,7,14,.28))}
 main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
 /* 顶栏：一行小字 + QQ，靠左不对称 */
 header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
@@ -184,10 +184,10 @@ function show(i,anim){
  if(anim&&navigator.vibrate)navigator.vibrate(12);
 }
 document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key==="ArrowRight")show(cur+1,true);if(e.key==="ArrowUp"||e.key==="ArrowLeft")show(cur-1,true)});
-/* 背景：满屏极光光带慢慢流动，没有中间耀斑，弱光不刺眼 */
+/* 背景：满屏极光光带慢慢流动，没有中间耀斑，提亮明显但不刺眼；顶底渐变融入系统黑，浏览器黑栏无隔断 */
 (function(){
  var cv=document.getElementById("prism"),gl=cv.getContext("webgl",{antialias:false});
- if(!gl){cv.style.background="linear-gradient(160deg,#14121f,#1d1830 45%,#14121f)";return}
+ if(!gl){cv.style.background="linear-gradient(160deg,#000,#1d1830 45%,#000)";return}
  var vs="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
  var fs=[
  "precision highp float;uniform vec2 r;uniform float t;uniform vec2 m;uniform vec3 acc;",
@@ -199,19 +199,19 @@ document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key===
  "float w2=sin((st.x*-1.6+st.y*2.6)+sin(st.x*2.4-t*.05)*.8-t*.038);",
  "float w3=sin((st.x*3.4-st.y*1.1)+sin((st.x+st.y)*2.0+t*.04)*.6+t*.03);",
  "float band=w1*.45+w2*.35+w3*.20;",
- "vec3 aur=pal(band*.16+.62+sin(t*.03)*.03);aur=mix(vec3(dot(aur,vec3(.333))),aur,.55);",
- "vec3 col=vec3(.078,.071,.122)+aur*(.10+.075*smoothstep(-.9,.9,band));",
+ "vec3 aur=pal(band*.16+.38+sin(t*.03)*.03);aur=mix(vec3(dot(aur,vec3(.333))),aur,.74);",
+ "vec3 col=vec3(.055,.050,.090)+aur*(.175+.14*smoothstep(-.9,.9,band));",
  /* 边角三团大而淡的色晕慢慢漂，不在中间聚光 */
  "vec2 b1=vec2(-.75+sin(t*.05)*.18,.72+cos(t*.04)*.14);",
  "vec2 b2=vec2(.85+cos(t*.043)*.16,-.68+sin(t*.052)*.15);",
  "vec2 b3=vec2(.55+sin(t*.036+2.)*.20,.85+cos(t*.047)*.12);",
- "col+=vec3(.30,.22,.62)*exp(-pow(length(uv-b1)*1.15,2.))*.16;",
- "col+=acc*exp(-pow(length(uv-b2)*1.25,2.))*.10;",
- "col+=vec3(.10,.38,.42)*exp(-pow(length(uv-b3)*1.35,2.))*.12;",
- "col+=aur*exp(-pow((band-.55)*2.6,2.))*.10;",
+ "col+=vec3(.34,.24,.70)*exp(-pow(length(uv-b1)*1.15,2.))*.24;",
+ "col+=acc*exp(-pow(length(uv-b2)*1.25,2.))*.16;",
+ "col+=vec3(.10,.42,.46)*exp(-pow(length(uv-b3)*1.35,2.))*.19;",
+ "col+=aur*exp(-pow((band-.55)*2.6,2.))*.18;",
  "col+=(hash(gl_FragCoord.xy)-.5)*.012;",
  /* 顶底两行收回同色，跟浏览器栏无缝 */
- "col=mix(vec3(.078,.071,.122),col,smoothstep(0.,.13,st.y)*smoothstep(1.,.87,st.y));",
+ "col=mix(vec3(0.),col,smoothstep(0.,.16,st.y)*smoothstep(1.,.84,st.y));",
  "gl_FragColor=vec4(col,1.);}"].join("");
  function sh(type,src){var o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);return o}
  var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);
