@@ -46,5 +46,63 @@
       "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/50/fa/17/50fa1760-8a36-5cef-93bf-aab5b5257b18/196871766913.jpg/600x600bb.jpg"
     }
   ],
-  "downloadPage": "https://www.zytendies.cc.cd"
+  "downloadPage": "https://www.zytendies.cc.cd",
+  "support": [
+    {
+      "version": "iOS 17.0 – 17.7.x",
+      "direct": false,
+      "tunnel": false,
+      "universal": true,
+      "kernel": true
+    },
+    {
+      "version": "iOS 18.0 – 18.7.1",
+      "direct": false,
+      "tunnel": true,
+      "universal": true,
+      "kernel": true
+    },
+    {
+      "version": "iOS 18.7.2 起",
+      "direct": false,
+      "tunnel": true,
+      "universal": true,
+      "kernel": false
+    },
+    {
+      "version": "iOS 26.0 – 26.1",
+      "direct": true,
+      "tunnel": false,
+      "universal": true,
+      "kernel": false
+    },
+    {
+      "version": "iOS 26.2 – 27.2 beta 2",
+      "direct": true,
+      "tunnel": true,
+      "universal": true,
+      "kernel": false
+    },
+    {
+      "version": "iOS 27.2 beta 3 – 27.2.1",
+      "direct": true,
+      "tunnel": false,
+      "universal": true,
+      "kernel": false
+    },
+    {
+      "version": "iOS 27.3 beta 1 – beta 3",
+      "direct": false,
+      "tunnel": false,
+      "universal": true,
+      "kernel": false
+    },
+    {
+      "version": "iOS 26.7.3",
+      "direct": false,
+      "tunnel": false,
+      "universal": true,
+      "kernel": false
+    }
+  ]
 }

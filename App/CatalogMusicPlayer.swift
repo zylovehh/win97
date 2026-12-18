@@ -1,5 +1,5 @@
 // CatalogMusicPlayer.swift
-// 目录页内置歌单：播包里自带的一首歌 + 用户自己加的本地歌曲。
+// 目录页歌单：服务器配置的歌（下载缓存） + 用户自己加的本地歌曲。
 // 音量默认 10%（用户 2026-12-03 定）：播放器音量初始值就是 0.1，一打开就是 10%，
 // 不是满格；歌单里有音量滑块，随时调大调小，只影响这一次进 App；
 // 音量不存起来，每次进 App 都回到 10%。
@@ -13,23 +13,24 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 歌单里的一首歌：内置歌（包里自带）或本地歌（用户从文件里加进来的）。
+/// 歌单里的一首歌：配置歌（服务器下发、下载缓存）或本地歌（用户从文件里加进来的）。
 struct PlaylistTrack: Identifiable, Equatable {
     let id: String
     var title: String
     var artist: String
     /// 秒；0 表示还不知道（本地歌读不到时长时）。
     var duration: TimeInterval
-    /// 内置歌：包里的文件名（如 "Listening for the Weather-Bic Runga.m4a"）。
+    /// 配置歌：Documents/RemoteMusic/ 缓存里的文件名。
     /// 本地歌：Documents/LocalMusic/ 里的文件名。
     let fileName: String
-    let isBuiltIn: Bool
-    /// 本地歌去重用（文件内容的 SHA256）；内置歌为空。
+    /// 本地歌为 true（能左滑删）；配置歌为 false。
+    let isLocal: Bool
+    /// 本地歌去重用（文件内容的 SHA256）；配置歌为空。
     let sha256: String
-    /// 配置歌的远程地址（version.json 的 music 节）；内置/本地歌为 nil。
+    /// 配置歌的远程地址（version.json 的 music 节）；本地歌为 nil。
     /// 配置歌先下到 Documents/RemoteMusic/ 缓存再播。
     var remoteURL: String? = nil
-    /// 专辑封面地址（配置歌/内置歌）；本地歌优先读文件里自带的封面。
+    /// 专辑封面地址（配置歌）；本地歌优先读文件里自带的封面。
     var artworkURL: String? = nil
 
     /// 时长文案（3:13 这种）；不知道就显示“–:––”。
@@ -41,7 +42,7 @@ struct PlaylistTrack: Identifiable, Equatable {
 }
 
 /// 播放模式：循环播放（默认）、单曲循环、随机播放。点一下换一种，轮着切。
-/// 三种模式对整个歌单都起作用（内置歌 + 本地歌）；每次进 App 都回到默认的循环播放。
+/// 三种模式对整个歌单都起作用（配置歌 + 本地歌）；每次进 App 都回到默认的循环播放。
 enum PlayMode {
     /// 循环播放：一首接一首播，播到最后回到第一首（默认）。
     case repeatAll
@@ -86,21 +87,16 @@ private struct LocalTrackRecord: Codable {
     var sha256: String
 }
 
-/// 目录页的音乐播放器：内置一首歌 + 本地歌，播完自动下一首，循环播。
+/// 目录页的音乐播放器：配置歌 + 本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
 final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
-    /// 内置歌单（包里自带的一首，真名真歌手）。
-    /// 时长先写实测值（Listening for the Weather 208 秒），启动后从文件里再读一遍校对。
-    @Published private(set) var builtInTracks: [PlaylistTrack] = [
-        PlaylistTrack(id: "builtin-bmf", title: "BMF", artist: "SZA", duration: 180, fileName: "BMF-SZA.mp3", isBuiltIn: true, sha256: "", artworkURL: "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/50/fa/17/50fa1760-8a36-5cef-93bf-aab5b5257b18/196871766913.jpg/600x600bb.jpg"),
-    ]
     /// 服务器配置的歌曲（version.json 的 music 节，打开 App 拉到存本地）；
-    /// 排在歌单最前面，同名同歌手的内置歌被它顶掉不重复。
-    /// 没配置时为空，歌单就用内置歌兜底（BMF 等）。
+    /// 排在歌单最前面，没缓存的先下载到本地再播。
+    /// 没拉到配置时用兜底歌（BMF），同样走下载缓存，包里不再带歌。
     @Published private(set) var configTracks: [PlaylistTrack] = []
     /// 用户加的本地歌（Documents/LocalMusic/ 里）。
     @Published private(set) var localTracks: [PlaylistTrack] = []
@@ -157,13 +153,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
     private var lastResumeSaveAt = Date.distantPast
 
-    /// 全部歌：配置歌在前，内置歌（同名的被配置歌顶掉）在中，本地歌在后。
-    var allTracks: [PlaylistTrack] {
-        let configKeys = Set(configTracks.map { "\($0.title)|\($0.artist)" })
-        return configTracks
-            + builtInTracks.filter { !configKeys.contains("\($0.title)|\($0.artist)") }
-            + localTracks
-    }
+    /// 全部歌：配置歌在前，本地歌在后。
+    var allTracks: [PlaylistTrack] { configTracks + localTracks }
 
     /// 配置歌缓存文件夹：Documents/RemoteMusic/，不存在就建一个。
     private var remoteMusicDir: URL {
@@ -179,7 +170,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let ext = (URL(string: t.url)?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "mp3"
             return PlaylistTrack(id: "config-\(i)-\(t.title)", title: t.title, artist: t.artist,
                                  duration: t.duration ?? 0, fileName: "config-\(i).\(ext)",
-                                 isBuiltIn: false, sha256: "", remoteURL: t.url, artworkURL: t.artwork)
+                                 isLocal: false, sha256: "", remoteURL: t.url, artworkURL: t.artwork)
         }
     }
 
@@ -201,7 +192,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         loadConfigTracks()
         loadLocalTracks()
         // 打开 App 拉一次服务器配置（version.json），拉到新歌单就刷新；
-        // 拉不到就用本地存的/内置歌兜底，不挡播放。
+        // 拉不到就用本地存的/兜底歌，不挡播放。
         Task { [weak self] in
             _ = await UpdateChecker.fetchRemoteVersion()
             self?.loadConfigTracks()
@@ -213,9 +204,6 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.saveResumeState() }
         }
-        // 内置歌的时长以文件里实际读到的为准（写死的 211 只是先顶着，
-        // 读不到就继续用它俩，不让歌单里出现“–:––”）。
-        Task { [weak self] in await self?.refreshBuiltInDurations() }
     }
 
     deinit {
@@ -455,15 +443,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         }
     }
 
-    /// 一首歌的音频文件地址：内置歌走包里，本地歌走 Documents/LocalMusic/。
+    /// 一首歌的音频文件地址：配置歌走缓存，本地歌走 Documents/LocalMusic/。
     private func url(for track: PlaylistTrack) -> URL? {
         if track.remoteURL != nil {
             return remoteMusicDir.appendingPathComponent(track.fileName)
-        }
-        if track.isBuiltIn {
-            return Bundle.main.url(
-                forResource: (track.fileName as NSString).deletingPathExtension,
-                withExtension: (track.fileName as NSString).pathExtension)
         }
         return localMusicDir.appendingPathComponent(track.fileName)
     }
@@ -579,20 +562,6 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         maybeSaveResume()
     }
 
-    // MARK: - 内置歌时长
-
-    /// 从包里实际读一首内置歌的时长，读到就替换写死的那个数，读不到就留着写死的。
-    private func refreshBuiltInDurations() async {
-        for i in builtInTracks.indices {
-            let track = builtInTracks[i]
-            guard let url = url(for: track) else { continue }
-            let (_, _, duration) = await Self.readMetadata(for: url)
-            if duration > 0, abs(duration - track.duration) > 1 {
-                builtInTracks[i].duration = duration
-            }
-        }
-    }
-
     /// 读一个音频文件的歌名/歌手/时长（读不到的返回 nil/0，调用方用文件名顶上）。
     /// 注意：这里不用 asset.load(KeyPath) 那套异步取法——它在真机编译器上会报
     /// “failed to produce diagnostic” 编不过；本地文件直接读属性就能拿到，
@@ -612,6 +581,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     // MARK: - 本地歌（Documents/LocalMusic/）
 
+    /// 本地歌记录转歌单条目（三处共用，别再各写一份）。
+    private func refreshLocalTracks() {
+        localTracks = localRecords.map {
+            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
+                          fileName: $0.fileName, isLocal: true, sha256: $0.sha256)
+        }
+    }
+
     /// 启动时读本地歌索引：文件没了的条目直接清掉（播到时也不用再跳过），
     /// 索引文件坏了就当没有本地歌，不崩。
     private func loadLocalTracks() {
@@ -629,10 +606,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         } else {
             localRecords = records
         }
-        localTracks = localRecords.map {
-            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
-                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
-        }
+        refreshLocalTracks()
     }
 
     private func saveLocalIndex() {
@@ -688,35 +662,29 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                                       title: title, artist: artist, duration: duration, sha256: hash)
         localRecords.append(record)
         saveLocalIndex()
-        localTracks = localRecords.map {
-            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
-                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
-        }
+        refreshLocalTracks()
         return "已加进歌单。"
     }
 
     /// 左滑删一首本地歌：从歌单里拿掉，文件也从 Documents/LocalMusic/ 里删掉；
-    /// 正在播的那首被删了就停掉（点别的歌再播）。内置歌不让删（包里自带的，删了就没了）。
+    /// 正在播的那首被删了就停掉（点别的歌再播）。配置歌不让删。
     func removeLocalSong(_ track: PlaylistTrack) {
-        guard !track.isBuiltIn else { return }
+        guard track.isLocal else { return }
         if currentTrack?.id == track.id { stop() }
         if let record = localRecords.first(where: { $0.id == track.id }) {
             try? FileManager.default.removeItem(at: localMusicDir.appendingPathComponent(record.fileName))
         }
         localRecords.removeAll { $0.id == track.id }
         saveLocalIndex()
-        localTracks = localRecords.map {
-            PlaylistTrack(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration,
-                          fileName: $0.fileName, isBuiltIn: false, sha256: $0.sha256)
-        }
+        refreshLocalTracks()
     }
 
 }
 
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
-/// 歌单：第一个正在播放卡里带播放控制（循环播放 / 上一曲 / 暂停 / 下一曲），下面是内置歌单
-/// （内置一首 + 本地歌合一组，本地歌左滑能删、内置歌不给删）、
+/// 歌单：第一个正在播放卡里带播放控制（循环播放 / 上一曲 / 暂停 / 下一曲），下面是歌单
+/// （配置歌 + 本地歌合一组，本地歌左滑能删、配置歌不给删）、
 /// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
     @ObservedObject var player: CatalogMusicPlayer
@@ -732,17 +700,17 @@ struct CatalogPlaylistView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
                 }
-                // 内置歌单：内置一首在前，本地歌在后，合在一组里；
+                // 歌单：配置歌在前，本地歌在后，合在一组里；
                 // 本地歌下面那行小字还标“本地歌曲”，能认出来。
-                // 左滑删除只给本地歌：内置一首不给删。
-                Section("内置歌单") {
+                // 左滑删除只给本地歌：配置歌不给删。
+                Section("歌单") {
                     ForEach(player.allTracks) { track in
-                        if track.isBuiltIn {
+                        if !track.isLocal {
                             trackRow(track)
                         } else {
                             trackRow(track)
                                 // 左滑删除：往左一滑出红色的“删除”，点一下（或滑到底）就删掉，
-                                // 文件也一起删；删光了本地歌，这组里就只剩内置一首。
+                                // 文件也一起删；删光了本地歌，这组里就只剩配置歌。
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
                                         player.removeLocalSong(track)
@@ -850,7 +818,7 @@ struct CatalogPlaylistView: View {
 
     /// 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
     /// 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
-    /// 对整个歌单都起作用（内置歌 + 本地歌），放在正在播放卡里。
+    /// 对整个歌单都起作用（配置歌 + 本地歌），放在正在播放卡里。
     /// 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
     /// 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
     private var playbackControls: some View {

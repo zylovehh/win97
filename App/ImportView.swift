@@ -2005,35 +2005,8 @@ private struct LiquidGlassCard: ViewModifier {
 /// 版本对照表：三个安装方式在各系统版本上的支持情况（✓ 能用，✕ 不能用）。
 /// 点“版本范围”按钮时从按钮上方冒出来的小窗里显示这个表。
 struct VersionRangeTableView: View {
-    /// 一行：系统版本 + 直刷/隧道/通用/内核四格是否支持。
-    private struct Row: View {
-        let version: String
-        let direct: Bool
-        let tunnel: Bool
-        let universal: Bool
-        let kernel: Bool
-        var body: some View {
-            HStack(spacing: 0) {
-                Text(version)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                mark(direct).frame(width: 44)
-                mark(tunnel).frame(width: 44)
-                mark(universal).frame(width: 44)
-                mark(kernel).frame(width: 44)
-            }
-            .font(.subheadline)
-            .padding(.vertical, 7)
-            Divider()
-        }
-        @ViewBuilder
-        private func mark(_ ok: Bool) -> some View {
-            if ok {
-                Text("✓").foregroundStyle(.green).fontWeight(.bold)
-            } else {
-                Text("✕").foregroundStyle(.red).fontWeight(.bold)
-            }
-        }
-    }
+    /// 表格行：优先服务器配置（version.json 的 support 节），没拉到用内置表。
+    var rows: [SupportRangeRow] = MirrorConfig.support
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2046,14 +2019,18 @@ struct VersionRangeTableView: View {
             }
             .font(.subheadline).foregroundStyle(.secondary)
             Divider()
-            Row(version: "iOS 17.0 – 17.7.x", direct: false, tunnel: false, universal: true, kernel: true)
-            Row(version: "iOS 18.0 – 18.7.1", direct: false, tunnel: true, universal: true, kernel: true)
-            Row(version: "iOS 18.7.2 起", direct: false, tunnel: true, universal: true, kernel: false)
-            Row(version: "iOS 26.0 – 26.1", direct: true, tunnel: false, universal: true, kernel: false)
-            Row(version: "iOS 26.2 – 27.2 beta 2", direct: true, tunnel: true, universal: true, kernel: false)
-            Row(version: "iOS 27.2 beta 3 – 27.2.1", direct: true, tunnel: false, universal: true, kernel: false)
-            Row(version: "iOS 27.3 beta 1 – beta 3", direct: false, tunnel: false, universal: true, kernel: false)
-            Row(version: "iOS 26.7.3", direct: false, tunnel: false, universal: true, kernel: false)
+            ForEach(rows) { row in
+                HStack(spacing: 0) {
+                    Text(row.version).frame(maxWidth: .infinity, alignment: .leading)
+                    mark(row.direct).frame(width: 44)
+                    mark(row.tunnel).frame(width: 44)
+                    mark(row.universal).frame(width: 44)
+                    mark(row.kernel).frame(width: 44)
+                }
+                .font(.subheadline)
+                .padding(.vertical, 7)
+                Divider()
+            }
             Text("通用通道在 iOS 26/27 上未真机实测。")
                 .font(.caption).foregroundStyle(.secondary)
                 .padding(.top, 8)
@@ -2061,5 +2038,14 @@ struct VersionRangeTableView: View {
         .padding()
         .frame(width: min(348, UIScreen.main.bounds.width - 32))
         .modifier(LiquidGlassCard(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func mark(_ ok: Bool) -> some View {
+        if ok {
+            Text("✓").foregroundStyle(.green).fontWeight(.bold)
+        } else {
+            Text("✕").foregroundStyle(.red).fontWeight(.bold)
+        }
     }
 }

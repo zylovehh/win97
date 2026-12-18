@@ -114,9 +114,6 @@ final class AppState: ObservableObject {
     }
     /// 每个包记住的转换选择：描述符 UUID → true 转、false 按原样。记在 UserDefaults。
     private let convertChoiceKey = "win97-convert-choices"
-    /// 这台设备的身份（UDID、iOS 版本、build）。读不到时为 nil，
-    /// 界面显示"设备版本读不到"，安装按 fail closed 走备份路。
-    @Published var deviceInfo: BackupFFI.DeviceInfo?
 
     // MARK: - 备料缓存（V1.46，待补一：备料时机）
 
@@ -156,19 +153,6 @@ final class AppState: ObservableObject {
         let version = UIDevice.current.systemVersion
         let major = Int(version.split(separator: ".").first ?? "0") ?? 0
         return major >= 27
-    }
-
-    /// 读一次设备身份（只读不写）。隧道/配对不通就置空，不抛错——
-    /// 调用方按"读不到"处理，不拿旧值冒充。
-    func refreshDeviceInfo() async {
-        guard hasPairingFile else { deviceInfo = nil; return }
-        do {
-            deviceInfo = try await BackupFFI.deviceInfo(
-                pairingPath: pairingFileURL.path,
-                log: { InstallLog.shared.append($0) })
-        } catch {
-            deviceInfo = nil
-        }
     }
 
     private let zip = ZipFoundationAdapter()

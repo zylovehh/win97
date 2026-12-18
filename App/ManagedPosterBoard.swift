@@ -154,13 +154,6 @@ enum ManagedPosterBoard {
         return decoded
     }
 
-    /// 诊断用：三本账各自的条数（只读不写）。
-    static func recordCounts() -> (remote: Int, package: Int, names: Int) {
-        (loadRecords(key: remoteRecordsKey).count,
-         loadRecords(key: packageRecordsKey).count,
-         loadWallpaperNames().count)
-    }
-
     private static func appendError(_ error: inout String?, _ text: String) {
         error = (error.map { $0 + "；" } ?? "") + text
     }

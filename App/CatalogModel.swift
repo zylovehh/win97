@@ -131,7 +131,7 @@ enum MirrorConfig {
     }
     /// 目录歌曲（服务器配置）：version.json 的 music 节，歌名/歌手/地址。
     /// 打开 App 拉到就存本地；以后换歌只改服务器配置，不用发新版。
-    /// 没配置/拉不到时歌单用内置歌兜底（BMF 等）。
+    /// 没拉到配置时用下面这首兜底，同样走下载缓存，不再打包进 App。
     /// 下载页地址：优先读服务器 version.json 里 downloadPage 那节
     /// （每次打开 App 查更新时拉到就存本地），拉不到用根地址兜底。
     /// 以后换下载地址只改服务器配置，群友不用更新 App。
@@ -140,13 +140,37 @@ enum MirrorConfig {
         let saved = UserDefaults.standard.string(forKey: "win97-download-page") ?? ""
         return saved.hasPrefix("https://") ? saved : fallbackDownloadPage
     }
+    static let fallbackMusic = [MusicConfigTrack(
+        title: "BMF", artist: "SZA",
+        url: "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/BMF-SZA.mp3",
+        duration: 180,
+        artwork: "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/50/fa/17/50fa1760-8a36-5cef-93bf-aab5b5257b18/196871766913.jpg/600x600bb.jpg")]
     static var music: [MusicConfigTrack] {
         guard let data = UserDefaults.standard.data(forKey: "win97-music-tracks"),
-              let tracks = try? JSONDecoder().decode([MusicConfigTrack].self, from: data) else { return [] }
-        return tracks.filter { !$0.title.isEmpty && $0.url.hasPrefix("https://") }
+              let tracks = try? JSONDecoder().decode([MusicConfigTrack].self, from: data) else { return fallbackMusic }
+        let valid = tracks.filter { !$0.title.isEmpty && $0.url.hasPrefix("https://") }
+        return valid.isEmpty ? fallbackMusic : valid
+    }
+    /// 版本对照表（服务器配置）：version.json 的 support 节。
+    /// 拉到就存本地，以后支持范围变了只改配置；没拉到用内置表兜底。
+    static let fallbackSupport: [SupportRangeRow] = [
+        .init(version: "iOS 17.0 – 17.7.x", direct: false, tunnel: false, universal: true, kernel: true),
+        .init(version: "iOS 18.0 – 18.7.1", direct: false, tunnel: true, universal: true, kernel: true),
+        .init(version: "iOS 18.7.2 起", direct: false, tunnel: true, universal: true, kernel: false),
+        .init(version: "iOS 26.0 – 26.1", direct: true, tunnel: false, universal: true, kernel: false),
+        .init(version: "iOS 26.2 – 27.2 beta 2", direct: true, tunnel: true, universal: true, kernel: false),
+        .init(version: "iOS 27.2 beta 3 – 27.2.1", direct: true, tunnel: false, universal: true, kernel: false),
+        .init(version: "iOS 27.3 beta 1 – beta 3", direct: false, tunnel: false, universal: true, kernel: false),
+        .init(version: "iOS 26.7.3", direct: false, tunnel: false, universal: true, kernel: false),
+    ]
+    static var support: [SupportRangeRow] {
+        guard let data = UserDefaults.standard.data(forKey: "win97-support-rows"),
+              let rows = try? JSONDecoder().decode([SupportRangeRow].self, from: data),
+              !rows.isEmpty, rows.allSatisfy({ !$0.version.isEmpty }) else { return fallbackSupport }
+        return rows
     }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
@@ -166,6 +190,11 @@ enum MirrorConfig {
            let data = try? JSONEncoder().encode(music) {
             UserDefaults.standard.set(data, forKey: "win97-music-tracks")
         }
+        if let support, !support.isEmpty,
+           support.allSatisfy({ !$0.version.isEmpty }),
+           let data = try? JSONEncoder().encode(support) {
+            UserDefaults.standard.set(data, forKey: "win97-support-rows")
+        }
     }
 }
 
@@ -178,6 +207,16 @@ struct MusicConfigTrack: Codable, Equatable {
     var duration: Double?
     /// 专辑封面地址；没写就读音频文件里自带的，再没有转盘显示音符。
     var artwork: String?
+}
+
+/// 版本对照表一行（version.json 的 support 节）：系统版本 + 四种方式是否支持。
+struct SupportRangeRow: Codable, Equatable, Identifiable {
+    var version: String
+    var direct: Bool
+    var tunnel: Bool
+    var universal: Bool
+    var kernel: Bool
+    var id: String { version }
 }
 
 enum MirrorRoutes {

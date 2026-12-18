@@ -96,24 +96,12 @@ final class VPNManager: ObservableObject {
         }
     }
 
-    /// 关闭：停掉隧道。用户亲手关过就记下，自动连不再碰。
+    /// 关闭：停掉隧道。用户亲手关过就记下。
     func stop() {
         lastError = ""
         userStopped = true
         manager?.connection.stopVPNTunnel()
         refreshStatus()
-    }
-
-    /// 进状态页自动连：没连上、也没正在连/正在断，而且这次会话里用户没亲手
-    /// 关过，就自动开。第一次会弹系统授权提示，点“允许”后隧道直接连上。
-    func autoConnectIfNeeded() {
-        guard !userStopped else { return }
-        switch status {
-        case .connected, .connecting, .disconnecting, .reasserting:
-            return
-        default:
-            Task { await start() }
-        }
     }
 
     private func refreshStatus() {
