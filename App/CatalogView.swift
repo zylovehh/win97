@@ -826,27 +826,6 @@ struct CatalogView: View {
             .frame(height: 42)
         }
         .frame(maxWidth: .infinity)
-        .background {
-            // 分类栏底只用当前主题背景色，跟标题栏背景同色融合；
-            // 不垫深色磨砂、不描底边线，上下边渐隐，免得标题栏下边
-            // 横着一条黑蒙版似的硬边。封面穿过去仍被底色盖住大半，
-            // 分类字清楚；换主题跟着换。
-            // 只取背景顶色一色平铺：整屏渐变的底色压进这 42pt 高的一条
-            // 会比标题栏暗一截，正是那条黑带。默认主题背景是深蓝，
-            // 跟主题定义里的灰蓝对不上，单独对齐深蓝底。
-            (ThemeManager.shared.themeID == .default
-                ? Color(hex: "#0C1734")
-                : ThemeManager.shared.colors(for: .dark).backgroundTop)
-            .opacity(0.88)
-            .mask {
-                LinearGradient(
-                    stops: [.init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.18),
-                            .init(color: .black, location: 0.82),
-                            .init(color: .clear, location: 1)],
-                    startPoint: .top, endPoint: .bottom)
-            }
-        }
     }
 
     /// 管理员行：只有登入的管理员能看到。跟搜索一起进滚动内容，上滑滑走。
@@ -1480,10 +1459,10 @@ struct InlineVideoCover: UIViewRepresentable {
 /// 标题栏圆钮和卡片圆钮共用：玻璃底透出壁纸，不再是全黑实心。
 private struct LiquidGlassCircle: ViewModifier {
     func body(content: Content) -> some View {
-        // 标题栏/卡片圆钮都是按钮：玻璃必须静态（interactive=false），
-        // 不挂拖动手势、系统玻璃不带交互，免得抢点按——左上角切换钮
-        // 真机失效就是它还开着交互。样子不变：清透折射 + 静态亮弧。
-        content.liquidGlassButton(Circle(), interactive: false)
+        // 标题栏圆钮不用系统玻璃：glassEffect 会抢点按，左上角切换钮
+        // 修了多次仍失效。改静止半透圆底，点按必达。
+        content.background(Circle().fill(.white.opacity(0.14)))
+            .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
     }
 }
 
@@ -1499,7 +1478,8 @@ private struct LiquidGlassSegmented: ViewModifier {
     func body(content: Content) -> some View {
         // 分段条里边是两个按钮：外框玻璃同样静态，不抢里边按钮的点按，
         // 边缘亮弧照常游移。
-        content.liquidGlassButton(Capsule(), interactive: false, wandering: true)
+        content.background(Capsule().fill(.white.opacity(0.12)))
+            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
     }
 }
 
