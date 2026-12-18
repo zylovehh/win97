@@ -931,8 +931,8 @@ struct CatalogView: View {
                 // 顶边上移把胶囊包进窗口，胶囊（已变圆形 ×）落在
                 // 窗口右上角里边。面板自己挡点按，不漏到下边封面上。
                 shortcutPanel
-                    // 下移 1：圆圈 × 顶边跟原胶囊同高（胶囊顶在栏内 5 处，
-                    // 面板顶 1 + 内边距 4 = 5），展开缩回位置不跳。
+                    // 下移 1：面板顶边贴着分类栏顶，包住原胶囊的位置；
+                    // 圆圈 × 往里收，跟面板 R 角留出空隙，不跟弯重合。
                     .offset(y: 1)
                     .transition(reduceMotion ? .opacity
                                 : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
@@ -1000,8 +1000,8 @@ struct CatalogView: View {
     private var shortcutPanel: some View {
         VStack(spacing: 8) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
-            // 圆圈贴面板 R 角：面板圆角 20、圆圈半径 16，右上各留 4
-            // 正好同心，沿着弯均匀贴住，不悬空。× 是面板自己的按钮，
+            // 圆圈往里收：离面板上边 10、右边 12，跟 R 角的弯留出
+            // 一圈空隙，两条弧分得开、不重合。× 是面板自己的按钮，
             // 面板挡点按也不怕点不到。
             HStack {
                 HStack(spacing: 6) {
@@ -1029,9 +1029,8 @@ struct CatalogView: View {
                 .buttonStyle(PolishPressStyle())
                 .accessibilityLabel("收起导航栏")
             }
-            // 右边探出内边距 8：圆圈离面板右边缘只剩 4，贴住 R 角；
-            // 顶行靠上排，圆圈离面板上边缘也是 4（内边距顶 4）。
-            .padding(.trailing, -8)
+            // 不往外探：圆圈右边留足内边距 12、上边留 10，
+            // 跟面板 R 角分开，不贴不重合。
             .frame(height: 42, alignment: .top)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
@@ -1040,7 +1039,7 @@ struct CatalogView: View {
             } else {
                 // 竖列两列：默认十项排五行；自定义多了往下加行，不挤名字。
                 // 每项图标在左、名字横排在右。
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 10) {
                     ForEach(selectedShortcuts) { destination in
                         // 小药丸：整颗胶囊，上次用的白填充深字 + 底部白点指示，
                         // 其余毛玻璃半透白字；纵向两列排开往下展开。
@@ -1070,7 +1069,8 @@ struct CatalogView: View {
                             }
                             .foregroundStyle(active ? Color.black.opacity(0.85) : .white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            // 药丸加高：面板整体拉长，展开底边往下多探一截。
+                            .frame(height: 54)
                             .background {
                                 if active {
                                     Capsule().fill(.white.opacity(0.94))
@@ -1099,33 +1099,17 @@ struct CatalogView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, 12)
+        // 顶留 10：圆圈 × 离面板上边有空隙，不跟 R 角重合。
+        .padding(.top, 10)
+        .padding(.bottom, 16)
         .frame(width: shortcutPanelWidth)
-        // 磨砂底别太透：系统磨砂材质打底，再压一层深色，
-        // 盖住下边封面只透一点颜色，字清楚；不挂大阴影免得掉帧。
-        // 背景挡点按：展开时分类栏被面板盖住，点面板空处不漏到分类上。
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(LinearGradient(
-                            stops: [.init(color: .black.opacity(0.52), location: 0),
-                                    .init(color: .black.opacity(0.44), location: 0.22),
-                                    .init(color: .black.opacity(0.40), location: 1)],
-                            startPoint: .top, endPoint: .bottom))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
-                                             startPoint: .top, endPoint: .bottom))
-                )
-        }
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.28), lineWidth: 1)
-            .allowsHitTesting(false))
+        // 苹果那种玻璃：不是清透款，是磨砂款——没那么透，
+        // 底下封面只透出糊开的颜色，边缘带折射和高光，字清楚。
+        // 面板自己挡点按，点空处不漏到下边分类和封面上。
+        .modifier(FrostedGlassPanel())
         .contentShape(RoundedRectangle(cornerRadius: 20))
-        // 面板右边缘离屏边 6 + 圆圈贴角留 4 = 10，正好对齐原胶囊右端。
+        // 面板右边缘离屏边留 6，圆圈在面板里边再收 12，
+        // 跟 R 角的弯分开，不重合。
         .padding(.trailing, 6)
     }
 
@@ -1976,6 +1960,34 @@ private struct LiquidGlassCircle: ViewModifier {
 private struct SegmentSelectedBackground: View {
     var body: some View {
         LiquidGlassFill(shape: Capsule())
+    }
+}
+
+/// 导航栏展开面板的玻璃：苹果磨砂款，不是清透款。
+/// iOS 26+ 用系统磨砂玻璃，底下只透糊开的颜色，边缘自带折射；
+/// 再叠一层静态透镜高光和厚度内沿，折射感更明显。
+/// 静态版不挂手势，里边十项按钮点按不受影响。
+/// 低版本回退系统磨砂材质压一层深色，透度接近，字照样清楚。
+private struct FrostedGlassPanel: ViewModifier {
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+            } else {
+                content.background {
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(.regularMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .fill(LinearGradient(
+                                    stops: [.init(color: .black.opacity(0.46), location: 0),
+                                            .init(color: .black.opacity(0.38), location: 1)],
+                                    startPoint: .top, endPoint: .bottom))
+                        )
+                }
+            }
+        }
+        .lensGlass(RoundedRectangle(cornerRadius: 20), interactive: false, rimmed: true)
     }
 }
 
