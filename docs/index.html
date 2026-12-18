@@ -13,16 +13,16 @@
 <meta name="description" content="壁纸匣、壁纸坊、查看器、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13);--edge:#000000}
+:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.72);--line:rgba(242,241,237,.13);--edge:#000000}
 html,body{height:100%}
 /* html/body 底色 = theme-color = 页面顶底边缘色，三处同色浏览器栏才连成一片 */
 html{background:var(--edge)}
 body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(160deg,#000 0%,#10101e 45%,#000 100%);position:relative}
 /* 背景铺进安全区：用 lvh 撑满含浏览器栏的整屏，栏收起展开都不露黑 */
-#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:1}
+#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:.84}
 /* 顶底边缘渐隐到同色：Safari 采样页面顶/底色染上下栏，边缘同色就无隔断 */
 .edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,#000 0,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 76%,#000 100%)}
-.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(0,16,6,.46) 0%,rgba(0,16,6,.20) 55%,rgba(0,16,6,.08) 100%),linear-gradient(180deg,rgba(0,20,8,.34) 0%,rgba(0,20,8,.06) 42%,rgba(0,20,8,.22) 100%)}
+.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(0,14,5,.60) 0%,rgba(0,14,5,.34) 55%,rgba(0,14,5,.16) 100%),linear-gradient(180deg,rgba(0,18,7,.40) 0%,rgba(0,18,7,.14) 42%,rgba(0,18,7,.30) 100%)}
 main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
 /* 顶栏：一行小字 + QQ，靠左不对称 */
 header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
@@ -34,7 +34,7 @@ header .qq:active{color:var(--ink)}
 /* 索引列表：发丝线分行，不是卡片不是坞 */
 .index{border-top:1px solid var(--line)}
 .row{border-bottom:1px solid var(--line)}
-.row>button{width:100%;display:flex;align-items:center;gap:16px;padding:19px 2px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;opacity:.62;transition:opacity .35s ease,padding .35s cubic-bezier(.22,1,.36,1)}
+.row>button{width:100%;display:flex;align-items:center;gap:16px;padding:19px 2px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;opacity:.8;text-shadow:0 1px 12px rgba(0,0,0,.55);transition:opacity .35s ease,padding .35s cubic-bezier(.22,1,.36,1)}
 .row .tick{flex:none;width:7px;height:7px;border-radius:50%;opacity:.85}
 .row .nm{font-size:23px;font-weight:750;letter-spacing:.02em;white-space:nowrap}
 .row .ds{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -217,12 +217,12 @@ document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key===
  "  vec3 spec=hsv(hue,.92,1.);",
  "  vec3 spec2=hsv(fract(hue-.045),.9,1.);",
  "  float li=max(dot(n,normalize(vec3(-.6,.8,.7))),0.);",
- "  float grad=smoothstep(1.4,-1.6,pos.y); col=mix(col,(spec*.035+spec2*.17)*(0.3+grad*1.25),.92);",
- "  col+=spec*fres*.95+vec3(.8,1.,.85)*pow(fres,3.)*.55+vec3(.75,1.,.82)*pow(li,3.)*.22;",
+ "  float grad=smoothstep(1.4,-1.6,pos.y); col=mix(col,(spec*.02+spec2*.10)*(0.3+grad*1.15),.92);",
+ "  col+=spec*fres*.6+vec3(.8,1.,.85)*pow(fres,3.)*.34+vec3(.75,1.,.82)*pow(li,3.)*.14;",
  "  col+=spec*pow(max(dot(reflect(-normalize(vec3(-.6,.8,.7)),n),v),0.),24.)*.8;",
  " }",
- " col+=hsv(.375,.95,1.)*glowAcc*1.45;",
- " float band=exp(-abs(st.y-.205)*26.)*exp(-abs(st.x-.5)*1.7); float halo=exp(-abs(st.y-.185)*7.)*exp(-abs(st.x-.5)*1.15); col+=vec3(.92,1.,.94)*band*1.15+vec3(.15,.95,.38)*halo*.55;",
+ " col+=hsv(.375,.95,1.)*glowAcc*1.0;",
+ " float band=exp(-abs(st.y-.205)*26.)*exp(-abs(st.x-.5)*1.7); float halo=exp(-abs(st.y-.185)*7.)*exp(-abs(st.x-.5)*1.15); col+=vec3(.92,1.,.94)*band*.72+vec3(.15,.95,.38)*halo*.34;",
  " col+=(hash(gl_FragCoord.xy)-.5)*.008;",
  " col=mix(vec3(0.),col,smoothstep(0.,.13,st.y)*smoothstep(1.,.90,st.y));",
  " gl_FragColor=vec4(col,1.);}"].join("");
