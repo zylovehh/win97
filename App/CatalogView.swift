@@ -1034,11 +1034,12 @@ struct CatalogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
             } else {
-                // 展开项目两排：两列往下排，白字左对齐，不套药丸底；
-                // 选中那项整颗白底深字。自定义勾多了封顶、里边自己滑。
+                // 展开项目两排：两列往下排，字少的在上边、字多的在下边，
+                // 白字左对齐，不套药丸底；选中那项整颗白底深字。
+                // 自定义勾多了封顶、里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 14) {
-                    ForEach(selectedShortcuts) { destination in
+                    ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
                             openShortcut(destination)
