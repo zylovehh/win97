@@ -921,7 +921,9 @@ struct CatalogView: View {
                 // 也看不见），胶囊（已变圆形 ×）落在窗口右上角里边，
                 // 跟网页里展开包住胶囊一样。面板自己挡点按，不漏到分类上。
                 shortcutPanel
-                    .offset(y: -5)
+                    // 下移 1：圆圈 × 顶边跟原胶囊同高（胶囊顶在栏内 5 处，
+                    // 面板顶 1 + 内边距 4 = 5），展开缩回位置不跳。
+                    .offset(y: 1)
                     .transition(reduceMotion ? .opacity
                                 : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
             }
@@ -980,8 +982,10 @@ struct CatalogView: View {
     /// 还便宜）。默认十项五列两排，底下自定义入口。
     private var shortcutPanel: some View {
         VStack(spacing: 8) {
-            // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子，位置对齐
-            // 原胶囊右端）。× 是面板自己的按钮，面板挡点按也不怕点不到。
+            // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
+            // 圆圈贴面板 R 角：面板圆角 20、圆圈半径 16，右上各留 4
+            // 正好同心，沿着弯均匀贴住，不悬空。× 是面板自己的按钮，
+            // 面板挡点按也不怕点不到。
             HStack {
                 Text("导航栏")
                     .font(.subheadline.weight(.semibold))
@@ -1005,7 +1009,10 @@ struct CatalogView: View {
                 .buttonStyle(PolishPressStyle())
                 .accessibilityLabel("收起导航栏")
             }
-            .frame(height: 42)
+            // 右边探出内边距 8：圆圈离面板右边缘只剩 4，贴住 R 角；
+            // 顶行靠上排，圆圈离面板上边缘也是 4（内边距顶 4）。
+            .padding(.trailing, -8)
+            .frame(height: 42, alignment: .top)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
@@ -1051,7 +1058,7 @@ struct CatalogView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 5)
+        .padding(.top, 4)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         // 透玻璃但不卡：半透深底 + 一层白渐变高光，不用实时模糊、
@@ -1074,7 +1081,8 @@ struct CatalogView: View {
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.28), lineWidth: 1)
             .allowsHitTesting(false))
         .contentShape(RoundedRectangle(cornerRadius: 20))
-        .padding(.horizontal, 8)
+        // 面板右边缘离屏边 6 + 圆圈贴角留 4 = 10，正好对齐原胶囊右端。
+        .padding(.horizontal, 6)
     }
 
     private func openShortcut(_ destination: ShortcutDestination) {
