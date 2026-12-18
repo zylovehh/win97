@@ -17,12 +17,12 @@
 html,body{height:100%}
 /* html/body 底色 = theme-color = 页面顶底边缘色，三处同色浏览器栏才连成一片 */
 html{background:var(--edge)}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(160deg,#000 0%,#10101e 45%,#000 100%);position:relative}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(180deg,#000 0%,#020713 38%,#01040d 68%,#000 100%);position:relative}
 /* 背景铺进安全区：用 lvh 撑满含浏览器栏的整屏，栏收起展开都不露黑 */
-#prism{position:fixed;inset:-4%;z-index:0;width:108%;height:108lvh;opacity:.72;filter:blur(12px) saturate(1.05);transform:scale(1.06)}
+#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:1}
 /* 顶底边缘渐隐到同色：Safari 采样页面顶/底色染上下栏，边缘同色就无隔断 */
-.edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,#000 0,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 76%,#000 100%)}
-.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(0,14,5,.60) 0%,rgba(0,14,5,.34) 55%,rgba(0,14,5,.16) 100%),linear-gradient(180deg,rgba(0,18,7,.40) 0%,rgba(0,18,7,.14) 42%,rgba(0,18,7,.30) 100%)}
+.edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,#000 0,rgba(0,0,0,0) 16%,rgba(0,0,0,0) 68%,rgba(0,0,0,.72) 88%,#000 100%)}
+.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,rgba(0,0,0,.42) 0%,rgba(0,0,0,0) 26%,rgba(0,0,0,0) 72%,rgba(0,0,0,.5) 100%)}
 main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
 /* 顶栏：一行小字 + QQ，靠左不对称 */
 header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
@@ -184,47 +184,39 @@ function show(i,anim){
  if(anim&&navigator.vibrate)navigator.vibrate(12);
 }
 document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key==="ArrowRight")show(cur+1,true);if(e.key==="ArrowUp"||e.key==="ArrowLeft")show(cur-1,true)});
-/* 背景：Prism 3drotate 照视频放大：整屏大棱镜、翠绿明显、旋转看得见 */
+/* 背景：深蓝暗色液态流光，左右深蓝起伏、中间近黑，上下渐隐融进系统黑 */
 (function(){
  var cv=document.getElementById("prism"),gl=cv.getContext("webgl",{antialias:false});
- if(!gl){cv.style.background="linear-gradient(160deg,#000,#10101e 45%,#000)";return}
+ if(!gl){cv.style.background="radial-gradient(120% 70% at 0% 45%,#0a2a52 0%,transparent 55%),radial-gradient(120% 70% at 100% 45%,#0a2a52 0%,transparent 55%),linear-gradient(180deg,#000,#020713 45%,#000)";return}
  var vs="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
  var fs=[
  "precision highp float;uniform vec2 r;uniform float t;uniform vec2 m;uniform vec3 acc;",
  "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
- "mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}",
- "vec3 hsv(float h,float s,float v){vec3 k=clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);return v*mix(vec3(1.),k,s);}",
- /* 三角棱柱 SDF：截面边长由 baseWidth 定，高 height，整体 scale */
- "float sdTri(vec2 p,float r){float k=1.7320508;p.x=abs(p.x)-r;p.y=p.y+r/k;if(p.x+k*p.y>0.)p=vec2(p.x-k*p.y,-k*p.x-p.y)*.5;p.x-=clamp(p.x,-2.*r,0.);return -length(p)*sign(p.y);}",
- "float sdPrism(vec3 p){float bw=5.5*.33;float hh=3.5*.44;vec2 d=vec2(sdTri(vec2(p.x,p.z),bw),abs(p.y)-hh);return min(max(d.x,d.y),0.)+length(max(d,0.));}",
- "vec3 xform(vec3 p,float tt){",
- " p.yz*=rot(.55+sin(tt*.9)*.34+(m.y-.5)*1.3);",
- " p.xz*=rot(tt+(m.x-.5)*2.6);",
- " p.xy*=rot(sin(tt*.7)*.28);",
- " return p;}",
- "float map(vec3 p,float tt){p.x-=.05;p.y-=.12;return sdPrism(xform(p,tt))*.72;}",
- "vec3 normal(vec3 p,float tt){vec2 e=vec2(.0015,0.);return normalize(vec3(map(p+e.xyy,tt)-map(p-e.xyy,tt),map(p+e.yxy,tt)-map(p-e.yxy,tt),map(p+e.yyx,tt)-map(p-e.yyx,tt)));}",
- "void main(){vec2 st=gl_FragCoord.xy/r;vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);",
- " float tt=t*.32;",
- " vec3 ro=vec3(0.,.1,4.0); vec3 rd=normalize(vec3(uv*.82,-1.55));",
- " float glowAcc=0.; float dist=0.; float hit=-1.; vec3 pos=ro;",
- " for(int i=0;i<72;i++){pos=ro+rd*dist;float d=map(pos,tt);glowAcc+=exp(-max(d,0.)*1.7)*.045;if(d<.0012){hit=dist;break;}dist+=max(d*.82,.012);if(dist>7.)break;}",
- " vec3 col=vec3(.0,.03,.012)+acc*.01;",
- " col+=vec3(.02,.35,.12)*exp(-length(uv-vec2(.0,-.2))*1.1)*.55;",
- " if(hit>0.){vec3 n=normal(pos,tt);vec3 v=-rd;",
- "  float fres=pow(1.-max(dot(n,v),0.),2.2);",
- "  float hue=fract(.378 + (n.x*.025+n.y*.02+pos.y*.02) + sin(tt)*.01);",
- "  vec3 spec=hsv(hue,.92,1.);",
- "  vec3 spec2=hsv(fract(hue-.045),.9,1.);",
- "  float li=max(dot(n,normalize(vec3(-.6,.8,.7))),0.);",
- "  float grad=smoothstep(1.4,-1.6,pos.y); col=mix(col,(spec*.02+spec2*.10)*(0.3+grad*1.15),.92);",
- "  col+=spec*fres*.34+vec3(.8,1.,.85)*pow(fres,3.)*.16+vec3(.75,1.,.82)*pow(li,3.)*.07;",
- "  col+=spec*pow(max(dot(reflect(-normalize(vec3(-.6,.8,.7)),n),v),0.),8.)*.35;",
- " }",
- " col+=hsv(.375,.95,1.)*glowAcc*1.0;",
- " float band=exp(-abs(st.y-.205)*11.)*exp(-abs(st.x-.5)*1.7); float halo=exp(-abs(st.y-.185)*7.)*exp(-abs(st.x-.5)*1.15); col+=vec3(.92,1.,.94)*band*.42+vec3(.15,.95,.38)*halo*.34;",
- " col+=(hash(gl_FragCoord.xy)-.5)*.008;",
- " col=mix(vec3(0.),col,smoothstep(0.,.13,st.y)*smoothstep(1.,.90,st.y));",
+ "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}",
+ "float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(17.3,9.1);a*=.55;}return v;}",
+ "void main(){vec2 st=gl_FragCoord.xy/r;vec2 uv=st;uv.x*=r.x/r.y;",
+ " float tt=t*.055;",
+ " vec2 q=vec2(fbm(uv*1.15+vec2(0.,tt)),fbm(uv*1.15+vec2(5.2,1.3)-tt*.8));",
+ " vec2 w=vec2(fbm(uv*1.35+2.2*q+vec2(1.7,9.2)+tt*1.4),fbm(uv*1.35+2.2*q+vec2(8.3,2.8)-tt*1.1));",
+ " float flow=fbm(uv*1.45+2.6*w+vec2(tt*.7,-tt*.5));",
+ " float side=pow(abs(st.x-.5)*2.,1.65);",
+ " float belly=exp(-pow((st.y-.46)*1.55,2.));",
+ " float liquid=smoothstep(.42,1.02,flow*.52+side*.48+belly*.16);",
+ " vec3 deep=vec3(.004,.012,.035);",
+ " vec3 navy=vec3(.006,.028,.075);",
+ " vec3 blue=vec3(.014,.075,.19);",
+ " vec3 glow=vec3(.045,.17,.36);",
+ " vec3 col=mix(deep,navy,liquid);",
+ " col=mix(col,blue,smoothstep(.60,.98,liquid)*.65);",
+ " float ribbon=smoothstep(.62,.78,flow)*smoothstep(.94,.78,flow);",
+ " col+=glow*ribbon*(.04+.10*side)*belly;",
+ " col+=blue*side*belly*.30;",
+ " col+=glow*pow(side,3.)*belly*.10;",
+ " float sheen=exp(-pow((st.x-.5+(w.x-.5)*.35)*2.6,2.))*belly;",
+ " col+=vec3(.02,.07,.16)*sheen*.14;",
+ " col*= .82+.18*smoothstep(0.,.35,st.y)*smoothstep(1.,.65,st.y);",
+ " col+=(hash(gl_FragCoord.xy)-.5)*.006;",
+ " col=mix(vec3(0.),col,smoothstep(0.,.16,st.y)*smoothstep(1.,.80,st.y));",
  " gl_FragColor=vec4(col,1.);}"].join("");
  function sh(type,src){var o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);return o}
  var pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);
