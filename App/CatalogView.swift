@@ -401,7 +401,7 @@ struct CatalogView: View {
     /// 所以不能只放本页的 @State。
     /// 歌单 sheet（点顶行右边的音乐按钮弹出）。
     @State private var showingPlaylist = false
-    /// 分类栏右边小圆点快捷：展开面板、当前打开的快捷页、自定义勾选。
+    /// 分类栏右边导航栏胶囊快捷：展开面板、当前打开的快捷页、自定义勾选。
     @State private var showShortcutPanel = false
     @State private var shortcutSheet: ShortcutDestination?
     @State private var showShortcutEditor = false
@@ -825,7 +825,7 @@ struct CatalogView: View {
     }
 
     /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
-    /// 分类照旧横滑，最右边固定一个小圆点快捷（不跟着分类滑走），
+    /// 分类照旧横滑，最右边固定一个导航栏胶囊（不跟着分类滑走），
     /// 点开在分类栏下边展开不大的一块面板；其他按钮位置都不动。
     private var discoverCategoryBar: some View {
         HStack(spacing: 8) {
@@ -863,7 +863,8 @@ struct CatalogView: View {
                 .frame(height: 42)
             }
             .frame(maxWidth: .infinity)
-            // 小圆点：平时只是一个点，点开快捷面板，再点收起。
+            // 导航栏胶囊：跟标题栏分段条同款半透胶囊，点开快捷面板；
+            // 展开时面板把胶囊包进窗口，胶囊缩成窗口右上角的圆形 ×。
             Button {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18)
                                            : .spring(response: 0.42, dampingFraction: 0.78)) {
@@ -871,24 +872,40 @@ struct CatalogView: View {
                 }
                 PolishHaptic.tap()
             } label: {
-                Circle()
-                    .fill(ThemeManager.shared.accentGradient)
-                    .frame(width: showShortcutPanel ? 18 : 13, height: showShortcutPanel ? 18 : 13)
-                    .overlay(Circle().stroke(.white.opacity(0.65), lineWidth: 1))
-                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.55), radius: 6)
-                    .frame(width: 38, height: 42)
-                    .contentShape(Rectangle())
+                ZStack(alignment: .trailing) {
+                    Text("导航栏")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 72, height: 32)
+                        .background(Capsule().fill(.white.opacity(0.12)))
+                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                        .opacity(showShortcutPanel ? 0 : 1)
+                        .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(.white.opacity(0.14)))
+                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                        .opacity(showShortcutPanel ? 1 : 0)
+                        .scaleEffect(showShortcutPanel ? 1 : 0.45, anchor: .trailing)
+                }
+                .frame(width: 72, height: 42)
+                .contentShape(Rectangle())
             }
             .buttonStyle(PolishPressStyle())
-            .accessibilityLabel(showShortcutPanel ? "收起快捷" : "打开快捷")
+            .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
         }
         .padding(.trailing, 10)
         .frame(height: 42)
         .zIndex(5)
         .overlay(alignment: .topTrailing) {
             if showShortcutPanel {
+                // 面板顶边上移盖住分类栏那一截，胶囊（已变圆形 ×）
+                // 就落在窗口右上角里边，跟网页里展开包住胶囊一样。
+                // 面板本身不抢右上角那块的点按，× 还是底下那个按钮。
                 shortcutPanel
-                    .offset(y: 48)
+                    .offset(y: -5)
                     .transition(reduceMotion ? .opacity
                                 : .scale(scale: 0.72, anchor: .topTrailing).combined(with: .opacity))
             }
@@ -943,6 +960,16 @@ struct CatalogView: View {
     /// 展开面板：不大一块，三列小格子横向名字，底下自定义入口。
     private var shortcutPanel: some View {
         VStack(spacing: 10) {
+            // 窗口顶行：左边名字，右边留给缩成圆形的 ×（胶囊变的，
+            // 就在窗口里边右上角），这一行不抢点按。
+            HStack {
+                Text("导航栏")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+            }
+            .frame(height: 42)
+            .allowsHitTesting(false)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -984,27 +1011,22 @@ struct CatalogView: View {
                 }
                 .buttonStyle(PolishPressStyle())
                 Spacer()
-                Button {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-                        showShortcutPanel = false
-                    }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.10), in: Circle())
-                }
-                .buttonStyle(PolishPressStyle())
-                .accessibilityLabel("收起快捷")
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.top, 5)
+        .padding(.bottom, 12)
         .frame(width: 322)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .background(Color.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.22), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+        // 背景和描边不抢点按：右上角圆形 × 在面板底下，点按要能穿过去。
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(.ultraThinMaterial)
+                .background(Color.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 20))
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                .allowsHitTesting(false)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.22), lineWidth: 1)
+            .allowsHitTesting(false))
         .padding(.trailing, 12)
     }
 
@@ -1095,7 +1117,7 @@ struct CatalogView: View {
                         }
                     }
                 } footer: {
-                    Text("勾上的会出现在分类栏右边小圆点的快捷面板里，顺序按勾选先后。")
+                    Text("勾上的会出现在分类栏右边导航栏的快捷面板里，顺序按勾选先后。")
                 }
             }
             .navigationTitle("自定义快捷")
