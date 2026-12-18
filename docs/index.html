@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0c1734">
 <meta name="color-scheme" content="dark">
-<title>壁纸三件套 - 下载</title>
-<meta name="description" content="壁纸匣、壁纸查看器、壁纸坊，未签名 IPA 下载，需自己签名安装。">
+<title>壁纸四件套 - 下载</title>
+<meta name="description" content="壁纸匣、壁纸查看器、壁纸坊、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 :root{--accent:#8b5cf6;--accent2:#2563eb;--mx:50%;--my:18%}
@@ -35,8 +35,8 @@ header .brand{font-size:19px;font-weight:900;letter-spacing:.06em}
 header .tag{font-size:12px;font-weight:800;letter-spacing:.22em;color:rgba(255,255,255,.88)}
 /* 分段切换：透镜药丸滑过去 */
 .seg{flex:none;position:relative;display:flex;border-radius:999px;padding:5px}
-.seg .lens{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);border-radius:999px;background:linear-gradient(150deg,rgba(255,255,255,.34),rgba(255,255,255,.1));border:1px solid rgba(255,255,255,.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -8px 16px rgba(255,255,255,.14),0 10px 26px -8px var(--accent);transition:transform .55s cubic-bezier(.22,1.45,.36,1)}
-.seg button{flex:1;position:relative;z-index:1;border:0;background:none;color:rgba(255,255,255,.72);font:inherit;font-size:16px;font-weight:800;padding:13px 4px;border-radius:999px;cursor:pointer;transition:color .3s,transform .18s}
+.seg .lens{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/4);border-radius:999px;background:linear-gradient(150deg,rgba(255,255,255,.34),rgba(255,255,255,.1));border:1px solid rgba(255,255,255,.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -8px 16px rgba(255,255,255,.14),0 10px 26px -8px var(--accent);transition:transform .55s cubic-bezier(.22,1.45,.36,1)}
+.seg button{flex:1;position:relative;z-index:1;border:0;background:none;color:rgba(255,255,255,.72);font:inherit;font-size:15px;font-weight:800;padding:13px 2px;white-space:nowrap;border-radius:999px;cursor:pointer;transition:color .3s,transform .18s}
 .seg button.on{color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.4)}
 .seg button:active{transform:scale(.94)}
 /* 主卡 */
@@ -64,17 +64,17 @@ footer a.join:active{transform:scale(.93)}
 @media (max-height:700px){.orb{width:92px}.card h1{font-size:34px;margin-top:12px}.note{display:none}.btns a{padding:14px 10px}}
 @media (prefers-reduced-motion:reduce){.aurora i,.orb,.glass::after{animation:none}.seg .lens{transition:none}}
 </style>
-<link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png">
+<link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png"><link rel="preload" as="image" href="icon-helper.png">
 </head>
 <body>
 <div class="aurora"><i></i><i></i><i></i><i></i></div>
 <div class="vignette"></div>
 <main id="main">
-<header class="glass"><span class="brand">壁纸三件套</span><span class="tag">交互壁纸 · iOS 17+</span></header>
+<header class="glass"><span class="brand">壁纸四件套</span><span class="tag">交互壁纸 · iOS 17+</span></header>
 
 <nav class="seg glass" id="seg" aria-label="选择软件">
 <span class="lens" id="lens"></span>
-<button data-i="0">壁纸匣</button><button data-i="1" class="on">壁纸坊</button><button data-i="2">查看器</button>
+<button data-i="0">壁纸匣</button><button data-i="1" class="on">壁纸坊</button><button data-i="2">查看器</button><button data-i="3">钥匙助手</button>
 </nav>
 
 <section class="card glass" id="card">
@@ -106,11 +106,14 @@ var apps=[
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa"},
 {name:"查看器",icon:"icon-viewer.png",desc:"看壁纸、播动画、录预览视频",ver:"V1.4 · 约 13.5 MB",accent:"#f97316",accent2:"#dc2626",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesViewer-V1.4-unsigned.ipa",
- alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa"}
+ alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesViewer-V1.4-unsigned.ipa"},
+{name:"钥匙助手",icon:"icon-helper.png",desc:"拿钥匙给壁纸匣，装壁纸用",ver:"V1.0.1 · 约 0.15 MB",accent:"#f59e0b",accent2:"#1e3a8a",
+ main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TokenHelper-unsigned.ipa",
+ alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TokenHelper-unsigned.ipa"}
 ];
 var cur=1,btns=[].slice.call(document.querySelectorAll(".seg button"));
 function show(i){
- cur=(i+3)%3;var a=apps[cur],root=document.documentElement.style;
+ cur=(i+apps.length)%apps.length;var a=apps[cur],root=document.documentElement.style;
  root.setProperty("--accent",a.accent);root.setProperty("--accent2",a.accent2);
  document.getElementById("lens").style.transform="translateX("+(cur*100)+"%)";
  btns.forEach(function(b,j){b.classList.toggle("on",j===cur)});
