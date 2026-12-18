@@ -983,11 +983,11 @@ struct CatalogView: View {
         return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
-    /// 菜单区高度：原版手机版单列十行全露，面板底边探过首行封面底；
-    /// 自定义勾多了封顶十行高、里边自己滑，不往下顶到 dock。
+    /// 菜单区高度：两排（两列）五行全露，面板底边探过首行封面底；
+    /// 自定义勾多了封顶五行高、里边自己滑，不往下顶到 dock。
     private var shortcutGridHeight: CGFloat {
-        let rows = max(1, selectedShortcuts.count)
-        return min(CGFloat(rows) * 48 + CGFloat(rows - 1) * 4, 516)
+        let rows = max(1, (selectedShortcuts.count + 1) / 2)
+        return min(CGFloat(rows) * 68 + CGFloat(rows - 1) * 14, 396)
     }
 
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
@@ -1034,28 +1034,28 @@ struct CatalogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
             } else {
-                // 原版手机版菜单：单列往下排，白字左对齐，不套药丸底；
-                // 选中那一行整条白底深字。自定义勾多了封顶、里边自己滑。
+                // 展开项目两排：两列往下排，白字左对齐，不套药丸底；
+                // 选中那项整颗白底深字。自定义勾多了封顶、里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 4) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 14) {
                     ForEach(selectedShortcuts) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
                             openShortcut(destination)
                         } label: {
-                            HStack(spacing: 12) {
+                            HStack(spacing: 8) {
                                 Image(systemName: destination.icon)
-                                    .font(.system(size: 17, weight: .medium))
-                                    .frame(width: 24)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .frame(width: 20)
                                 Text(destination.title)
-                                    .font(.title3.weight(.medium))
+                                    .font(.subheadline.weight(.medium))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.75)
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 14)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 48)
+                            .frame(height: 68)
                         }
                         .buttonStyle(PillPressStyle(selected: active))
                         .accessibilityAddTraits(active ? .isSelected : [])
@@ -1964,7 +1964,7 @@ private struct PillPressStyle: ButtonStyle {
                 .foregroundStyle(PillPalette.pressedText)
                 .mask(alignment: .bottom) {
                     Rectangle()
-                        .frame(height: filled ? 48 : 0)
+                        .frame(height: filled ? 68 : 0)
                 }
         }
         .background {
