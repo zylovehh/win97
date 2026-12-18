@@ -1678,7 +1678,7 @@ private struct MusicBounceButton: View {
         // 按钮在右上角：音符往左上飘才留在屏里，往右飘直接出屏看不见。
         notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪",
                                   x: CGFloat.random(in: -16...4),
-                                  swayX: CGFloat.random(in: -22...-4),
+                                  swayX: CGFloat.random(in: (-22)...(-4)),
                                   tilt: Double.random(in: -24...24)))
     }
 
