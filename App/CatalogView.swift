@@ -3720,12 +3720,14 @@ struct SubmitWallpaperView: View {
         }
         field("title", title.isEmpty ? packageName : title)
         field("nick", nick.isEmpty ? "群友" : nick)
-        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(packageName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+        let safePackageName = CatalogStore.safeID(from: (packageName as NSString).deletingPathExtension) + ".tendies"
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safePackageName)\"\r\nContent-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
         body.append(data)
         body.append("\r\n".data(using: .utf8)!)
         if let previewURL, var previewData = try? Data(contentsOf: previewURL) {
-            var outName = previewName
             let ext = previewURL.pathExtension.lowercased()
+            var outName = CatalogStore.safeID(from: (previewName as NSString).deletingPathExtension)
+                + (ext.isEmpty ? "" : ".\(ext)")
             if ["mp4", "mov", "m4v"].contains(ext) {
                 if let c = await VideoCompressor.compressToPreview(previewData) {
                     previewData = c; outName = "preview.mp4"

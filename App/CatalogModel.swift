@@ -1,7 +1,7 @@
 // CatalogModel.swift
 // 目录数据：一条壁纸的元数据、目录拉取、已下载管理。
 // 目录表 catalog.json 放在仓库根目录，App 打开时按分发线路顺序拉取
-// （多镜像，照 Camlo 的做法：国内优先走代理镜像，国外优先走原站和 jsDelivr，
+// （多镜像：国内优先走代理镜像，国外优先走原站和 jsDelivr，
 // 一条挂了自动试下一条）；全部失败就显示空状态，不崩。
 // 壁纸包、预览视频、缩略图放仓库 wallpapers/ 目录。
 // 管理端推完目录/传完壁纸后，自动清一下 CDN 缓存，用户端马上能看到新内容。
@@ -42,14 +42,22 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         tags = try c.decode([String].self, forKey: .tags)
-        thumbnailURL = try c.decode(String.self, forKey: .thumbnailURL)
-        previewURL = try c.decode(String.self, forKey: .previewURL)
-        packageURL = try c.decode(String.self, forKey: .packageURL)
+        // 老条目链接里可能带中文文件名：先编码成能打开的地址，不然封面/预览/包都加载不了。
+        thumbnailURL = Self.encodedURL(try c.decode(String.self, forKey: .thumbnailURL))
+        previewURL = Self.encodedURL(try c.decode(String.self, forKey: .previewURL))
+        packageURL = Self.encodedURL(try c.decode(String.self, forKey: .packageURL))
         // 老目录表没有这两个字段时默认不置顶、下载数 0，不让旧表解码失败。
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         downloads = try c.decodeIfPresent(Int.self, forKey: .downloads) ?? 0
         device = try c.decodeIfPresent(String.self, forKey: .device) ?? "iphone"
         uuid = try c.decodeIfPresent(String.self, forKey: .uuid)
+    }
+
+    /// 链接编码：中文等非英文字符转成百分号编码，已编码的不重复编。
+    private static func encodedURL(_ value: String) -> String {
+        let allowed = CharacterSet.urlPathAllowed
+            .union(CharacterSet(charactersIn: ":/?#[]@!$&'()*+,;=%"))
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
     /// 管理员改目录时直接拼一张新卡（改置顶、增加都用这个，不走解码）。
@@ -683,7 +691,7 @@ final class CatalogStore: ObservableObject {
     /// 文件名要好认，不用 UUID。同名覆盖会被 CDN 和手机缓存认成同一个文件，
     /// 新视频传上去目录里还一直显示旧的；新名直接绕开缓存。
     static func previewVideoName(for id: String) -> String {
-        "\(id)-preview-\(Int(Date().timeIntervalSince1970)).mp4"
+        "\(safeID(from: id))-preview-\(Int(Date().timeIntervalSince1970)).mp4"
     }
 
     /// 清掉某个 URL 的本地缓存（换视频后用）：新文件名已经绕开缓存，
@@ -851,9 +859,24 @@ final class CatalogStore: ObservableObject {
     }
 
     /// id 转安全串：只留字母数字、下划线、横线，其余换成下划线（增加壁纸时用文件名当 id）。
+    /// 文件名/id 自动转英文：中文先转拼音（长腿美女 → chang-tui-mei-nv），
+    /// 再只留英文字母、数字、横线、下划线。带中文的文件名链接打不开、封面不显示，
+    /// 以后上传一律走这里，包、封面、预览视频全是英文名。
     static func safeID(from name: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
-        let cleaned = name.unicodeScalars.map { allowed.contains($0) ? String($0) : "_" }.joined()
+        var text = name
+        let mutable = NSMutableString(string: text)
+        if CFStringTransform(mutable, nil, kCFStringTransformMandarinLatin, false) {
+            CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+            text = mutable as String
+        }
+        let allowed = CharacterSet(charactersIn:
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        var cleaned = text.unicodeScalars
+            .map { allowed.contains($0) ? String($0) : "-" }.joined()
+        while cleaned.contains("--") {
+            cleaned = cleaned.replacingOccurrences(of: "--", with: "-")
+        }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
         return cleaned.isEmpty ? "wallpaper" : cleaned
     }
 
