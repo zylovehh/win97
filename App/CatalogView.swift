@@ -405,9 +405,10 @@ struct CatalogView: View {
     @State private var showShortcutPanel = false
     @State private var shortcutSheet: ShortcutDestination?
     @State private var showShortcutEditor = false
-    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin"
+    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin,account"
     /// 教学视频快捷只自动补一次：老用户存的勾选里没有它，补上；之后自己删掉不再硬塞回来。
     @AppStorage("win97-shortcut-tutorial-added") private var shortcutTutorialAdded = false
+    @AppStorage("win97-shortcut-account-added") private var shortcutAccountAdded = false
     /// 上次用的快捷：展开时那一行白底深字，照原版手机版选中态。
     @AppStorage("win97-shortcut-last") private var lastShortcutRaw = ""
     @Namespace private var segmentNS
@@ -684,6 +685,14 @@ struct CatalogView: View {
                         shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
                     }
                 }
+                if !shortcutAccountAdded {
+                    shortcutAccountAdded = true
+                    if !selectedShortcuts.contains(.account) {
+                        var ids = selectedShortcuts
+                        ids.append(.account)
+                        shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
+                    }
+                }
                 if let request = state.sharedUploadRequest { handleShareUpload(request) }
                 // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
                 musicPlayer.autoplayIfNeeded()
@@ -945,7 +954,7 @@ struct CatalogView: View {
             case .token: return "令牌助手"
             case .routes: return "下载线路"
             case .adminLogin: return "管理登入"
-            case .account: return "账号"
+            case .account: return "用户登入"
             case .submit: return "上传壁纸"
             case .cache: return "清理缓存"
             case .pairing: return "配对记录"
@@ -1116,7 +1125,7 @@ struct CatalogView: View {
                     AppBackgroundView()
                     UserLoginView()
                 }
-                .navigationTitle("账号")
+                .navigationTitle("用户登入")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("完成") { shortcutSheet = nil }
