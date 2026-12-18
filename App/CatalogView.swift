@@ -944,7 +944,7 @@ struct CatalogView: View {
             case .tutorial: return "教学视频"
             case .token: return "令牌助手"
             case .routes: return "下载线路"
-            case .adminLogin: return "管理员登入"
+            case .adminLogin: return "管理登入"
             case .account: return "账号"
             case .submit: return "上传壁纸"
             case .cache: return "清理缓存"
@@ -1143,7 +1143,7 @@ struct CatalogView: View {
                         AdminLoginView { shortcutSheet = nil }
                     }
                 }
-                .navigationTitle("管理员登入")
+                .navigationTitle("管理登入")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("完成") { shortcutSheet = nil }
