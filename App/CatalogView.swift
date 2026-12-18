@@ -518,10 +518,12 @@ struct CatalogView: View {
                         // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
                         Button {
                             // 三档循环：2 列网格 → 3 列网格 → 堆叠列表 → 回 2 列。
-                            // 弹簧动画包住，卡片顺滑重排放大缩小，不干巴巴跳变。
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                                state.cycleCatalogLayout()
-                            }
+                            // 切换绝不带动画：网格/堆叠互切再加每张封面的同位匹配，
+                            // 弹簧动画收不了尾，真机切一次布局就乱、再点切不动
+                            // （2026-12-18 截图）。直接切，布局一次算对。
+                            expandedItemID = nil
+                            expandedSourceID = ""
+                            state.cycleCatalogLayout()
                             ClickSound.shared.play()
                         } label: {
                             Image(systemName: state.catalogNextLayoutIcon)
@@ -529,6 +531,9 @@ struct CatalogView: View {
                                 .contentTransition(.symbolEffect(.replace))
                         }
                         .buttonStyle(RoundGlassButtonStyle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .layoutPriority(1)
                         .accessibilityLabel("切换目录布局")
                         // 中：iPhone / iPad 分段条（收窄：iPad 最多 560 宽，
                         // iPhone 上留出左右两个圆形按钮的位置），选中的那段稍亮一点。
@@ -564,6 +569,8 @@ struct CatalogView: View {
                     .padding(.horizontal)
                     .padding(.bottom, 2)
                 }
+                // 顶栏永远压在内容上层：堆叠卡片再怎么定位也盖不住切换钮。
+                .zIndex(2)
 
                 Group {
                     if segment == 0 {
@@ -572,6 +579,7 @@ struct CatalogView: View {
                         myView
                     }
                 }
+                .zIndex(0)
             }
             .background(AppBackgroundView())
             // V2.9.7：“目录”标题和右上角头像都不要了——头像挪到管理页，
@@ -635,6 +643,15 @@ struct CatalogView: View {
                 Button("知道了", role: .cancel) { shareDuplicateTitle = nil }
             } message: {
                 Text(shareDuplicateTitle.map { "「\($0)」已经在目录里了（包一样），不用再传。" } ?? "")
+            }
+            // 底部目录按钮切布局时也清掉展开同位匹配，免得残留封面拖乱新布局。
+            .onChange(of: state.listMode) { _, _ in
+                expandedItemID = nil
+                expandedSourceID = ""
+            }
+            .onChange(of: state.gridThreeColumns) { _, _ in
+                expandedItemID = nil
+                expandedSourceID = ""
             }
             .onChange(of: state.sharedUploadRequest) { _, request in
                 if let request { handleShareUpload(request) }
@@ -742,12 +759,8 @@ struct CatalogView: View {
                     onExpand: { item, sourceID in expandCard(item, sourceID: sourceID) }
                 )
                 .ignoresSafeArea(edges: .bottom)
-                // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 catalogGrid(for: filteredItems, showFilterHeader: true)
-                    // 列表切网格一样：淡入 + 微微放大，别硬切。
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
             if !store.errorMessage.isEmpty {
@@ -936,8 +949,6 @@ struct CatalogView: View {
                         }
                     }
                 }
-                // 列数切换（2 列 ↔ 3 列）时卡片带弹簧动画重排，不硬跳。
-                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: state.gridThreeColumns)
             }
         }
         // 拖着网格滑的时候顺手收键盘：搜索栏都滑走了，键盘别还占着屏。
@@ -1078,12 +1089,8 @@ struct CatalogView: View {
                     onExpand: { item, sourceID in expandCard(item, sourceID: sourceID) }
                 )
                 .ignoresSafeArea(edges: .bottom)
-                // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 catalogGrid(for: ipadItems)
-                    // 列表切网格一样：淡入 + 微微放大，别硬切。
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .padding(.horizontal)

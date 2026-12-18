@@ -203,9 +203,8 @@ struct ContentView: View {
             get: { state.selectedTab },
             set: { newValue in
                 if newValue == 0 && state.selectedTab == 0 {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                        state.cycleCatalogLayout()
-                    }
+                    // 布局切换不带动画（同左上角切换钮，真机动画收不了尾会乱）。
+                    state.cycleCatalogLayout()
                     ClickSound.shared.play()
                 } else {
                     state.selectedTab = newValue
@@ -295,9 +294,8 @@ private struct FloatingTabPill: View {
                 Button {
                     if index == 0 && state.selectedTab == 0 {
                         // 已在目录页：点目录按钮就切换网格/列表，图标跟着换成当前模式那个。
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
-                            state.cycleCatalogLayout()
-                        }
+                        // 布局切换不带动画（同左上角切换钮）。
+                        state.cycleCatalogLayout()
                         ClickSound.shared.play()
                     } else {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {

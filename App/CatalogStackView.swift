@@ -194,6 +194,16 @@ struct CatalogStackView: View {
         }
     }
     .clipped()
+    // 上下边渐隐：远处小卡条在顶栏下边和 dock 上边淡掉，
+    // 不硬切一条贴着药丸，看起来乱（2026-12-18 截图）。
+    .mask {
+        LinearGradient(
+            stops: [.init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.07),
+                    .init(color: .black, location: 0.93),
+                    .init(color: .clear, location: 1)],
+            startPoint: .top, endPoint: .bottom)
+    }
 }
 
     /// 显示用的滚动偏移：平时就是 scrollOffset，手指拖动时再减去拖动量
