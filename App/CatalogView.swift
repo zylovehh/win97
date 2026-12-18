@@ -917,7 +917,7 @@ struct CatalogView: View {
         .zIndex(5)
         .overlay(alignment: .topTrailing) {
             if showShortcutPanel {
-                // 面板靠右展开，只比单张封面宽一点，不再满宽；
+                // 面板靠右展开，宽一个半卡片，不满宽；
                 // 顶边上移把胶囊包进窗口，胶囊（已变圆形 ×）落在
                 // 窗口右上角里边。面板自己挡点按，不漏到下边封面上。
                 shortcutPanel
@@ -977,15 +977,15 @@ struct CatalogView: View {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
     }
 
-    /// 面板宽度：比单张封面宽一点。按两列封面的单张宽算
+    /// 面板宽度：一个半卡片宽。按两列封面的单张宽算
     /// （三列模式下封面太窄，照它算面板会挤），下限保住名字横排，
-    /// 上限免得 iPad 上铺太宽。
+    /// 上限免得 iPad 上按两列算铺得太宽（iPad 实际卡片小，300 已够）。
     private var shortcutPanelWidth: CGFloat {
         let twoColumnCoverWidth = (UIScreen.main.bounds.width - 44) / 2
-        return min(max(twoColumnCoverWidth + 32, 216), 252)
+        return min(max(twoColumnCoverWidth * 1.5, 216), 300)
     }
 
-    /// 展开面板：靠右一块，只比单张封面宽一点，玻璃透（半透底色，
+    /// 展开面板：靠右一块，宽一个半卡片，玻璃透（半透底色，
     /// 不用实时毛玻璃模糊——模糊盖着底下滚动的封面每帧重算，会掉帧；
     /// 半透底色一样透光，还便宜）。默认十项竖列两列，底下自定义入口。
     private var shortcutPanel: some View {
