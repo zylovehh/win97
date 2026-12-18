@@ -915,11 +915,11 @@ struct CatalogView: View {
         .padding(.trailing, 10)
         .frame(height: 42)
         .zIndex(5)
-        .overlay(alignment: .top) {
+        .overlay(alignment: .topTrailing) {
             if showShortcutPanel {
-                // 面板满宽展开，顶边上移把整条分类栏都挡住（分类点不到、
-                // 也看不见），胶囊（已变圆形 ×）落在窗口右上角里边，
-                // 跟网页里展开包住胶囊一样。面板自己挡点按，不漏到分类上。
+                // 面板靠右展开，只比单张封面宽一点，不再满宽；
+                // 顶边上移把胶囊包进窗口，胶囊（已变圆形 ×）落在
+                // 窗口右上角里边。面板自己挡点按，不漏到下边封面上。
                 shortcutPanel
                     // 下移 1：圆圈 × 顶边跟原胶囊同高（胶囊顶在栏内 5 处，
                     // 面板顶 1 + 内边距 4 = 5），展开缩回位置不跳。
@@ -977,9 +977,17 @@ struct CatalogView: View {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
     }
 
-    /// 展开面板：满宽挡住整条分类栏，玻璃透（半透底色，不用实时毛玻璃
-    /// 模糊——模糊盖着底下滚动的封面每帧重算，会掉帧；半透底色一样透光，
-    /// 还便宜）。默认十项五列两排，底下自定义入口。
+    /// 面板宽度：比单张封面宽一点。按两列封面的单张宽算
+    /// （三列模式下封面太窄，照它算面板会挤），下限保住名字横排，
+    /// 上限免得 iPad 上铺太宽。
+    private var shortcutPanelWidth: CGFloat {
+        let twoColumnCoverWidth = (UIScreen.main.bounds.width - 44) / 2
+        return min(max(twoColumnCoverWidth + 32, 216), 252)
+    }
+
+    /// 展开面板：靠右一块，只比单张封面宽一点，玻璃透（半透底色，
+    /// 不用实时毛玻璃模糊——模糊盖着底下滚动的封面每帧重算，会掉帧；
+    /// 半透底色一样透光，还便宜）。默认十项竖列两列，底下自定义入口。
     private var shortcutPanel: some View {
         VStack(spacing: 8) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
@@ -1018,23 +1026,27 @@ struct CatalogView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // 五列两排：默认十项正好排满；自定义多了往下多一排，不挤名字。
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                // 竖列两列：默认十项排五行；自定义多了往下加行，不挤名字。
+                // 每项图标在左、名字横排在右。
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
                     ForEach(selectedShortcuts) { destination in
                         Button {
                             openShortcut(destination)
                         } label: {
-                            VStack(spacing: 4) {
+                            HStack(spacing: 6) {
                                 Image(systemName: destination.icon)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(width: 18)
                                 Text(destination.title)
-                                    .font(.caption2.weight(.medium))
+                                    .font(.caption.weight(.medium))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
+                                Spacer(minLength: 0)
                             }
+                            .padding(.horizontal, 8)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 52)
+                            .frame(height: 40)
                             .background(Color.white.opacity(0.09),
                                         in: RoundedRectangle(cornerRadius: 11))
                             .overlay(RoundedRectangle(cornerRadius: 11)
@@ -1060,7 +1072,7 @@ struct CatalogView: View {
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .padding(.bottom, 12)
-        .frame(maxWidth: .infinity)
+        .frame(width: shortcutPanelWidth)
         // 透玻璃但不卡：半透深底 + 一层白渐变高光，不用实时模糊、
         // 不挂大阴影（这两样盖着滚动封面最掉帧），透光感照样有。
         // 背景挡点按：展开时分类栏被面板盖住，点面板空处不漏到分类上。
@@ -1082,7 +1094,7 @@ struct CatalogView: View {
             .allowsHitTesting(false))
         .contentShape(RoundedRectangle(cornerRadius: 20))
         // 面板右边缘离屏边 6 + 圆圈贴角留 4 = 10，正好对齐原胶囊右端。
-        .padding(.horizontal, 6)
+        .padding(.trailing, 6)
     }
 
     private func openShortcut(_ destination: ShortcutDestination) {
