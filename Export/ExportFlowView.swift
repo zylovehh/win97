@@ -13,7 +13,8 @@ struct ExportFlowView: View {
 
     /// 状态页已通过管理员验证时直接进列表，不用再登一次；默认仍先过管理员验证。
     init(initiallyUnlocked: Bool = false) {
-        _unlocked = State(initialValue: initiallyUnlocked)
+        // 已经登入过（导航栏或别处）就直接进，不重复要登入。
+        _unlocked = State(initialValue: initiallyUnlocked || AccountStore.hasSession)
     }
     @State private var scanning = false
     @State private var scannedBackupDir: URL?

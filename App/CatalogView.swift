@@ -1120,7 +1120,17 @@ struct CatalogView: View {
             NavigationStack {
                 ZStack {
                     AppBackgroundView()
-                    AdminLoginView { shortcutSheet = nil }
+                    if accountStore.isOwner {
+                        VStack(spacing: 12) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 44))
+                                .foregroundStyle(.tint)
+                            Text("已登入管理员")
+                                .font(.title3.weight(.semibold))
+                        }
+                    } else {
+                        AdminLoginView { shortcutSheet = nil }
+                    }
                 }
                 .navigationTitle("管理员登入")
                 .toolbar {

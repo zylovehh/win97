@@ -31,6 +31,12 @@ final class AccountStore: ObservableObject {
     /// 临时密码：只放内存，不进 UserDefaults、不进钥匙串，退出软件就没了。
     /// 所有 AccountStore 共用同一份（静态），设在哪台手机上就只在哪台手机上能用。
     static var tempPassword: String?
+    /// 本次打开 App 的登入状态共用一份：导航栏登入后，扫描/导出等页面
+    /// 直接认，不再重复要登入。退出软件就没了（主人登入另有存盘恢复）。
+    static var sessionUser: String?
+    static var sessionIsTemp = false
+    /// 现在有没有人登着（主人或临时都算）。
+    static var hasSession: Bool { sessionUser != nil }
     /// 临时密码有没有设好（给界面显示用）。
     static var hasTempPassword: Bool { tempPassword != nil && !tempPassword!.isEmpty }
 
@@ -39,6 +45,11 @@ final class AccountStore: ObservableObject {
     private let legacyCurrentKey = "wallive-current-user"
 
     init() {
+        if let session = Self.sessionUser {
+            currentUser = session
+            isTempSession = Self.sessionIsTemp
+            return
+        }
         // 只认提前写好的那一个账号，旧版本留下的登入名不算数。
         // 临时登入不存盘，重启 App 后一定是未登入。
         var user = UserDefaults.standard.string(forKey: currentKey)
@@ -49,6 +60,8 @@ final class AccountStore: ObservableObject {
         }
         if let user, user == Self.ownerUsername {
             currentUser = user
+            Self.sessionUser = user
+            Self.sessionIsTemp = false
         } else {
             currentUser = nil
             UserDefaults.standard.removeObject(forKey: currentKey)
@@ -136,6 +149,8 @@ final class AccountStore: ObservableObject {
                 Self.usedCodes.insert(usedKey)
                 currentUser = "临时"
                 isTempSession = true
+                Self.sessionUser = "临时"
+                Self.sessionIsTemp = true
                 UserDefaults.standard.removeObject(forKey: currentKey)
                 return nil
             }
@@ -150,6 +165,8 @@ final class AccountStore: ObservableObject {
         if name == Self.ownerUsername, Self.hash(password) == Self.ownerPasswordHash {
             currentUser = name
             isTempSession = false
+            Self.sessionUser = name
+            Self.sessionIsTemp = false
             UserDefaults.standard.set(name, forKey: currentKey)
             return nil
         }
@@ -159,6 +176,8 @@ final class AccountStore: ObservableObject {
             Self.tempPassword = nil
             currentUser = "临时"
             isTempSession = true
+            Self.sessionUser = "临时"
+            Self.sessionIsTemp = true
             UserDefaults.standard.removeObject(forKey: currentKey)
             return nil
         }
@@ -168,6 +187,8 @@ final class AccountStore: ObservableObject {
     func logout() {
         currentUser = nil
         isTempSession = false
+        Self.sessionUser = nil
+        Self.sessionIsTemp = false
         UserDefaults.standard.removeObject(forKey: currentKey)
     }
 
