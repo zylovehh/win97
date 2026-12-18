@@ -917,7 +917,7 @@ struct CatalogView: View {
         .zIndex(5)
         .overlay(alignment: .topTrailing) {
             if showShortcutPanel {
-                // 面板靠右展开，宽一个半卡片，不满宽；
+                // 面板靠右展开，比单张封面大，不满宽；
                 // 顶边上移把胶囊包进窗口，胶囊（已变圆形 ×）落在
                 // 窗口右上角里边。面板自己挡点按，不漏到下边封面上。
                 shortcutPanel
@@ -977,17 +977,16 @@ struct CatalogView: View {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
     }
 
-    /// 面板宽度：一个半卡片宽。按两列封面的单张宽算
-    /// （三列模式下封面太窄，照它算面板会挤），下限保住名字横排，
-    /// 上限免得 iPad 上按两列算铺得太宽（iPad 实际卡片小，300 已够）。
+    /// 面板宽度：比单张封面大一截，展开能盖住右边那张封面。
+    /// 按两列封面的单张宽算（三列模式下封面太窄，照它算面板会挤），
+    /// 下限保住名字横排，上限免得 iPad 上按两列算铺得太宽。
     private var shortcutPanelWidth: CGFloat {
         let twoColumnCoverWidth = (UIScreen.main.bounds.width - 44) / 2
-        return min(max(twoColumnCoverWidth * 1.5, 216), 300)
+        return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
-    /// 展开面板：靠右一块，宽一个半卡片，玻璃透（半透底色，
-    /// 不用实时毛玻璃模糊——模糊盖着底下滚动的封面每帧重算，会掉帧；
-    /// 半透底色一样透光，还便宜）。默认十项竖列两列，底下自定义入口。
+    /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
+    /// 盖住下边封面、字看得清。默认十项竖列两列，底下自定义入口。
     private var shortcutPanel: some View {
         VStack(spacing: 8) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
@@ -1046,11 +1045,11 @@ struct CatalogView: View {
                             .padding(.horizontal, 8)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(Color.white.opacity(0.09),
+                            .frame(height: 44)
+                            .background(Color.white.opacity(0.14),
                                         in: RoundedRectangle(cornerRadius: 11))
                             .overlay(RoundedRectangle(cornerRadius: 11)
-                                .stroke(Color.white.opacity(0.14), lineWidth: 1))
+                                .stroke(Color.white.opacity(0.20), lineWidth: 1))
                         }
                         .buttonStyle(PolishPressStyle())
                     }
@@ -1073,20 +1072,23 @@ struct CatalogView: View {
         .padding(.top, 4)
         .padding(.bottom, 12)
         .frame(width: shortcutPanelWidth)
-        // 透玻璃但不卡：半透深底 + 一层白渐变高光，不用实时模糊、
-        // 不挂大阴影（这两样盖着滚动封面最掉帧），透光感照样有。
+        // 磨砂底别太透：系统磨砂材质打底，再压一层深色，
+        // 盖住下边封面只透一点颜色，字清楚；不挂大阴影免得掉帧。
         // 背景挡点按：展开时分类栏被面板盖住，点面板空处不漏到分类上。
         .background {
             RoundedRectangle(cornerRadius: 20)
-                // 顶条压深挡住分类栏的字，下边渐透，封面透出来。
-                .fill(LinearGradient(
-                    stops: [.init(color: .black.opacity(0.62), location: 0),
-                            .init(color: .black.opacity(0.30), location: 0.22),
-                            .init(color: .black.opacity(0.16), location: 1)],
-                    startPoint: .top, endPoint: .bottom))
+                .fill(.regularMaterial)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20)
-                        .fill(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)],
+                        .fill(LinearGradient(
+                            stops: [.init(color: .black.opacity(0.52), location: 0),
+                                    .init(color: .black.opacity(0.44), location: 0.22),
+                                    .init(color: .black.opacity(0.40), location: 1)],
+                            startPoint: .top, endPoint: .bottom))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
                                              startPoint: .top, endPoint: .bottom))
                 )
         }
