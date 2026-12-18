@@ -9,7 +9,6 @@ import UIKit
 struct DepthView: View {
     /// 管理员门控：导出已装壁纸和批量导入都要先登录，登录后才显示入口。
     @EnvironmentObject private var accountStore: AccountStore
-    @State private var adminUnlocked = false
     @State private var showAdminLogin = false
     /// 账号入口（V2.9.7：原目录页右上角头像挪到这里）：管理员登录 + GitHub 钥匙。
     @State private var showAccount = false
@@ -96,7 +95,8 @@ struct DepthView: View {
                     SubmitWallpaperView()
                 }
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
-                if adminUnlocked {
+                // 登入状态读共用会话：在导航栏登过，这里直接认，不重复登。
+                if AccountStore.hasSession {
                     NavigationLink(destination: ExportFlowView(initiallyUnlocked: true)) {
                         HStack {
                             PolishIconBadge(systemName: "square.and.arrow.up.on.square")
@@ -131,7 +131,6 @@ struct DepthView: View {
                     .sheet(isPresented: $showAdminLogin) {
                         AdminLoginView {
                             showAdminLogin = false
-                            adminUnlocked = true
                         }
                     }
                 }

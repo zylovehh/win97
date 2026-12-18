@@ -616,7 +616,7 @@ struct CatalogView: View {
                         item: item,
                         store: store,
                         favorites: favorites,
-                        isAdmin: accountStore.isOwner,
+                        isAdmin: isOwnerNow,
                         adminBusy: adminBusy,
                         onPreview: {
                             if let live = store.items.first(where: { $0.id == item.id }) { previewItem = live }
@@ -793,7 +793,7 @@ struct CatalogView: View {
                 CatalogStackView(
                     items: filteredItems,
                     favorites: favorites,
-                    isAdmin: accountStore.isOwner,
+                    isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
@@ -991,6 +991,10 @@ struct CatalogView: View {
         }
     }
 
+    /// 主人是不是登着：读共用会话，别读本页那份 store——
+    /// 在别的页面登入时本页 store 不知道，会误判没登。
+    private var isOwnerNow: Bool { AccountStore.hasOwnerSession }
+
     private var selectedShortcuts: [ShortcutDestination] {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
     }
@@ -1013,7 +1017,7 @@ struct CatalogView: View {
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
     /// 展开收起时面板形状从胶囊大小长到这个尺寸、再缩回去。
     private var shortcutPanelHeight: CGFloat {
-        selectedShortcuts.isEmpty ? 120 : 100 + shortcutGridHeight
+        selectedShortcuts.isEmpty ? 120 : (isOwnerNow ? 100 : 72) + shortcutGridHeight
     }
 
     /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
@@ -1049,7 +1053,7 @@ struct CatalogView: View {
             // 顶行不留内边距，圆圈贴齐面板边。
             .frame(height: 40)
             if selectedShortcuts.isEmpty {
-                Text("还没有快捷，点下面自定义添加。")
+                Text(isOwnerNow ? "还没有快捷，点下面自定义添加。" : "还没有快捷。")
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -1087,19 +1091,22 @@ struct CatalogView: View {
                 .opacity(showShortcutPanel ? 1 : 0)
                 .animation(.easeOut(duration: 0.18).delay(showShortcutPanel ? 0.12 : 0), value: showShortcutPanel)
             }
-            HStack {
-                Button {
-                    showShortcutPanel = false
-                    showShortcutEditor = true
-                } label: {
-                    Label("编辑添加", systemImage: "plus.circle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.9))
+            // 编辑添加只给主人看：没登入展开面板看不到这一行。
+            if isOwnerNow {
+                HStack {
+                    Button {
+                        showShortcutPanel = false
+                        showShortcutEditor = true
+                    } label: {
+                        Label("编辑添加", systemImage: "plus.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .buttonStyle(PolishPressStyle())
+                    Spacer()
                 }
-                .buttonStyle(PolishPressStyle())
-                Spacer()
+                .padding(.horizontal, 12)
             }
-            .padding(.horizontal, 12)
         }
         .padding(.bottom, 20)
         .frame(width: shortcutPanelWidth, height: shortcutPanelHeight, alignment: .top)
@@ -1156,7 +1163,7 @@ struct CatalogView: View {
             NavigationStack {
                 ZStack {
                     AppBackgroundView()
-                    if accountStore.isOwner {
+                    if isOwnerNow {
                         VStack(spacing: 12) {
                             Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 44))
@@ -1247,7 +1254,7 @@ struct CatalogView: View {
     /// 管理员行：只有登入的管理员能看到。跟搜索一起进滚动内容，上滑滑走。
     @ViewBuilder
     private var discoverAdminRow: some View {
-        if accountStore.isOwner {
+        if isOwnerNow {
             VStack(spacing: 4) {
                 HStack(spacing: 12) {
                     Button("增加壁纸") { showingAdd = true }
@@ -1317,7 +1324,7 @@ struct CatalogView: View {
                             downloaded: store.isDownloaded(item),
                             downloading: store.downloadingIDs.contains(item.id),
                             favorites: favorites,
-                            isAdmin: accountStore.isOwner,
+                            isAdmin: isOwnerNow,
                             adminBusy: adminBusy,
                             onDownload: { await downloadAndInstall(item) },
                             onTogglePin: { Task { await adminTogglePin(item) } },
@@ -1470,7 +1477,7 @@ struct CatalogView: View {
                 CatalogStackView(
                     items: ipadItems,
                     favorites: favorites,
-                    isAdmin: accountStore.isOwner,
+                    isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },

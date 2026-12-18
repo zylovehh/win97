@@ -37,6 +37,9 @@ final class AccountStore: ObservableObject {
     static var sessionIsTemp = false
     /// 现在有没有人登着（主人或临时都算）。
     static var hasSession: Bool { sessionUser != nil }
+    /// 现在是不是主人本人登着（临时/验证码不算）。
+    /// 各页面共用这一份判断，不各记各的，免得登了还被当没登。
+    static var hasOwnerSession: Bool { sessionUser == ownerUsername && !sessionIsTemp }
     /// 临时密码有没有设好（给界面显示用）。
     static var hasTempPassword: Bool { tempPassword != nil && !tempPassword!.isEmpty }
 
