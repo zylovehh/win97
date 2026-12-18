@@ -108,8 +108,6 @@ struct StatusView: View {
     @State private var helperDownloading = false
     @State private var helperMessage: String?
     @State private var checkingUpdate = false
-    /// 版本对照表行：服务器配置（support 节），进页拉一次刷新。
-    @State private var supportRows: [SupportRangeRow] = MirrorConfig.support
 
     var body: some View {
         NavigationStack {
@@ -257,15 +255,6 @@ struct StatusView: View {
                         .polishCard()
                     }
                     .buttonStyle(PolishPressStyle())
-                    // 版本对照表：四种安装方式在各系统版本上能不能用，
-                    // 行数据走服务器配置 support 节，改表不用发新版。
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("版本范围").font(.headline)
-                        VersionRangeTableView(rows: supportRows)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(12)
-                    .polishCard()
                     // QQ 群：蓝色企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                     QQGroupBar()
                     Text("说明：本 App 不含广告、不含会员与解锁逻辑；配对记录文件只存在 App 沙盒内，不会发给任何人。")
@@ -313,7 +302,6 @@ struct StatusView: View {
                 .onAppear {
                     Task {
                         _ = await UpdateChecker.fetchRemoteVersion()
-                        supportRows = MirrorConfig.support
                     }
                     state.refreshPairingStatus()
                     tokenStored = UniversalChannel.importedToken != nil
