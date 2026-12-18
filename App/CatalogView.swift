@@ -408,7 +408,7 @@ struct CatalogView: View {
     @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin"
     /// 教学视频快捷只自动补一次：老用户存的勾选里没有它，补上；之后自己删掉不再硬塞回来。
     @AppStorage("win97-shortcut-tutorial-added") private var shortcutTutorialAdded = false
-    /// 上次用的快捷：展开时那颗小药丸白填充 + 白点指示，照原版选中态。
+    /// 上次用的快捷：展开时那一行白底深字，照原版手机版选中态。
     @AppStorage("win97-shortcut-last") private var lastShortcutRaw = ""
     @Namespace private var segmentNS
     /// 卡片原位展开详情：封面从卡片位置放大到详情大封面，关闭缩回原卡。
@@ -879,8 +879,8 @@ struct CatalogView: View {
                 .frame(height: 42)
             }
             .frame(maxWidth: .infinity)
-            // 导航栏胶囊：跟标题栏分段条同款半透胶囊，点开快捷面板；
-            // 展开时面板把胶囊包进窗口，胶囊缩成窗口右上角的圆形 ×。
+            // 原版手机版样子：右边一颗圆形按钮，里边两条横线，
+            // 深灰紫实心、细描边；点开展开面板，按钮变面板右上角的 ×。
             Button {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18)
                                            : .spring(response: 0.42, dampingFraction: 0.78)) {
@@ -888,36 +888,21 @@ struct CatalogView: View {
                 }
                 PolishHaptic.tap()
             } label: {
-                ZStack(alignment: .trailing) {
-                    HStack(spacing: 6) {
-                        Circle().fill(.white).frame(width: 6, height: 6)
-                        Text("导航栏")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                ZStack {
+                    VStack(spacing: 5) {
+                        Capsule().fill(.white).frame(width: 16, height: 2)
+                        Capsule().fill(.white).frame(width: 16, height: 2)
                     }
-                    .frame(width: 78, height: 32)
-                    // 毛玻璃胶囊：磨砂材质打底压一层深色，透一点底下颜色。
-                    .background {
-                        Capsule().fill(.regularMaterial)
-                            .overlay(Capsule().fill(.black.opacity(0.28)))
-                            .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
-                    }
-                    .overlay(Capsule().stroke(.white.opacity(0.30), lineWidth: 1))
-                        .opacity(showShortcutPanel ? 0 : 1)
-                        .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
+                    .opacity(showShortcutPanel ? 0 : 1)
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(.white.opacity(0.14)))
-                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
-                        // 展开后 × 由面板自己的按钮接管（面板挡点按），
-                        // 底下这个藏掉，免得透过面板看见双层 ×。
                         .opacity(0)
-                        .scaleEffect(showShortcutPanel ? 1 : 0.45, anchor: .trailing)
                 }
-                .frame(width: 78, height: 42)
-                .contentShape(Rectangle())
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
+                .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
+                .contentShape(Circle())
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
@@ -995,11 +980,11 @@ struct CatalogView: View {
         return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
-    /// 药丸区高度：默认十项五行全露，面板底边探过首行封面底；
-    /// 自定义勾多了封顶五行高、里边自己滑，不往下顶到 dock。
+    /// 菜单区高度：原版手机版单列十行全露，面板底边探过首行封面底；
+    /// 自定义勾多了封顶十行高、里边自己滑，不往下顶到 dock。
     private var shortcutGridHeight: CGFloat {
-        let rows = max(1, (selectedShortcuts.count + 1) / 2)
-        return min(CGFloat(rows) * 68 + CGFloat(rows - 1) * 14, 396)
+        let rows = max(1, selectedShortcuts.count)
+        return min(CGFloat(rows) * 48 + CGFloat(rows - 1) * 4, 516)
     }
 
     /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
@@ -1010,13 +995,15 @@ struct CatalogView: View {
             // 圆圈往里收：离面板上边 10、右边 12，跟 R 角的弯留出
             // 一圈空隙，两条弧分得开、不重合。× 是面板自己的按钮，
             // 面板挡点按也不怕点不到。
-            HStack {
-                HStack(spacing: 6) {
-                    Circle().fill(.white).frame(width: 6, height: 6)
-                    Text("导航栏")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
+            HStack(spacing: 8) {
+                // 原版手机版样子：面板左上角一颗圆形气泡，
+                // 右上角圆形 ×，中间什么都不放。
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
+                    .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
                 Spacer()
                 Button {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.18)
@@ -1026,11 +1013,11 @@ struct CatalogView: View {
                     PolishHaptic.tap()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(.white.opacity(0.14)))
-                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
+                        .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
                         .contentShape(Circle())
                 }
                 .buttonStyle(PolishPressStyle())
@@ -1044,52 +1031,30 @@ struct CatalogView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // 竖列两列：默认十项排五行，面板拉长到底边探过首行封面底；
-                // 自定义勾多了药丸区封顶、里边自己滑，不顶到 dock。
-                // 每项图标在左、名字横排在右。
+                // 原版手机版菜单：单列往下排，白字左对齐，不套药丸底；
+                // 选中那一行整条白底深字。自定义勾多了封顶、里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 14) {
+                VStack(spacing: 4) {
                     ForEach(selectedShortcuts) { destination in
-                        // 小药丸：整颗胶囊，上次用的白填充深字 + 底部白点指示，
-                        // 其余毛玻璃半透白字；纵向两列排开往下展开。
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
                             openShortcut(destination)
                         } label: {
-                            ZStack(alignment: .bottom) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: destination.icon)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .frame(width: 18)
-                                    Text(destination.title)
-                                        .font(.caption.weight(active ? .semibold : .medium))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.75)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 10)
-                                if active {
-                                    // 白点指示贴在药丸下边沿，带一点影子看得清。
-                                    Circle().fill(.white)
-                                        .frame(width: 6, height: 6)
-                                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-                                        .offset(y: 3)
-                                }
+                            HStack(spacing: 12) {
+                                Image(systemName: destination.icon)
+                                    .font(.system(size: 17, weight: .medium))
+                                    .frame(width: 24)
+                                Text(destination.title)
+                                    .font(.title3.weight(.medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Spacer(minLength: 0)
                             }
-                            .foregroundStyle(active ? Color.black.opacity(0.85) : .white)
+                            .padding(.horizontal, 18)
                             .frame(maxWidth: .infinity)
-                            // 药丸加高：面板拉长，真机底边探过首行封面底。
-                            .frame(height: 68)
-                            .background {
-                                if active {
-                                    Capsule().fill(.white.opacity(0.94))
-                                } else {
-                                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.10)], startPoint: .top, endPoint: .bottom))
-                                }
-                            }
-                            .overlay(Capsule().stroke(Color.white.opacity(active ? 0.9 : 0.24), lineWidth: 1))
+                            .frame(height: 48)
                         }
-                        .buttonStyle(PolishPressStyle())
+                        .buttonStyle(PillPressStyle(selected: active))
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
@@ -1974,6 +1939,40 @@ private struct SegmentSelectedBackground: View {
     }
 }
 
+/// 原版小药丸配色：深灰紫实心、白字、细描边，选中只靠底边小白点。
+private enum PillPalette {
+    static let fillTop = Color(red: 0.17, green: 0.16, blue: 0.21)
+    static let fillBottom = Color(red: 0.13, green: 0.12, blue: 0.17)
+    static let stroke = Color.white.opacity(0.16)
+    static let pressedText = Color(red: 0.10, green: 0.09, blue: 0.13)
+}
+
+/// 原版菜单行按压：白色填充从底下升满整行，字跟着变深，
+/// 松开退回去；选中行本来就是白底深字。只动填充和字色，不抢滚动。
+private struct PillPressStyle: ButtonStyle {
+    var selected: Bool = false
+    func makeBody(configuration: Configuration) -> some View {
+        let filled = selected || configuration.isPressed
+        return ZStack {
+            configuration.label
+                .foregroundStyle(.white)
+            configuration.label
+                .foregroundStyle(PillPalette.pressedText)
+                .mask(alignment: .bottom) {
+                    Rectangle()
+                        .frame(height: filled ? 48 : 0)
+                }
+        }
+        .background {
+            Capsule().fill(Color(white: 0.96))
+                .scaleEffect(x: 1, y: filled ? 1 : 0, anchor: .bottom)
+        }
+        .clipShape(Capsule())
+        .contentShape(Capsule())
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+}
+
 /// 导航栏展开面板的玻璃：苹果磨砂款，不是清透款。
 /// iOS 26+ 用系统磨砂玻璃，底下只透糊开的颜色，边缘自带折射；
 /// 再叠一层静态透镜高光和厚度内沿，折射感更明显。
@@ -1983,7 +1982,8 @@ private struct FrostedGlassPanel: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
-                content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                // 深色染色：磨砂玻璃压成原版那种深底，折射还在、没那么透。
+                content.glassEffect(.regular.tint(Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.72)), in: RoundedRectangle(cornerRadius: 20))
             } else {
                 content.background {
                     RoundedRectangle(cornerRadius: 20)
@@ -4149,7 +4149,7 @@ struct SubmitWallpaperView: View {
     /// 玻璃输入框：跟主题走的半透底 + 发丝边，不再是系统黑框。
     private func glassField(_ placeholder: String, text: Binding<String>) -> some View {
         TextField("", text: text,
-                  prompt: Text(placeholder).foregroundStyle(.white.opacity(0.55)))
+                  prompt: Text(placeholder).foregroundStyle(.white.opacity(0.72)))
             .font(.body)
             .foregroundStyle(.white)
             .padding(.horizontal, 14).padding(.vertical, 13)
