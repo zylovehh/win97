@@ -49,8 +49,10 @@ header .qq:active{color:var(--ink)}
  background:conic-gradient(from calc(var(--ang) - 39deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(var(--spec)*.55)) 34deg,#ffffff 39deg,rgba(255,255,255,calc(var(--spec)*.55)) 44deg,transparent 78deg,transparent 360deg);
  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
  filter:drop-shadow(0 0 calc(var(--spec)*7px) rgba(255,255,255,calc(var(--spec)*.75)))}
-a.main{flex:1.5;font-size:14px}
-a.alt{flex:1;font-size:13px;color:rgba(245,245,245,.78)}
+a.main{flex:0 1 240px;font-size:14px}
+a.alt{flex:none;align-self:center;font-size:12px;font-weight:500;color:rgba(245,245,245,.55);background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:9px 6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(245,245,245,.28)}
+a.alt::before{display:none}
+a.alt:active{color:#f5f5f5}
 .btns a:active{scale:.97}
 .btns a:focus-visible,.row>button:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:13px}
 /* 最底下：点哪行显示哪个的介绍和用法 */
