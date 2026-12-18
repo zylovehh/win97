@@ -884,7 +884,7 @@ struct CatalogView: View {
             // 展开时胶囊被面板包住，缩成面板右上角的圆形 ×。
             Button {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18)
-                                           : .spring(response: 0.42, dampingFraction: 0.78)) {
+                                           : .spring(response: 0.38, dampingFraction: 0.86)) {
                     showShortcutPanel.toggle()
                 }
                 PolishHaptic.tap()
@@ -919,7 +919,8 @@ struct CatalogView: View {
                     // 圆圈 × 的弧跟面板右上角边缘是同一个 R 角。
                     .offset(y: 1)
                     .transition(reduceMotion ? .opacity
-                                : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                                : .modifier(active: PanelMorphModifier(progress: 0, width: shortcutPanelWidth, height: shortcutPanelHeight),
+                                            identity: PanelMorphModifier(progress: 1, width: shortcutPanelWidth, height: shortcutPanelHeight)))
             }
         }
     }
@@ -986,6 +987,12 @@ struct CatalogView: View {
         return min(CGFloat(rows) * 48 + CGFloat(rows - 1) * 4, 516)
     }
 
+    /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
+    /// 展开收起时面板形状从胶囊大小长到这个尺寸、再缩回去。
+    private var shortcutPanelHeight: CGFloat {
+        selectedShortcuts.isEmpty ? 120 : 100 + shortcutGridHeight
+    }
+
     /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
     /// 盖住下边封面、字看得清。默认十项竖列两列，底下自定义入口。
     private var shortcutPanel: some View {
@@ -1005,7 +1012,7 @@ struct CatalogView: View {
                 Spacer()
                 Button {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.18)
-                                               : .spring(response: 0.42, dampingFraction: 0.78)) {
+                                               : .spring(response: 0.38, dampingFraction: 0.86)) {
                         showShortcutPanel = false
                     }
                     PolishHaptic.tap()
@@ -1061,6 +1068,8 @@ struct CatalogView: View {
                 }
                 .frame(height: shortcutGridHeight)
                 .padding(.horizontal, 12)
+                .opacity(showShortcutPanel ? 1 : 0)
+                .animation(.easeOut(duration: 0.18).delay(showShortcutPanel ? 0.12 : 0), value: showShortcutPanel)
             }
             HStack {
                 Button {
@@ -1077,7 +1086,7 @@ struct CatalogView: View {
             .padding(.horizontal, 12)
         }
         .padding(.bottom, 20)
-        .frame(width: shortcutPanelWidth)
+        .frame(width: shortcutPanelWidth, height: shortcutPanelHeight, alignment: .top)
         // 苹果那种玻璃：不是清透款，是磨砂款——没那么透，
         // 底下封面只透出糊开的颜色，边缘带折射和高光，字清楚。
         // 面板自己挡点按，点空处不漏到下边分类和封面上。
@@ -1969,6 +1978,26 @@ private struct PillPressStyle: ButtonStyle {
         .clipShape(Capsule())
         .contentShape(Capsule())
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+}
+
+/// 面板展开收起的形状变形：从胶囊大小（78×42）锚在右上角
+/// 长成整块面板，收起时缩回胶囊；只裁形状，内容不被压扁，
+/// 照原版手机版面板从右上角圆圈长出来、再缩回去的样子。
+private struct PanelMorphModifier: ViewModifier, Animatable {
+    var progress: CGFloat
+    var width: CGFloat
+    var height: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    func body(content: Content) -> some View {
+        content.mask(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 20)
+                .frame(width: 78 + (width - 78) * progress,
+                       height: 42 + (height - 42) * progress)
+        }
     }
 }
 
