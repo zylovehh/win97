@@ -10,11 +10,13 @@ import UIKit
 struct ExportFlowView: View {
     @EnvironmentObject private var state: AppState
     @State private var unlocked: Bool
+    private let pageTitle: String
 
-    /// 状态页已通过管理员验证时直接进列表，不用再登一次；默认仍先过管理员验证。
-    init(initiallyUnlocked: Bool = false) {
-        // 已经登入过（导航栏或别处）就直接进，不重复要登入。
+    /// 扫描已装不用登入，直接进列表；导出才先过管理员验证。
+    /// 已经登入过（导航栏或别处）导出也不重复要登入。
+    init(initiallyUnlocked: Bool = false, pageTitle: String = "导出已装壁纸") {
         _unlocked = State(initialValue: initiallyUnlocked || AccountStore.hasSession)
+        self.pageTitle = pageTitle
     }
     @State private var scanning = false
     @State private var scannedBackupDir: URL?
@@ -51,7 +53,7 @@ struct ExportFlowView: View {
                 }
             }
         }
-        .navigationTitle("导出已装壁纸")
+        .navigationTitle(pageTitle)
         .task(id: unlocked) {
             // 进列表后拉一次目录表：按描述符编号匹配封面和标题。
             guard unlocked, !catalogFetched else { return }

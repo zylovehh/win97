@@ -1142,8 +1142,11 @@ struct CatalogView: View {
             NavigationStack {
                 Group {
                     switch destination {
-                    case .scan, .export:
-                        // 扫描和导出同一页：进去先过管理员验证，页里有扫描按钮。
+                    case .scan:
+                        // 扫描已装不用登入，直接进列表扫描。
+                        ExportFlowView(initiallyUnlocked: true, pageTitle: "扫描已装")
+                    case .export:
+                        // 导出才过管理员验证；已登入过不重复登。
                         ExportFlowView()
                     case .installed:
                         StatusHistoryPage()
