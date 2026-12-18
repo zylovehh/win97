@@ -402,6 +402,11 @@ struct CatalogView: View {
     /// 歌单 sheet（点顶行右边的音乐按钮弹出）。
     @State private var showingPlaylist = false
     @Namespace private var segmentNS
+    /// 卡片原位展开详情：封面从卡片位置放大到详情大封面，关闭缩回原卡。
+    @Namespace private var cardExpandNS
+    @State private var expandedItemID: String?
+    @State private var expandedSourceID = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var selectedCategory = "全部"
     @State private var previewItem: CatalogItem?
@@ -577,8 +582,11 @@ struct CatalogView: View {
                 CatalogPlaylistView(player: musicPlayer)
             }
             .task { await store.fetch() }
-            .navigationDestination(for: String.self) { id in
-                if let item = store.items.first(where: { $0.id == id }) {
+            .overlay {
+                // 原位展开的详情浮层：盖住目录，封面跟卡片封面同位匹配放大；
+                // 关闭时详情自己先淡出文字背景，再缩回原卡位置。
+                if let expandedItemID,
+                   let item = store.items.first(where: { $0.id == expandedItemID }) {
                     CatalogDetailView(
                         item: item,
                         store: store,
@@ -586,24 +594,25 @@ struct CatalogView: View {
                         isAdmin: accountStore.isOwner,
                         adminBusy: adminBusy,
                         onPreview: {
-                            if let live = store.items.first(where: { $0.id == id }) { previewItem = live }
+                            if let live = store.items.first(where: { $0.id == item.id }) { previewItem = live }
                         },
                         onDownload: {
-                            if let live = store.items.first(where: { $0.id == id }) {
+                            if let live = store.items.first(where: { $0.id == item.id }) {
                                 await downloadAndInstall(live)
                             }
                         },
                         onTogglePin: { Task { await adminTogglePin(item) } },
                         onDelete: {
-                            itemToDelete = store.items.first(where: { $0.id == id }) ?? item
+                            itemToDelete = store.items.first(where: { $0.id == item.id }) ?? item
                         },
                         onReplaceVideo: {
-                            videoReplaceItem = store.items.first(where: { $0.id == id }) ?? item
-                        }
+                            videoReplaceItem = store.items.first(where: { $0.id == item.id }) ?? item
+                        },
+                        heroNamespace: cardExpandNS,
+                        heroID: expandedSourceID,
+                        onClose: { closeExpanded() }
                     )
-                } else {
-                    Text("这张壁纸已经不在目录里了。")
-                        .foregroundStyle(.secondary)
+                    .zIndex(10)
                 }
             }
             .sheet(item: $previewItem) { item in
@@ -727,7 +736,10 @@ struct CatalogView: View {
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
-                    onTogglePin: { item in Task { await adminTogglePin(item) } }
+                    onTogglePin: { item in Task { await adminTogglePin(item) } },
+                    heroNamespace: cardExpandNS,
+                    expandedSourceID: expandedSourceID,
+                    onExpand: { item, sourceID in expandCard(item, sourceID: sourceID) }
                 )
                 .ignoresSafeArea(edges: .bottom)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
@@ -854,6 +866,25 @@ struct CatalogView: View {
         }
     }
 
+    /// 点卡片原位展开详情（网格和堆叠共用）：记下是哪张卡的封面，
+    /// 详情大封面从那张卡的位置放大过来。
+    private func expandCard(_ item: CatalogItem, sourceID: String) {
+        PolishHaptic.tap()
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2)
+                                   : .spring(response: 0.52, dampingFraction: 0.84)) {
+            expandedSourceID = sourceID
+            expandedItemID = item.id
+        }
+    }
+
+    /// 关闭详情：封面缩回原来那张卡。
+    private func closeExpanded() {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2)
+                                   : .spring(response: 0.48, dampingFraction: 0.88)) {
+            expandedItemID = nil
+        }
+    }
+
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// ScrollView 的框从药丸底边开始（上下排布），卡片进不了药丸那一排。
     /// iPhone 页网格模式带筛选头：搜索+管理员行在内容流里上滑滑走，
@@ -869,36 +900,30 @@ struct CatalogView: View {
                           pinnedViews: showFilterHeader ? [.sectionHeaders] : []) {
                     Section {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    // 只有管理员点卡片进详情（进去编辑壁纸）；普通用户点卡片不进，
-                    // 下载走卡片上的下载按钮（2026-12-16 用户定）。
-                    if accountStore.isOwner {
-                        NavigationLink(value: item.id) {
-                            CatalogCard(
-                                item: item,
-                                downloaded: store.isDownloaded(item),
-                                downloading: store.downloadingIDs.contains(item.id),
-                                favorites: favorites,
-                                isAdmin: true,
-                                adminBusy: adminBusy,
-                                onDownload: { await downloadAndInstall(item) },
-                                onTogglePin: { Task { await adminTogglePin(item) } },
-                                compact: state.gridThreeColumns
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    } else {
+                    // 点卡片原位展开详情（所有人都能看详情下载；
+                    // 管理员在详情里多编辑/分享/删除）。卡内爱心/播放/下载
+                    // 是独立按钮，点它们不展开。
+                    let heroID = "grid-\(segment)-\(item.id)"
+                    Button {
+                        expandCard(item, sourceID: heroID)
+                    } label: {
                         CatalogCard(
                             item: item,
                             downloaded: store.isDownloaded(item),
                             downloading: store.downloadingIDs.contains(item.id),
                             favorites: favorites,
-                            isAdmin: false,
+                            isAdmin: accountStore.isOwner,
                             adminBusy: adminBusy,
                             onDownload: { await downloadAndInstall(item) },
                             onTogglePin: { Task { await adminTogglePin(item) } },
-                            compact: state.gridThreeColumns
+                            compact: state.gridThreeColumns,
+                            heroNamespace: cardExpandNS,
+                            heroID: heroID,
+                            heroHidden: expandedItemID == item.id && expandedSourceID == heroID
                         )
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("展开 \(item.title) 详情")
                 }
                     } header: {
                         if showFilterHeader {
@@ -1047,7 +1072,10 @@ struct CatalogView: View {
                     isDownloaded: { store.isDownloaded($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
-                    onTogglePin: { item in Task { await adminTogglePin(item) } }
+                    onTogglePin: { item in Task { await adminTogglePin(item) } },
+                    heroNamespace: cardExpandNS,
+                    expandedSourceID: expandedSourceID,
+                    onExpand: { item, sourceID in expandCard(item, sourceID: sourceID) }
                 )
                 .ignoresSafeArea(edges: .bottom)
                 // 网格切列表要有过渡动画：淡入 + 微微放大，别硬切。
@@ -1126,6 +1154,11 @@ private struct CatalogCard: View {
     let onTogglePin: () -> Void
     /// 三列小卡档：圆钮、字号、下载条跟着缩小，不然按钮比卡还大互相叠。
     var compact: Bool = false
+    /// 原位展开：封面跟详情大封面同位匹配；展开时原卡封面藏起来，
+    /// 只留详情那张在放大，关闭缩回时再露出来。
+    var heroNamespace: Namespace.ID? = nil
+    var heroID: String = ""
+    var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
     /// 点爱心收藏那一下爆开的小粒子（只在加收藏时播，取消不播）。
@@ -1145,35 +1178,41 @@ private struct CatalogCard: View {
         return nil
     }
 
+
+    /// 卡片封面层：展开详情时跟详情大封面同位匹配，从原位放大；
+    /// 展开期间原卡封面藏起来，关闭缩回落点时再露出来接住。
+    @ViewBuilder
+    private var heroCover: some View {
+        let cover = ZStack {
+            if playingVideo, let url = coverVideoURL {
+                ZStack {
+                    if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
+                        CachedCoverImage(urlString: item.thumbnailURL)
+                    }
+                    InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
+                }
+            } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
+                CachedCoverImage(urlString: item.thumbnailURL)
+            } else if let url = coverVideoURL {
+                InlineVideoCover(url: url, autoPlay: false)
+            } else {
+                placeholder
+            }
+        }
+        if let heroNamespace, !heroHidden {
+            cover.matchedGeometryEffect(id: heroID, in: heroNamespace)
+        } else {
+            cover.opacity(heroHidden ? 0 : 1)
+        }
+    }
+
     var body: some View {
         // 统一规格：所有封面（图、视频）都按同一个 9:19.5 框铺满裁切，
         // 卡片高度一致、两列对齐，圆角统一。
         Color.clear
             .aspectRatio(9 / 19.5, contentMode: .fit)
             .overlay {
-                ZStack {
-                    if playingVideo, let url = coverVideoURL {
-                        // 点了播放键才播：卡片里静音播一遍预览视频，不循环；
-                        // 播完自动停、回到封面样子，播放键变回播放图标。
-                        // 底下先垫一张静态封面：视频从网上拉、头几帧没到之前，
-                        // 卡片不会黑着没反应，先看着静态图，等视频到了再盖上去。
-                        ZStack {
-                            if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                                CachedCoverImage(urlString: item.thumbnailURL)
-                            }
-                            InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
-                        }
-                    } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                        // 默认显示 JPG 静态封面（走本地磁盘缓存），不自动播视频。
-                        CachedCoverImage(urlString: item.thumbnailURL)
-                    } else if let url = coverVideoURL {
-                        // 封面本身就是视频、没有静态 JPG 可显示时，只停在视频首帧当封面，
-                        // 不自动播；点了右上播放键才播。
-                        InlineVideoCover(url: url, autoPlay: false)
-                    } else {
-                        placeholder
-                    }
-                }
+                heroCover
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(alignment: .bottom) {
@@ -1306,6 +1345,9 @@ private struct CatalogCard: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(theme.cardGradient(forItemID: item.id), lineWidth: 2)
             }
+        }
+        .onChange(of: heroHidden) { _, hidden in
+            if hidden { playingVideo = false }
         }
     }
 
@@ -2402,6 +2444,13 @@ private struct CatalogDetailView: View {
     let onTogglePin: () -> Void
     let onDelete: () -> Void
     let onReplaceVideo: () -> Void
+    /// 原位展开：大封面跟卡片封面同位匹配；关闭走 onClose 缩回原卡。
+    var heroNamespace: Namespace.ID? = nil
+    var heroID: String = ""
+    var onClose: (() -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 背景和文字在封面放大时淡入；关闭时先淡出，再缩回原卡。
+    @State private var chromeShown = false
 
     /// 编辑壁纸：换视频/换壁纸/换名字/换标签合并成一个编辑页，改完一次保存。
     @State private var showingEdit = false
@@ -2418,13 +2467,18 @@ private struct CatalogDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
+        ZStack {
+            AppBackgroundView()
+                .opacity(chromeShown ? 1 : 0)
+                .ignoresSafeArea()
+            ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // 详情封面限宽居中，不铺满全屏放大：预览视频压到 540 宽图快，
-                // 放大到全屏会糊（2026-12-16 用户定去掉点卡放大）。iPad 420、iPhone 300。
+                // 大封面从卡片原位放大过来：手机 300 宽、iPad 420 宽居中，
+                // 不铺满全屏，预览图压过宽放太大会糊。
                 coverSection
-                    .frame(maxWidth: 160)
+                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
                     .frame(maxWidth: .infinity, alignment: .center)
+                VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     Text(live.title)
                         .font(.title3).bold()
@@ -2487,11 +2541,36 @@ private struct CatalogDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 20)
+                }
+                .opacity(chromeShown ? 1 : 0)
+                .offset(y: chromeShown ? 0 : 18)
             }
             .padding(.horizontal)
-            .padding(.top, 8)
+            .padding(.top, 56)
+            .padding(.bottom, 96)
+            }
         }
-        .background(AppBackgroundView())
+        .overlay(alignment: .topLeading) {
+            // 关闭钮：点一下文字背景先淡出，封面再缩回原来那张卡。
+            Button {
+                closeDetail()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(StaticCardRoundButtonStyle(size: 36))
+            .padding(.leading, 16)
+            .padding(.top, 8)
+            .opacity(chromeShown ? 1 : 0)
+            .accessibilityLabel("关闭详情")
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2)
+                                       : .spring(response: 0.5, dampingFraction: 0.85).delay(0.1)) {
+                chromeShown = true
+            }
+        }
         .navigationTitle(live.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingEdit) {
@@ -2510,29 +2589,29 @@ private struct CatalogDetailView: View {
             }
         }
         .onReceive(store.$items) { items in
-            if !items.contains(where: { $0.id == item.id }) { dismiss() }
+            if !items.contains(where: { $0.id == item.id }) {
+                if let onClose { onClose() } else { dismiss() }
+            }
         }
     }
 
-    /// 大封面：有视频播视频当封面，否则播缩略图；收藏心在左上、图钉在右上。
+    /// 关闭：文字背景先淡出，再让外面把封面缩回原卡。
+    private func closeDetail() {
+        guard let onClose else { dismiss(); return }
+        if reduceMotion {
+            onClose()
+            return
+        }
+        withAnimation(.easeOut(duration: 0.16)) { chromeShown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { onClose() }
+    }
+
+    /// 大封面：封面图跟卡片同一张，从卡片位置放大；收藏心左上、图钉右上。
     private var coverSection: some View {
         ZStack(alignment: .top) {
-            Group {
-                if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
-                    // 预览是图片（比如那 42 张锁屏预览图）：大封面直接显示这张预览图，
-                    // 它是整张锁屏（1320×2868），比缩略图清楚。
-                    CachedCoverImage(urlString: live.previewURL)
-                } else if !live.thumbnailURL.isEmpty, !Self.isVideoPath(live.thumbnailURL) {
-                    // 大封面也走带备用链的加载：主链拉不到换 raw 直链再试。
-                    CachedCoverImage(urlString: live.thumbnailURL)
-                } else {
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(.quaternary)
-                        .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
-                }
-            }
-            .aspectRatio(9 / 11, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            heroCoverImage
+            .aspectRatio(9 / 13, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             HStack {
                 // 收藏心在左上角，跟目录卡片一致。
                 Button {
@@ -2571,6 +2650,29 @@ private struct CatalogDetailView: View {
                 }
             }
             .padding(8)
+            .opacity(chromeShown ? 1 : 0)
+        }
+    }
+
+    /// 大封面图：优先用跟卡片同一张封面图，放大过程不换图不闪；
+    /// 卡片封面是视频时才用预览图。跟卡片封面同位匹配。
+    @ViewBuilder
+    private var heroCoverImage: some View {
+        let image = Group {
+            if !live.thumbnailURL.isEmpty, !Self.isVideoPath(live.thumbnailURL) {
+                CachedCoverImage(urlString: live.thumbnailURL)
+            } else if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
+                CachedCoverImage(urlString: live.previewURL)
+            } else {
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(.quaternary)
+                    .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+            }
+        }
+        if let heroNamespace {
+            image.matchedGeometryEffect(id: heroID, in: heroNamespace)
+        } else {
+            image
         }
     }
 

@@ -24,6 +24,10 @@ struct CatalogStackView: View {
     let isDownloading: (CatalogItem) -> Bool
     let onDownload: (CatalogItem) async -> Void
     let onTogglePin: (CatalogItem) -> Void
+    /// 原位展开详情：中间大卡封面跟详情大封面同位匹配。
+    var heroNamespace: Namespace.ID? = nil
+    var expandedSourceID: String = ""
+    var onExpand: (CatalogItem, String) -> Void = { _, _ in }
 
     /// 滚动的偏移（点）：卡片位置只由它算（除以 pitch 得卡片单位）。
     /// 手指拖动、猛甩滑行、对齐、点小卡都直接改它，不再跟 ScrollView 的
@@ -48,7 +52,9 @@ struct CatalogStackView: View {
 
     init(items: [CatalogItem], favorites: FavoritesStore, isAdmin: Bool, adminBusy: Bool,
          isDownloaded: @escaping (CatalogItem) -> Bool, isDownloading: @escaping (CatalogItem) -> Bool,
-         onDownload: @escaping (CatalogItem) async -> Void, onTogglePin: @escaping (CatalogItem) -> Void) {
+         onDownload: @escaping (CatalogItem) async -> Void, onTogglePin: @escaping (CatalogItem) -> Void,
+         heroNamespace: Namespace.ID? = nil, expandedSourceID: String = "",
+         onExpand: @escaping (CatalogItem, String) -> Void = { _, _ in }) {
         self.items = items
         self.favorites = favorites
         self.isAdmin = isAdmin
@@ -57,6 +63,9 @@ struct CatalogStackView: View {
         self.isDownloading = isDownloading
         self.onDownload = onDownload
         self.onTogglePin = onTogglePin
+        self.heroNamespace = heroNamespace
+        self.expandedSourceID = expandedSourceID
+        self.onExpand = onExpand
         // 起步定到中间锚点（2 圈处），上下都能滑很远；空目录不设。
         _scrollID = State(initialValue: items.isEmpty ? nil : items.count * 2)
     }
@@ -135,7 +144,7 @@ struct CatalogStackView: View {
                     .padding(.horizontal, pad)
                     .frame(maxWidth: .infinity, alignment: .top)
                     // 注意：这里必须用 highPriorityGesture，不能用普通 gesture——
-                    // 中间那张大卡是 NavigationLink（点进详情页），小卡和按钮也都
+                    // 中间那张大卡是按钮（点开原位展开详情），小卡和按钮也都
                     // 是可点的；普通 gesture 抢不过它们，按住拖不动、松手就直接
                     // 进了详情页。highPriorityGesture 让拖动优先：手指一动卡片就
                     // 跟手走；只点不拖时拖动不激活，点按照常进详情页/滑到中间。
@@ -344,7 +353,11 @@ struct CatalogStackView: View {
                     adminBusy: adminBusy,
                     onDownload: { await onDownload(card.item) },
                     onTogglePin: { onTogglePin(card.item) },
-                    onTapToCenter: { centerCard(card.item, in: column, pitch: pitch, maxAnchor: maxA) }
+                    onTapToCenter: { centerCard(card.item, in: column, pitch: pitch, maxAnchor: maxA) },
+                    heroNamespace: heroNamespace,
+                    heroID: "stack-\(column)-\(card.item.id)",
+                    heroHidden: expandedSourceID == "stack-\(column)-\(card.item.id)",
+                    onExpand: { onExpand(card.item, "stack-\(column)-\(card.item.id)") }
                 )
                 .position(x: colW / 2, y: card.centerY)
             }
@@ -386,7 +399,7 @@ private struct StackCardLayout: Identifiable {
 
 /// 堆叠里的一张卡：每张卡都显示自己的封面图；中间大卡另外显示
 /// 标题、副标题、下载按钮（+红心/图钉），没封面图的小卡才显示首字。
-/// 中间卡点整张进详情页（和网格卡片一样，里面下载/红心/图钉是独立按钮）；
+/// 中间卡点整张原位展开详情（和网格卡片一样，里面下载/红心/图钉是独立按钮）；
 /// 小卡点一下滑到中间。
 private struct StackCard: View {
     let item: CatalogItem
@@ -402,6 +415,10 @@ private struct StackCard: View {
     let onDownload: () async -> Void
     let onTogglePin: () -> Void
     let onTapToCenter: () -> Void
+    var heroNamespace: Namespace.ID? = nil
+    var heroID: String = ""
+    var heroHidden: Bool = false
+    var onExpand: () -> Void = {}
 
     @State private var playingVideo = false
     @State private var heartBurst = false
@@ -439,7 +456,8 @@ private struct StackCard: View {
                 .fill(Self.color(for: item))
                 .frame(width: width, height: height)
             // 封面：每张卡都显示自己的壁纸缩略图，不只中间那张才有图。
-            coverView
+            // 中间大卡的封面跟详情大封面同位匹配，点开从原位放大。
+            heroCoverView
                 .frame(width: width, height: height)
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             // 底部渐变罩，让压在图上的白字在亮图上也看得清。
@@ -583,15 +601,30 @@ private struct StackCard: View {
         .onChange(of: isCenter) { _, center in
             if !center { playingVideo = false }
         }
+        .onChange(of: heroHidden) { _, hidden in
+            if hidden { playingVideo = false }
+        }
         if isCenter {
-            NavigationLink(value: item.id) {
+            // 点中间大卡原位展开详情；卡内爱心/播放/下载是独立按钮不展开。
+            Button(action: onExpand) {
                 cardContent
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("展开 \(item.title) 详情")
         } else {
             cardContent
                 .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .onTapGesture { onTapToCenter() }
+        }
+    }
+
+    /// 中间大卡封面同位匹配；展开期间原卡封面藏起来，关闭缩回再露。
+    @ViewBuilder
+    private var heroCoverView: some View {
+        if isCenter, let heroNamespace, !heroHidden {
+            coverView.matchedGeometryEffect(id: heroID, in: heroNamespace)
+        } else {
+            coverView.opacity(heroHidden ? 0 : 1)
         }
     }
 
