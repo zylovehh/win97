@@ -437,7 +437,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let asset = AVURLAsset(url: fileURL)
             if let metadata = try? await asset.load(.commonMetadata) {
                 for item in metadata where item.commonKey == .commonKeyArtwork {
-                    if let data = try? await item.load(.dataValue), let data {
+                    if let data = try? await item.load(.dataValue) {
                         image = UIImage(data: data)
                         break
                     }
