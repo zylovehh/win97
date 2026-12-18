@@ -405,10 +405,11 @@ struct CatalogView: View {
     @State private var showShortcutPanel = false
     @State private var shortcutSheet: ShortcutDestination?
     @State private var showShortcutEditor = false
-    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin,account"
+    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin,account,software"
     /// 教学视频快捷只自动补一次：老用户存的勾选里没有它，补上；之后自己删掉不再硬塞回来。
     @AppStorage("win97-shortcut-tutorial-added") private var shortcutTutorialAdded = false
     @AppStorage("win97-shortcut-account-added") private var shortcutAccountAdded = false
+    @AppStorage("win97-shortcut-software-added") private var shortcutSoftwareAdded = false
     /// 上次用的快捷：展开时那一行白底深字，照原版手机版选中态。
     @AppStorage("win97-shortcut-last") private var lastShortcutRaw = ""
     @Namespace private var segmentNS
@@ -693,6 +694,14 @@ struct CatalogView: View {
                         shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
                     }
                 }
+                if !shortcutSoftwareAdded {
+                    shortcutSoftwareAdded = true
+                    if !selectedShortcuts.contains(.software) {
+                        var ids = selectedShortcuts
+                        ids.append(.software)
+                        shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
+                    }
+                }
                 if let request = state.sharedUploadRequest { handleShareUpload(request) }
                 // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
                 musicPlayer.autoplayIfNeeded()
@@ -940,7 +949,7 @@ struct CatalogView: View {
     /// 快捷项目池：默认十项（含教学视频、管理员登入）正好两排，其余可在自定义里勾选添加。
     private enum ShortcutDestination: String, Identifiable, CaseIterable {
         case `import`, scan, export, installed, theme, music, tutorial, token, routes
-        case adminLogin, account, submit, cache, pairing
+        case adminLogin, account, software, submit, cache, pairing
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -955,6 +964,7 @@ struct CatalogView: View {
             case .routes: return "线路测速"
             case .adminLogin: return "管理登入"
             case .account: return "用户登入"
+            case .software: return "软件下载"
             case .submit: return "上传壁纸"
             case .cache: return "清理缓存"
             case .pairing: return "配对记录"
@@ -973,6 +983,7 @@ struct CatalogView: View {
             case .routes: return "antenna.radiowaves.left.and.right"
             case .adminLogin: return "lock.shield"
             case .account: return "person.circle"
+            case .software: return "arrow.down.app"
             case .submit: return "square.and.arrow.up"
             case .cache: return "trash"
             case .pairing: return "link"
@@ -1110,6 +1121,11 @@ struct CatalogView: View {
             state.selectedTab = 1
         case .music:
             showingPlaylist = true
+        case .software:
+            // 软件下载：跳下载页，地址读服务器配置，换地址不用更新 App。
+            if let url = URL(string: MirrorConfig.downloadPage) {
+                UIApplication.shared.open(url)
+            }
         default:
             shortcutSheet = destination
         }
