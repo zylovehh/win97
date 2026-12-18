@@ -3,100 +3,88 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0a0a0c">
 <meta name="color-scheme" content="dark">
 <title>壁纸四件套 - 下载</title>
 <meta name="description" content="壁纸匣、壁纸坊、查看器、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--accent:#8b5cf6;--accent2:#2563eb}
+:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13)}
 html,body{height:100%}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#000;position:relative}
-#prism{position:fixed;inset:0;z-index:0;width:100%;height:100%}
-.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(120% 90% at 50% 38%,transparent 30%,rgba(0,0,5,.78) 100%)}
-/* ===== 新结构：顶栏 / 中央大展示 / 底部选择坞 ===== */
-main{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 16px)}
-header{flex:none;display:flex;justify-content:space-between;align-items:center}
-header .brand{font-size:12px;font-weight:700;letter-spacing:.28em;color:rgba(255,255,255,.88)}
-header .brand::before{content:"";display:inline-block;width:9px;height:9px;margin-right:10px;background:linear-gradient(135deg,#fff,rgba(255,255,255,.25));clip-path:polygon(50% 0,100% 100%,0 100%)}
-header .qq{font-size:12px;font-weight:600;color:rgba(255,255,255,.72);text-decoration:none;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);backdrop-filter:blur(14px)}
-.stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:0}
-.kicker{font-size:11px;font-weight:600;letter-spacing:.42em;color:rgba(255,255,255,.48);text-indent:.42em}
-h1{margin-top:10px;font-size:clamp(40px,11vw,72px);font-weight:800;line-height:1.05;letter-spacing:.06em;color:#f5f5f5}
-h1 .spectrum{color:#f5f5f5}
-.iconWrap{position:relative;margin-top:clamp(14px,3.4dvh,34px);width:clamp(104px,26vw,148px);aspect-ratio:1}
-.iconWrap::before{content:"";position:absolute;inset:-26%;border-radius:50%;background:radial-gradient(closest-side,var(--accent),transparent 72%);opacity:.20;filter:blur(22px);transition:background .8s}
-.iconWrap img{position:relative;width:100%;height:100%;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.28);box-shadow:0 24px 48px -20px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.35)}
-.swap{animation:swap .45s cubic-bezier(.22,1,.36,1)}
-@keyframes swap{from{opacity:0;transform:translateY(8px);filter:blur(4px)}}
-.appName{margin-top:clamp(14px,2.8dvh,28px);font-size:clamp(32px,8.5vw,48px);font-weight:800;letter-spacing:.05em;color:#f5f5f5}
-.appDesc{margin-top:7px;font-size:14px;font-weight:500;color:rgba(255,255,255,.62)}
-.ver{margin-top:13px;font-size:12px;font-weight:600;letter-spacing:.08em;color:rgba(255,255,255,.78);padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(12px)}
-.btns{margin-top:clamp(16px,3dvh,30px);display:flex;gap:11px;width:min(100%,460px)}
-/* SpecularButton 镜面高光（原生实现，参数照给的：lg / radius 18 / tint #fff .04 / text #f5f5f5 / line #fff / base #525252 / intensity 1 / idle .35 / shine 10° fade 34° / thickness 1.2 / glow 1 / followMouse / proximity 250） */
-.btns a{--mx:50%;--my:0%;--ang:-38deg;--spec:.35;position:relative;isolation:isolate;text-decoration:none;text-align:center;font-weight:900;border-radius:18px;padding:19px 12px;color:#f5f5f5;
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;overflow:hidden;background:#0a0a0c;position:relative}
+#prism{position:fixed;inset:0;z-index:0;width:100%;height:100%;opacity:.8}
+.beam{position:fixed;z-index:1;pointer-events:none;top:-30%;right:-12%;width:56vw;height:150dvh;transform:rotate(24deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.10) 38%,rgba(140,200,255,.10) 52%,rgba(196,140,255,.09) 64%,rgba(255,190,120,.07) 76%,transparent);filter:blur(28px)}
+.shade{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(100deg,rgba(10,10,12,.88) 30%,rgba(10,10,12,.35) 75%,rgba(10,10,12,.65))}
+main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
+/* 顶栏：一行小字 + QQ，靠左不对称 */
+header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
+header .brand{font-size:13px;font-weight:600;letter-spacing:.34em}
+header .qq{font-size:12.5px;color:var(--mut);text-decoration:none;border-bottom:1px solid var(--line);padding-bottom:2px}
+header .qq:active{color:var(--ink)}
+/* 主体：左标题列 + 右索引列表（手机上下） */
+.wrap{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(20px,4dvh,44px);max-width:1180px;width:100%;margin:0 auto}
+.lede h1{font-size:clamp(44px,12.5vw,88px);font-weight:800;line-height:1.02;letter-spacing:-.01em}
+.lede h1 em{font-style:normal;color:transparent;-webkit-text-stroke:1.5px rgba(242,241,237,.75)}
+.lede p{margin-top:14px;font-size:14.5px;line-height:1.7;color:var(--mut);max-width:34em}
+.lede p b{color:var(--ink);font-weight:600}
+/* 索引列表：发丝线分行，不是卡片不是坞 */
+.index{border-top:1px solid var(--line)}
+.row{border-bottom:1px solid var(--line)}
+.row>button{width:100%;display:flex;align-items:center;gap:16px;padding:15px 2px;background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;opacity:.62;transition:opacity .35s ease,padding .35s cubic-bezier(.22,1,.36,1)}
+.row .tick{flex:none;width:7px;height:7px;border-radius:50%;opacity:.85}
+.row .nm{font-size:23px;font-weight:750;letter-spacing:.02em;white-space:nowrap}
+.row .ds{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .vr{margin-left:auto;font-size:12px;color:var(--mut);letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .plus{flex:none;width:22px;text-align:center;font-size:19px;font-weight:300;color:var(--mut);transition:transform .35s cubic-bezier(.22,1,.36,1),color .35s}
+.row.on>button{opacity:1;padding-left:12px}
+.row.on .plus{transform:rotate(45deg);color:var(--ink)}
+.row>button:active{opacity:1}
+.detail{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s cubic-bezier(.22,1,.36,1)}
+.row.on .detail{grid-template-rows:1fr}
+.detail>div{overflow:hidden;min-height:0}
+.btns{display:flex;gap:10px;padding:2px 2px 18px 35px}
+.btns a{--mx:50%;--my:0%;--ang:-38deg;--spec:.35;position:relative;isolation:isolate;text-decoration:none;text-align:center;font-weight:800;border-radius:18px;padding:16px 14px;color:#f5f5f5;
  background:radial-gradient(240px circle at var(--mx) var(--my),rgba(255,255,255,calc(.04 + var(--spec)*.13)),rgba(255,255,255,.04) 55%,transparent 72%),linear-gradient(180deg,#5d5d5d,#525252 46%,#424242);
  border:1.2px solid rgba(255,255,255,.14);
  box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.10 + var(--spec)*.28)),inset 0 -12px 24px rgba(0,0,0,.28),0 0 calc(var(--spec)*30px) rgba(255,255,255,calc(var(--spec)*.30)),0 18px 38px -16px rgba(0,0,0,.85);
  transition:box-shadow .25s ease,scale .15s ease}
 .btns a::before{content:"";position:absolute;inset:-1.2px;z-index:-1;border-radius:19.2px;padding:1.2px;pointer-events:none;
- background:conic-gradient(from calc(var(--ang) - 39deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(var(--spec)*.55)) 34deg,#ffffff calc(34deg + 5deg),rgba(255,255,255,calc(var(--spec)*.55)) calc(34deg + 10deg),transparent calc(34deg + 10deg + 34deg),transparent 360deg);
+ background:conic-gradient(from calc(var(--ang) - 39deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(var(--spec)*.55)) 34deg,#ffffff 39deg,rgba(255,255,255,calc(var(--spec)*.55)) 44deg,transparent 78deg,transparent 360deg);
  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
  filter:drop-shadow(0 0 calc(var(--spec)*7px) rgba(255,255,255,calc(var(--spec)*.75)))}
-.btns a::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:18px;pointer-events:none;
- background:radial-gradient(120px circle at var(--mx) var(--my),rgba(255,255,255,calc(var(--spec)*.20)),transparent 65%)}
-a.main{flex:1.6;font-size:18px}
-a.alt{flex:1;font-size:16px}
-.btns a:active{scale:.96}
-.btns a:focus-visible{outline:2px solid #fff;outline-offset:3px}
-.note{margin-top:14px;font-size:11.5px;line-height:1.6;color:rgba(255,255,255,.48);max-width:460px}
-.note b{color:rgba(255,255,255,.78);font-weight:600}
-/* 底部选择坞：四个图标一排，选中放大发光 */
-.dock{flex:none;margin:14px auto 0;display:flex;gap:4px;padding:8px;border-radius:28px;background:rgba(18,18,20,.55);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(20px);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 24px 50px -24px rgba(0,0,0,.9)}
-.pick{--c:#8b5cf6;border:0;background:none;font:inherit;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 10px 5px;border-radius:20px;opacity:.48;transition:opacity .3s ease,transform .3s ease,background .3s ease}
-.pick img{width:46px;height:46px;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.20)}
-.pick span{font-size:11.5px;font-weight:600;letter-spacing:.04em;color:rgba(255,255,255,.85)}
-.pick.on{opacity:1;transform:translateY(-2px);background:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
-.pick:active{scale:.97}
-@media (min-width:820px){
- main{padding-left:44px;padding-right:44px}
- .stage{gap:2px}
- h1{font-size:clamp(64px,7.5vw,96px)}
- .iconWrap{width:158px}
- .dock{gap:12px;padding:12px 16px;border-radius:36px}
- .pick{padding:9px 18px 7px}.pick img{width:58px;height:58px}.pick span{font-size:13px}
+a.main{flex:1.5;font-size:16.5px}
+a.alt{flex:1;font-size:15px}
+.btns a:active{scale:.97}
+.btns a:focus-visible,.row>button:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:18px}
+footer{flex:none;display:flex;justify-content:space-between;gap:18px;font-size:11.5px;line-height:1.6;color:rgba(242,241,237,.44)}
+footer b{color:rgba(242,241,237,.72);font-weight:600}
+@media (min-width:860px){
+ .wrap{flex-direction:row;align-items:center;gap:6vw}
+ .lede{flex:1.05}
+ .index{flex:1}
+ .row>button{padding:20px 4px}
+ .row .nm{font-size:26px}
+ .btns{padding-left:39px}
 }
-@media (max-height:700px){h1{font-size:38px}.iconWrap{width:88px;margin-top:10px}.appName{font-size:30px;margin-top:8px}.note{display:none}.btns{margin-top:12px}.btns a{padding:14px 10px}.pick img{width:40px;height:40px}}
-@media (prefers-reduced-motion:reduce){.swap{animation:none}.pick{transition:none}}
+@media (min-height:1000px) and (max-width:859px){.lede h1{font-size:104px}.row>button{padding:24px 2px}.row .nm{font-size:30px}.lede p{font-size:16px}}
+@media (max-height:680px){.lede h1{font-size:38px}.lede p{display:none}.row>button{padding:11px 2px}.row .nm{font-size:18px}.btns a{padding:13px 10px}footer{display:none}}
+@media (prefers-reduced-motion:reduce){.detail,.row>button,.row .plus{transition:none}}
 </style>
-<link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png"><link rel="preload" as="image" href="icon-helper.png">
 </head>
 <body>
 <canvas id="prism"></canvas>
-<div class="vignette"></div>
+<div class="beam"></div>
+<div class="shade"></div>
 <main>
 <header><span class="brand">壁纸四件套</span><a class="qq" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">QQ 群 153226955 · 加入</a></header>
-
-<section class="stage" id="stage">
-<p class="kicker">下载</p>
-<h1><span class="spectrum">壁纸四件套</span></h1>
-<div class="iconWrap" id="iconWrap"><img id="appIcon" src="icon-editor.png" alt="壁纸坊图标"></div>
-<div class="appName" id="appName">壁纸坊</div>
-<p class="appDesc" id="appDesc">交互壁纸编辑器，自己做壁纸</p>
-<div class="ver" id="appVer">V1.1.4</div>
-<div class="btns">
-<a class="main" id="mainBtn" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">下载壁纸坊</a>
-<a class="alt" id="altBtn" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
-</div>
-<p class="note"><b>装之前先看：</b>未签名包，下载后用 AltStore / SideStore / 全能签 / 爱思自己签名安装，iOS 17+。壁纸匣装壁纸前先按 App 里指引配对。</p>
+<div class="wrap">
+<section class="lede">
+<h1>挑一个，<br><em>装上。</em></h1>
+<p>点开哪行，下哪个。<b>未签名包</b>，下好用 AltStore / SideStore / 全能签 / 爱思自己签名，iOS 17+。</p>
 </section>
-
-<nav class="dock" aria-label="选择软件">
-<button class="pick" data-i="0" style="--c:#10b981"><img src="icon-win97.png" alt=""><span>壁纸匣</span></button>
-<button class="pick on" data-i="1" style="--c:#8b5cf6"><img src="icon-editor.png" alt=""><span>壁纸坊</span></button>
-<button class="pick" data-i="2" style="--c:#f97316"><img src="icon-viewer.png" alt=""><span>查看器</span></button>
-<button class="pick" data-i="3" style="--c:#f59e0b"><img src="icon-helper.png" alt=""><span>钥匙助手</span></button>
-</nav>
+<nav class="index" id="index" aria-label="选择软件"></nav>
+</div>
+<footer><span><b>装之前先看：</b>壁纸匣装壁纸前先按 App 里指引配对。</span><span>未签名 · iOS 17+</span></footer>
 </main>
 <script>
 var apps=[
@@ -113,26 +101,23 @@ var apps=[
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TokenHelper-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TokenHelper-unsigned.ipa"}
 ];
-var cur=1,picks=[].slice.call(document.querySelectorAll(".pick"));
+var indexEl=document.getElementById("index"),rows=[];
+apps.forEach(function(a,i){
+ var row=document.createElement("div");row.className="row";
+ row.innerHTML='<button aria-expanded="false"><span class="tick" style="background:'+a.accent+'"></span><span><span class="nm">'+a.name+'</span><br><span class="ds">'+a.desc+'</span></span><span class="vr">'+a.ver+'</span><span class="plus">+</span></button>'
+  +'<div class="detail"><div><div class="btns"><a class="main" href="'+a.main+'">下载'+a.name+'</a><a class="alt" href="'+a.alt+'">备用下载</a></div></div></div>';
+ row.querySelector("button").addEventListener("click",function(){show(i,true)});
+ indexEl.appendChild(row);rows.push(row);
+});
+var cur=1;
 var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function show(i,anim){
- cur=(i+apps.length)%apps.length;var a=apps[cur],root=document.documentElement.style;
- root.setProperty("--accent",a.accent);root.setProperty("--accent2",a.accent2);
- picks.forEach(function(b,j){b.classList.toggle("on",j===cur);b.setAttribute("aria-pressed",j===cur?"true":"false")});
- var img=document.getElementById("appIcon");img.src=a.icon;img.alt=a.name+"图标";
- document.getElementById("appName").textContent=a.name;
- document.getElementById("appDesc").textContent=a.desc;
- document.getElementById("appVer").textContent=a.ver;
- var m=document.getElementById("mainBtn");m.href=a.main;m.textContent="下载"+a.name;
- document.getElementById("altBtn").href=a.alt;
- if(anim&&!reduced){["iconWrap","appName","appDesc"].forEach(function(id){var el=document.getElementById(id);el.classList.remove("swap");void el.offsetWidth;el.classList.add("swap")})}
- if(navigator.vibrate)navigator.vibrate(12);
+ cur=(i+apps.length)%apps.length;
+ document.documentElement.style.setProperty("--accent",apps[cur].accent);
+ rows.forEach(function(r,j){r.classList.toggle("on",j===cur);r.querySelector("button").setAttribute("aria-expanded",j===cur?"true":"false")});
+ if(anim&&navigator.vibrate)navigator.vibrate(12);
 }
-picks.forEach(function(b){b.addEventListener("click",function(){show(+b.dataset.i,true)})});
-var sx=null,stage=document.getElementById("stage");
-stage.addEventListener("touchstart",function(e){sx=e.touches[0].clientX},{passive:true});
-stage.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>42)show(cur+(dx<0?1:-1),true)},{passive:true});
-document.addEventListener("keydown",function(e){if(e.key==="ArrowLeft")show(cur-1,true);if(e.key==="ArrowRight")show(cur+1,true)});
+document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key==="ArrowRight")show(cur+1,true);if(e.key==="ArrowUp"||e.key==="ArrowLeft")show(cur-1,true)});
 /* 棱镜背景收敛版：低饱和弱光束，只做氛围，不抢内容 */
 (function(){
  var cv=document.getElementById("prism"),gl=cv.getContext("webgl",{antialias:false});
