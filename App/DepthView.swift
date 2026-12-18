@@ -691,7 +691,6 @@ private struct ReceiptManageView: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .polishCard(cornerRadius: 10)
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.08), lineWidth: 1))
             .contentShape(Rectangle())
             .onTapGesture { detailEntry = entry }
         }
@@ -794,7 +793,6 @@ private struct ReceiptManageView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .polishCard(cornerRadius: 12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 
     private func legacyDelete(_ receipt: InstallReceipt) {

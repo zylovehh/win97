@@ -67,7 +67,6 @@ struct QQGroupBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: 44)
             .polishCard(cornerRadius: 12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(PolishPressStyle())
         Button {
@@ -82,7 +81,6 @@ struct QQGroupBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: 44)
             .polishCard(cornerRadius: 12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(PolishPressStyle())
         }

@@ -3487,7 +3487,6 @@ private struct BatchImportRow: View {
         }
         .padding(8)
         .polishCard(cornerRadius: 12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
         .task(id: item.id) {
             // 封面后台生成：只生成一次，生成完再显示（只渲染看得见的行，并发有限）。
             guard item.thumbData == nil else { return }

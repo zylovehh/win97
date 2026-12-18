@@ -539,21 +539,20 @@ struct PolishPressStyle: ButtonStyle {
     }
 }
 
-/// 紧凑玻璃卡：深色半透底，圆角 16，不描边缘高光。
+/// 紧凑玻璃卡：跟主题页同款，清透不带底色，圆角 16。
 /// 各页菜单行/信息区统一套，密度比原来 padding 16 的大卡紧一圈。
 struct PolishCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
     @ObservedObject private var theme = ThemeManager.shared
     func body(content: Content) -> some View {
         content
-            // 卡片底跟主题走：压一层淡黑保字清楚，底下透主题卡色，
-            // 换主题所有卡片一起换，不再全 App 一块死黑。
-            .background(Color.black.opacity(0.22),
-                        in: RoundedRectangle(cornerRadius: cornerRadius))
+            // 照主题页的卡：只垫一层极淡的主题卡色，背景光晕透出来，
+            // 不再压黑底、不加透镜高光——管理和状态页的卡原来比主题页
+            // 实一截，就是黑底和高光叠出来的。细边跟主题页一样。
             .background(theme.cardBackground(for: .dark),
                         in: RoundedRectangle(cornerRadius: cornerRadius))
-            // 静态透镜高光：只留左上柔亮斑，不再叠一圈亮边。
-            .lensGlass(RoundedRectangle(cornerRadius: cornerRadius), interactive: false)
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius)
+                        .stroke(.white.opacity(0.1), lineWidth: 1))
     }
 }
 

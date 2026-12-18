@@ -1408,7 +1408,6 @@ private struct ImportDetailView: View {
                         }
                         .padding(12)
                         .polishCard(cornerRadius: 12)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                     }
                     if !state.statusMessage.isEmpty {
                         Text(state.statusMessage).foregroundStyle(.red).font(.caption)
@@ -1486,7 +1485,6 @@ private struct ImportDetailView: View {
                             }
                             .padding(12)
                             .polishCard(cornerRadius: 12)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                         }
                         } else {
                             Text(verifySummaryLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
