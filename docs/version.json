@@ -14,7 +14,7 @@
   },
   "installer": {
     "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.5-unsigned.ipa",
-    "number": 3.015,
+    "number": 3.105,
     "tag": "V3.1.5"
   },
   "mirrors": {
@@ -30,7 +30,7 @@
       "https://cdn.jsdelivr.net/gh/"
     ]
   },
-  "number": 3.015,
+  "number": 3.105,
   "tag": "V3.1.5",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
