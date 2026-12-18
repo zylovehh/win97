@@ -1038,7 +1038,7 @@ struct CatalogView: View {
                 // 白字左对齐，不套药丸底；选中那项整颗白底深字。
                 // 自定义勾多了封顶、里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 14) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: 14) {
                     ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
@@ -1052,11 +1052,10 @@ struct CatalogView: View {
                                     .font(.subheadline.weight(.medium))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
-                                Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 68)
+                            // 白底只包裹图标和字，不撑满整格。
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
                         }
                         .buttonStyle(PillPressStyle(selected: active))
                         .accessibilityAddTraits(active ? .isSelected : [])
@@ -1975,7 +1974,7 @@ private struct PillPressStyle: ButtonStyle {
                 .foregroundStyle(PillPalette.pressedText)
                 .mask(alignment: .bottom) {
                     Rectangle()
-                        .frame(height: filled ? 68 : 0)
+                        .frame(height: filled ? 42 : 0)
                 }
         }
         .background {
