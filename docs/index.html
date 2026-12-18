@@ -3,19 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0c">
+<!-- 浏览器上下栏跟页面同色：theme-color 必须等于页面顶/底边缘色，栏才不发黑隔断 -->
+<meta name="theme-color" content="#14121f">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14121f">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#14121f">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="color-scheme" content="dark">
 <title>壁纸四件套 - 下载</title>
 <meta name="description" content="壁纸匣、壁纸坊、查看器、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13)}
+:root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.56);--line:rgba(242,241,237,.13);--edge:#14121f}
 html,body{height:100%}
-html{background:#14121f}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;overflow:hidden;background:linear-gradient(160deg,#191527 0%,#12101e 42%,#0f1420 100%);position:relative}
-#prism{position:fixed;inset:0;z-index:0;width:100%;height:100%;opacity:.72}
+/* html/body 底色 = theme-color = 页面顶底边缘色，三处同色浏览器栏才连成一片 */
+html{background:var(--edge)}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(160deg,var(--edge) 0%,#191527 18%,#12101e 52%,#171224 82%,var(--edge) 100%);position:relative}
+/* 背景铺进安全区：用 lvh 撑满含浏览器栏的整屏，栏收起展开都不露黑 */
+#prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:.72}
+/* 顶底边缘渐隐到同色：Safari 采样页面顶/底色染上下栏，边缘同色就无隔断 */
+.edge{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(180deg,var(--edge) 0,rgba(20,18,31,0) 11%,rgba(20,18,31,0) 89%,var(--edge) 100%)}
 .beam{position:fixed;z-index:1;pointer-events:none;top:-45%;right:-14%;width:104vw;height:190dvh;transform:rotate(24deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.11) 38%,rgba(140,200,255,.11) 52%,rgba(196,140,255,.10) 64%,rgba(255,190,120,.08) 76%,transparent);filter:blur(30px)}
-.shade{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(100deg,rgba(12,11,20,.46) 24%,rgba(12,11,20,.28) 68%,rgba(12,11,20,.40))}
+.shade{position:fixed;inset:0;z-index:1;pointer-events:none;height:100lvh;background:linear-gradient(100deg,rgba(12,11,20,.46) 24%,rgba(12,11,20,.28) 68%,rgba(12,11,20,.40))}
 main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
 /* 顶栏：一行小字 + QQ，靠左不对称 */
 header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
@@ -83,6 +91,7 @@ a.alt:active{color:#f5f5f5}
 <canvas id="prism"></canvas>
 <div class="beam"></div>
 <div class="shade"></div>
+<div class="edge"></div>
 <main>
 <header><span class="brand">壁纸四件套</span><a class="qq" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">QQ 群 153226955 · 加入</a></header>
 <div class="wrap">
