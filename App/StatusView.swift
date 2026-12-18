@@ -136,7 +136,7 @@ struct StatusView: View {
                         HStack {
                             PolishIconBadge(systemName: "antenna.radiowaves.left.and.right")
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("下载线路").font(.headline)
+                                Text("线路测速").font(.headline)
                                 Text("看各线路快慢，自己选优先").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -929,7 +929,7 @@ struct RouteStatusPage: View {
             Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
         }.padding() }
         }
-        .navigationTitle("下载线路")
+        .navigationTitle("线路测速")
     }
     func routeColor(_ key: String) -> Color {
         guard let ms = delays[key] else { return .gray }

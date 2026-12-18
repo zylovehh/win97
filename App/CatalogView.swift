@@ -952,7 +952,7 @@ struct CatalogView: View {
             case .music: return "音乐"
             case .tutorial: return "教学视频"
             case .token: return "令牌助手"
-            case .routes: return "下载线路"
+            case .routes: return "线路测速"
             case .adminLogin: return "管理登入"
             case .account: return "用户登入"
             case .submit: return "上传壁纸"
