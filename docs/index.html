@@ -52,22 +52,17 @@ header .qq:active{color:var(--ink)}
 .row.on .detail{grid-template-rows:1fr}
 .detail>div{overflow:hidden;min-height:0}
 .btns{display:flex;gap:8px;padding:9px 2px 21px 35px}
-/* 下载按钮 Specular 参数照用户给的：size lg / radius 18 / tint #ffffff opacity .04 / text #f5f5f5 / line #ffffff / base #525252 / intensity 1 / idleIntensity .35 / shineSize 10 / shineFade 34 / thickness 1.2 / glow 1 / followMouse / proximity 250。base 做半透不实心，背景透得过来 */
-.btns a{--mx:50%;--my:0%;--ang:-38deg;--spec:.35;position:relative;isolation:isolate;text-decoration:none;text-align:center;font-weight:700;border-radius:18px;padding:9px 12px;color:#f5f5f5;
- background:radial-gradient(200px circle at var(--mx) var(--my),rgba(255,255,255,calc(.04 + var(--spec)*.13)),rgba(255,255,255,.04) 55%,transparent 72%),linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.04)),color-mix(in srgb,#525252 34%,transparent);
- -webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);
- border:1.2px solid rgba(255,255,255,.30);
- box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.14 + var(--spec)*.26)),inset 0 -1px 0 rgba(255,255,255,.06),inset 0 0 18px rgba(255,255,255,.045),0 0 calc(14px + var(--spec)*22px) rgba(147,197,253,.20),0 14px 30px -14px rgba(0,0,0,.75);
- box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.14 + var(--spec)*.26)),inset 0 -1px 0 rgba(255,255,255,.06),inset 0 0 18px rgba(255,255,255,.045),0 0 calc(14px + var(--spec)*22px) color-mix(in srgb,var(--accent) 30%,transparent),0 14px 30px -14px rgba(0,0,0,.75);
+/* 下载按钮照 Specular 原版：深灰底 #525252 + 白 tint .04，边框一圈只有朝指针那段是亮镜面弧光（shineSize 10 核心、shineFade 34 两侧渐隐、thickness 1.2），其余边框只剩淡淡一圈线；intensity 1 / idleIntensity .35 / glow 1 / followMouse / proximity 250。尺寸收小，不用 lg 大块 */
+.btns a{--mx:50%;--my:0%;--ang:-38deg;--spec:.35;position:relative;isolation:isolate;text-decoration:none;text-align:center;font-weight:600;border-radius:18px;padding:7px 10px;color:#f5f5f5;
+ background:radial-gradient(120px circle at var(--mx) var(--my),rgba(255,255,255,calc(.04 + var(--spec)*.10)),rgba(255,255,255,.04) 58%,transparent 75%),linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.04)),rgba(82,82,82,.88);
+ border:1.2px solid rgba(255,255,255,.14);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.06 + var(--spec)*.14)),inset 0 -1px 0 rgba(0,0,0,.28);
  transition:box-shadow .25s ease,scale .15s ease}
-.btns a::before{content:"";position:absolute;inset:-1.2px;z-index:-1;border-radius:19.2px;padding:1.2px;pointer-events:none;
- background:conic-gradient(from calc(var(--ang) - 34deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(var(--spec)*.55)) 24deg,#ffffff 34deg,rgba(255,255,255,calc(var(--spec)*.55)) 44deg,transparent 68deg,transparent 360deg);
- -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
- filter:drop-shadow(0 0 calc(var(--spec)*10px) rgba(255,255,255,calc(var(--spec)*.75)))}
-a.main{flex:none;padding:13px 38px;font-size:15px;letter-spacing:.16em;text-shadow:0 1px 10px rgba(0,0,0,.35)}
-/* 下载按钮外圈透光晕：跟当前软件色走，虚化透出来，不实心 */
-a.main::after{content:"";position:absolute;inset:-13px -18px;z-index:-2;border-radius:31px;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 34%,transparent),transparent 72%);filter:blur(13px);opacity:.55;transition:opacity .35s ease}
-a.main:active::after{opacity:.9}
+/* 镜面弧光：只画在边框那 1.2px 上，核心 10deg 纯白、两侧各 34deg 渐隐，跟着指针方向转；静止 .35 强度也看得见 */
+.btns a::before{content:"";position:absolute;inset:-1.2px;z-index:1;border-radius:19.2px;padding:1.2px;pointer-events:none;
+ background:conic-gradient(from calc(var(--ang) - 44deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(.10 + var(--spec)*.30)) 17deg,rgba(255,255,255,calc(.35 + var(--spec)*.65)) 39deg,#ffffff 44deg,rgba(255,255,255,calc(.35 + var(--spec)*.65)) 49deg,rgba(255,255,255,calc(.10 + var(--spec)*.30)) 71deg,transparent 88deg,transparent 360deg);
+ -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+a.main{flex:none;padding:8px 21px;font-size:13.5px;letter-spacing:.14em;text-shadow:0 1px 8px rgba(0,0,0,.35)}
 a.alt{flex:none;align-self:center;font-size:12px;font-weight:500;color:rgba(245,245,245,.55);background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:9px 6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(245,245,245,.28)}
 a.alt::before,a.alt::after{display:none}
 a.alt:active{color:#f5f5f5}
@@ -92,7 +87,7 @@ a.alt:active{color:#f5f5f5}
  .info .intro{font-size:14.5px;min-height:3.3em}.info .use{font-size:13px}
 }
 @media (min-height:1000px){.row>button{padding:29px 2px}.row .nm{font-size:29px}}
-@media (max-height:680px){.row>button{padding:11px 2px}.row .nm{font-size:18px}.btns a{padding:8px 10px}.info .intro{font-size:12.5px}.info .use{font-size:11.5px}.info .note{display:none}}
+@media (max-height:680px){.row>button{padding:11px 2px}.row .nm{font-size:18px}a.main{padding:7px 18px}.info .intro{font-size:12.5px}.info .use{font-size:11.5px}.info .note{display:none}}
 @media (prefers-reduced-motion:reduce){.detail,.row>button,.row .plus{transition:none}.caret{display:none}#glow,.ripple{display:none}.row .nm.shine{animation:none}}
 </style>
 </head>
