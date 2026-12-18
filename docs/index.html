@@ -195,7 +195,7 @@ document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key===
  "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}",
  "float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(17.3,9.1);a*=.55;}return v;}",
  "void main(){vec2 st=gl_FragCoord.xy/r;vec2 uv=st;uv.x*=r.x/r.y;",
- " float tt=t*.055;",
+ " float tt=t*.10;",
  " vec2 q=vec2(fbm(uv*1.15+vec2(0.,tt)),fbm(uv*1.15+vec2(5.2,1.3)-tt*.8));",
  " vec2 w=vec2(fbm(uv*1.35+2.2*q+vec2(1.7,9.2)+tt*1.4),fbm(uv*1.35+2.2*q+vec2(8.3,2.8)-tt*1.1));",
  " float flow=fbm(uv*1.45+2.6*w+vec2(tt*.7,-tt*.5));",
