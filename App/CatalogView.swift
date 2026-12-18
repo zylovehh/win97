@@ -1001,14 +1001,7 @@ struct CatalogView: View {
             // 圆圈贴齐面板角：直径 40 的弧跟面板 R 角 20 是同一条弯。
             // × 是面板自己的按钮，面板挡点按也不怕点不到。
             HStack(spacing: 8) {
-                // 原版手机版样子：面板左上角一颗圆形气泡，
-                // 右上角圆形 ×，中间什么都不放。
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
-                    .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
+                // 左边不放气泡，只留右上角圆形 ×。
                 Spacer()
                 Button {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.18)
@@ -1029,8 +1022,8 @@ struct CatalogView: View {
                 .accessibilityLabel("收起导航栏")
             }
             // 圆圈直径 40、半径 20，正好等于面板 R 角 20：
-            // 圆心离上边和侧边各 20，圆弧跟面板右上角边缘是同一个 R 角，
-            // 左边气泡同理。顶行不留内边距，圆圈贴齐面板边。
+            // 圆心离上边和右边各 20，圆弧跟面板右上角边缘是同一个 R 角。
+            // 顶行不留内边距，圆圈贴齐面板边。
             .frame(height: 40)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
