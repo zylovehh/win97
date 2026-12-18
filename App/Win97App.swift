@@ -357,6 +357,8 @@ struct RemoteVersion: Decodable {
     let helper: AppRelease?
     /// 目录歌曲（服务器配置，换歌改这里不用发新版）；没有就用内置歌兜底。
     let music: [MusicConfigTrack]?
+    /// 下载页地址（服务器配置，换地址改这里不用发新版）；没有就用根地址兜底。
+    let downloadPage: String?
 
     struct MirrorList: Decodable {
         let proxy: [String]?
@@ -384,7 +386,7 @@ enum UpdateChecker {
     /// 下载页上的 version.json 地址。
     static let versionURL = URL(string: "https://zylovehh.github.io/win97/version.json")!
     /// 点“去下载”跳去的下载页。
-    static let downloadPageURL = URL(string: "https://zylovehh.github.io/win97/")!
+    static var downloadPageURL: URL { URL(string: MirrorConfig.downloadPage) ?? URL(string: MirrorConfig.fallbackDownloadPage)! }
     /// version.json 的几个地址（多镜像，按地区排，见 MirrorRoutes）：
     /// 国内优先走代理镜像，国外优先走下载页直链和原站，一条通了就行。
     /// 下载页直链（GitHub Pages）国外放最前面、国内放最后面。
@@ -451,7 +453,7 @@ enum UpdateChecker {
                 request.timeoutInterval = 15
                 let (data, _) = try await URLSession.shared.data(for: request)
                 let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
-                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api, music: remote.music)
+                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api, music: remote.music, downloadPage: remote.downloadPage)
                 return remote
             } catch {
                 continue

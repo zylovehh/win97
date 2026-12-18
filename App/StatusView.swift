@@ -70,7 +70,7 @@ struct QQGroupBar: View {
         }
         .buttonStyle(PolishPressStyle())
         Button {
-            if let url = URL(string: "https://www.zytendies.cc.cd") { openURL(url) }
+            openURL(UpdateChecker.downloadPageURL)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle")

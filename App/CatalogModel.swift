@@ -124,13 +124,21 @@ enum MirrorConfig {
     /// 目录歌曲（服务器配置）：version.json 的 music 节，歌名/歌手/地址。
     /// 打开 App 拉到就存本地；以后换歌只改服务器配置，不用发新版。
     /// 没配置/拉不到时歌单用内置歌兜底（BMF 等）。
+    /// 下载页地址：优先读服务器 version.json 里 downloadPage 那节
+    /// （每次打开 App 查更新时拉到就存本地），拉不到用根地址兜底。
+    /// 以后换下载地址只改服务器配置，群友不用更新 App。
+    static let fallbackDownloadPage = "https://www.zytendies.cc.cd"
+    static var downloadPage: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-download-page") ?? ""
+        return saved.hasPrefix("https://") ? saved : fallbackDownloadPage
+    }
     static var music: [MusicConfigTrack] {
         guard let data = UserDefaults.standard.data(forKey: "win97-music-tracks"),
               let tracks = try? JSONDecoder().decode([MusicConfigTrack].self, from: data) else { return [] }
         return tracks.filter { !$0.title.isEmpty && $0.url.hasPrefix("https://") }
     }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
@@ -141,6 +149,9 @@ enum MirrorConfig {
             // 去掉末尾斜杠，免得拼地址时出现双斜杠。
             let clean = api.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
             UserDefaults.standard.set(clean, forKey: "win97-api-hosts")
+        }
+        if let downloadPage, downloadPage.hasPrefix("https://") {
+            UserDefaults.standard.set(downloadPage, forKey: "win97-download-page")
         }
         if let music, !music.isEmpty,
            music.allSatisfy({ !$0.title.isEmpty && $0.url.hasPrefix("https://") }),
