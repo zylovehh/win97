@@ -13,43 +13,51 @@
 html,body{height:100%}
 body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#000;position:relative}
 #prism{position:fixed;inset:0;z-index:0;width:100%;height:100%}
-.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(120% 90% at 50% 40%,transparent 42%,rgba(0,0,5,.6) 100%)}
+.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(120% 90% at 50% 38%,transparent 30%,rgba(0,0,5,.78) 100%)}
 /* ===== 新结构：顶栏 / 中央大展示 / 底部选择坞 ===== */
 main{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 16px)}
 header{flex:none;display:flex;justify-content:space-between;align-items:center}
-header .brand{font-size:13px;font-weight:900;letter-spacing:.36em}
+header .brand{font-size:12px;font-weight:700;letter-spacing:.28em;color:rgba(255,255,255,.88)}
 header .brand::before{content:"";display:inline-block;width:9px;height:9px;margin-right:10px;background:linear-gradient(135deg,#fff,rgba(255,255,255,.25));clip-path:polygon(50% 0,100% 100%,0 100%)}
-header .qq{font-size:12px;font-weight:800;color:rgba(255,255,255,.75);text-decoration:none;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.07);backdrop-filter:blur(14px)}
+header .qq{font-size:12px;font-weight:600;color:rgba(255,255,255,.72);text-decoration:none;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);backdrop-filter:blur(14px)}
 .stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:0}
-.kicker{font-size:11px;font-weight:900;letter-spacing:.5em;color:rgba(255,255,255,.65);text-indent:.5em}
-h1{margin-top:8px;font-size:clamp(44px,13vw,84px);font-weight:900;line-height:1;letter-spacing:.04em}
-h1 .spectrum{background:linear-gradient(92deg,#f43f5e,#f97316 22%,#facc15 40%,#22c55e 58%,#38bdf8 76%,#a78bfa);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:slide 7s ease-in-out infinite alternate;filter:drop-shadow(0 6px 26px rgba(56,189,248,.35))}
-@keyframes slide{to{background-position:100% 0}}
+.kicker{font-size:11px;font-weight:600;letter-spacing:.42em;color:rgba(255,255,255,.48);text-indent:.42em}
+h1{margin-top:10px;font-size:clamp(40px,11vw,72px);font-weight:800;line-height:1.05;letter-spacing:.06em;color:#f5f5f5}
+h1 .spectrum{color:#f5f5f5}
 .iconWrap{position:relative;margin-top:clamp(14px,3.4dvh,34px);width:clamp(104px,26vw,148px);aspect-ratio:1}
-.iconWrap::before{content:"";position:absolute;inset:-34%;border-radius:50%;background:radial-gradient(closest-side,var(--accent),transparent 72%);opacity:.55;filter:blur(18px);transition:background .6s}
-.iconWrap img{position:relative;width:100%;height:100%;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.6);box-shadow:0 30px 60px -18px var(--accent),inset 0 1px 0 rgba(255,255,255,.7);animation:float 4.6s ease-in-out infinite alternate}
-@keyframes float{to{transform:translateY(-9px) rotate(-1.2deg)}}
-.swap{animation:swap .5s cubic-bezier(.22,1.3,.36,1)}
-@keyframes swap{from{opacity:0;transform:translateY(22px) scale(.94);filter:blur(9px)}}
-.appName{margin-top:clamp(12px,2.6dvh,26px);font-size:clamp(34px,9vw,52px);font-weight:900;letter-spacing:.06em;text-shadow:0 8px 34px rgba(0,0,0,.55)}
-.appDesc{margin-top:6px;font-size:14.5px;font-weight:700;color:rgba(255,255,255,.82)}
-.ver{margin-top:12px;font-size:12px;font-weight:900;letter-spacing:.08em;padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.34);border:1px solid color-mix(in srgb,var(--accent) 70%,rgba(255,255,255,.35));backdrop-filter:blur(12px)}
+.iconWrap::before{content:"";position:absolute;inset:-26%;border-radius:50%;background:radial-gradient(closest-side,var(--accent),transparent 72%);opacity:.20;filter:blur(22px);transition:background .8s}
+.iconWrap img{position:relative;width:100%;height:100%;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.28);box-shadow:0 24px 48px -20px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.35)}
+.swap{animation:swap .45s cubic-bezier(.22,1,.36,1)}
+@keyframes swap{from{opacity:0;transform:translateY(8px);filter:blur(4px)}}
+.appName{margin-top:clamp(14px,2.8dvh,28px);font-size:clamp(32px,8.5vw,48px);font-weight:800;letter-spacing:.05em;color:#f5f5f5}
+.appDesc{margin-top:7px;font-size:14px;font-weight:500;color:rgba(255,255,255,.62)}
+.ver{margin-top:13px;font-size:12px;font-weight:600;letter-spacing:.08em;color:rgba(255,255,255,.78);padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(12px)}
 .btns{margin-top:clamp(16px,3dvh,30px);display:flex;gap:11px;width:min(100%,460px)}
-.btns a{text-decoration:none;text-align:center;font-weight:900;border-radius:999px;padding:17px 10px;color:#fff}
-a.main{flex:1.6;font-size:18px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 72%,#fff),var(--accent) 52%,var(--accent2));border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 18px 42px -12px var(--accent);transition:background .6s}
-a.alt{flex:1;font-size:16px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.34);backdrop-filter:blur(16px)}
-.btns a:active{scale:.94}
-.note{margin-top:13px;font-size:11.5px;line-height:1.55;color:rgba(255,255,255,.68);max-width:460px}
-.note b{color:#fff}
+/* SpecularButton 镜面高光（原生实现，参数照给的：lg / radius 18 / tint #fff .04 / text #f5f5f5 / line #fff / base #525252 / intensity 1 / idle .35 / shine 10° fade 34° / thickness 1.2 / glow 1 / followMouse / proximity 250） */
+.btns a{--mx:50%;--my:0%;--ang:-38deg;--spec:.35;position:relative;isolation:isolate;text-decoration:none;text-align:center;font-weight:900;border-radius:18px;padding:19px 12px;color:#f5f5f5;
+ background:radial-gradient(240px circle at var(--mx) var(--my),rgba(255,255,255,calc(.04 + var(--spec)*.13)),rgba(255,255,255,.04) 55%,transparent 72%),linear-gradient(180deg,#5d5d5d,#525252 46%,#424242);
+ border:1.2px solid rgba(255,255,255,.14);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.10 + var(--spec)*.28)),inset 0 -12px 24px rgba(0,0,0,.28),0 0 calc(var(--spec)*30px) rgba(255,255,255,calc(var(--spec)*.30)),0 18px 38px -16px rgba(0,0,0,.85);
+ transition:box-shadow .25s ease,scale .15s ease}
+.btns a::before{content:"";position:absolute;inset:-1.2px;z-index:-1;border-radius:19.2px;padding:1.2px;pointer-events:none;
+ background:conic-gradient(from calc(var(--ang) - 39deg) at 50% 50%,transparent 0deg,rgba(255,255,255,calc(var(--spec)*.55)) 34deg,#ffffff calc(34deg + 5deg),rgba(255,255,255,calc(var(--spec)*.55)) calc(34deg + 10deg),transparent calc(34deg + 10deg + 34deg),transparent 360deg);
+ -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
+ filter:drop-shadow(0 0 calc(var(--spec)*7px) rgba(255,255,255,calc(var(--spec)*.75)))}
+.btns a::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:18px;pointer-events:none;
+ background:radial-gradient(120px circle at var(--mx) var(--my),rgba(255,255,255,calc(var(--spec)*.20)),transparent 65%)}
+a.main{flex:1.6;font-size:18px}
+a.alt{flex:1;font-size:16px}
+.btns a:active{scale:.96}
+.btns a:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.note{margin-top:14px;font-size:11.5px;line-height:1.6;color:rgba(255,255,255,.48);max-width:460px}
+.note b{color:rgba(255,255,255,.78);font-weight:600}
 /* 底部选择坞：四个图标一排，选中放大发光 */
-.dock{flex:none;margin:14px auto 0;display:flex;gap:6px;padding:9px;border-radius:30px;background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(20px) saturate(1.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 24px 50px -20px rgba(0,0,0,.8)}
-.pick{--c:#8b5cf6;border:0;background:none;font:inherit;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 10px 5px;border-radius:22px;opacity:.55;transition:all .4s cubic-bezier(.22,1.4,.36,1)}
-.pick img{width:46px;height:46px;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.45)}
-.pick span{font-size:11.5px;font-weight:900;letter-spacing:.04em}
-.pick.on{opacity:1;transform:translateY(-9px) scale(1.1);background:linear-gradient(170deg,color-mix(in srgb,var(--c) 46%,transparent),rgba(255,255,255,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 16px 32px -12px var(--c)}
-.pick.on img{box-shadow:0 12px 26px -8px var(--c)}
-.pick:active{scale:.92}
-.spark{position:fixed;z-index:9;pointer-events:none;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px var(--accent)}
+.dock{flex:none;margin:14px auto 0;display:flex;gap:4px;padding:8px;border-radius:28px;background:rgba(18,18,20,.55);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(20px);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 24px 50px -24px rgba(0,0,0,.9)}
+.pick{--c:#8b5cf6;border:0;background:none;font:inherit;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 10px 5px;border-radius:20px;opacity:.48;transition:opacity .3s ease,transform .3s ease,background .3s ease}
+.pick img{width:46px;height:46px;border-radius:23%;object-fit:cover;border:1px solid rgba(255,255,255,.20)}
+.pick span{font-size:11.5px;font-weight:600;letter-spacing:.04em;color:rgba(255,255,255,.85)}
+.pick.on{opacity:1;transform:translateY(-2px);background:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.pick:active{scale:.97}
 @media (min-width:820px){
  main{padding-left:44px;padding-right:44px}
  .stage{gap:2px}
@@ -59,7 +67,7 @@ a.alt{flex:1;font-size:16px;background:rgba(255,255,255,.09);border:1px solid rg
  .pick{padding:9px 18px 7px}.pick img{width:58px;height:58px}.pick span{font-size:13px}
 }
 @media (max-height:700px){h1{font-size:38px}.iconWrap{width:88px;margin-top:10px}.appName{font-size:30px;margin-top:8px}.note{display:none}.btns{margin-top:12px}.btns a{padding:14px 10px}.pick img{width:40px;height:40px}}
-@media (prefers-reduced-motion:reduce){h1 .spectrum,.iconWrap img,.swap{animation:none}.pick{transition:none}}
+@media (prefers-reduced-motion:reduce){.swap{animation:none}.pick{transition:none}}
 </style>
 <link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png"><link rel="preload" as="image" href="icon-helper.png">
 </head>
@@ -70,7 +78,7 @@ a.alt{flex:1;font-size:16px;background:rgba(255,255,255,.09);border:1px solid rg
 <header><span class="brand">壁纸四件套</span><a class="qq" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">QQ 群 153226955 · 加入</a></header>
 
 <section class="stage" id="stage">
-<p class="kicker">一束光 · 分成四件</p>
+<p class="kicker">下载</p>
 <h1><span class="spectrum">壁纸四件套</span></h1>
 <div class="iconWrap" id="iconWrap"><img id="appIcon" src="icon-editor.png" alt="壁纸坊图标"></div>
 <div class="appName" id="appName">壁纸坊</div>
@@ -125,15 +133,10 @@ var sx=null,stage=document.getElementById("stage");
 stage.addEventListener("touchstart",function(e){sx=e.touches[0].clientX},{passive:true});
 stage.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>42)show(cur+(dx<0?1:-1),true)},{passive:true});
 document.addEventListener("keydown",function(e){if(e.key==="ArrowLeft")show(cur-1,true);if(e.key==="ArrowRight")show(cur+1,true)});
-if(!reduced)document.addEventListener("pointerdown",function(e){
- for(var i=0;i<10;i++){var s=document.createElement("span");s.className="spark";s.style.left=e.clientX+"px";s.style.top=e.clientY+"px";document.body.appendChild(s);
-  var ang=Math.PI*2*i/10+Math.random()*.5,dist=34+Math.random()*38;
-  s.animate([{transform:"translate(-50%,-50%) scale(1)",opacity:1},{transform:"translate(calc(-50% + "+(Math.cos(ang)*dist)+"px),calc(-50% + "+(Math.sin(ang)*dist)+"px)) scale(0)",opacity:0}],{duration:520+Math.random()*220,easing:"cubic-bezier(.22,1,.36,1)"}).onfinish=(function(el){return function(){el.remove()}})(s)}
-},{passive:true});
-/* 整屏棱镜光束背景：白光斜入，棱镜点后扇出光谱，随指针偏折，辉光随选中软件变色 */
+/* 棱镜背景收敛版：低饱和弱光束，只做氛围，不抢内容 */
 (function(){
  var cv=document.getElementById("prism"),gl=cv.getContext("webgl",{antialias:false});
- if(!gl){cv.style.background="radial-gradient(60% 50% at 70% 30%,#312e81,#000)";return}
+ if(!gl){cv.style.background="radial-gradient(60% 50% at 70% 30%,#1c1c22,#000)";return}
  var vs="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
  var fs=[
  "precision highp float;uniform vec2 r;uniform float t;uniform vec2 m;uniform vec3 acc;",
@@ -141,22 +144,22 @@ if(!reduced)document.addEventListener("pointerdown",function(e){
  "vec3 spec(float x){return .5+.5*cos(6.28318*(x+vec3(0.,.33,.67)));}",
  "void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);vec2 mo=m*2.-1.;",
  "float ang=-.62+mo.x*.08;mat2 rot=mat2(cos(ang),-sin(ang),sin(ang),cos(ang));vec2 q=rot*uv;",
- "q.x+=sin(t*.18)*.04;",
+ "q.x+=sin(t*.08)*.02;",
  "float beam=exp(-pow((q.y-.28)*7.,2.))*smoothstep(.55,-.9,q.x);",
  "float fan=smoothstep(-.15,.75,q.x);",
  "float spread=.16+fan*.55;",
  "float d=(q.y+.05+fan*.18)/spread;",
  "float core=exp(-d*d*3.2)*fan;",
- "vec3 rainbow=spec(d*.42+.08+sin(t*.25)*.02);",
+ "vec3 rainbow=spec(d*.42+.08+sin(t*.12)*.015);rainbow=mix(vec3(dot(rainbow,vec3(.333))),rainbow,.52);",
  "vec3 col=vec3(0.);",
- "col+=vec3(1.,.98,.94)*beam*.85;",
- "col+=rainbow*core*1.25;",
- "col+=acc*exp(-pow(length(uv-vec2(.18,.34+mo.y*.05))*2.4,2.))*.55;",
- "col+=vec3(.9,.95,1.)*exp(-pow(length(uv-vec2(.18,.34))*7.,2.))*.9;",
+ "col+=vec3(1.,.98,.94)*beam*.26;",
+ "col+=rainbow*core*.36;",
+ "col+=acc*exp(-pow(length(uv-vec2(.18,.34+mo.y*.05))*2.4,2.))*.16;",
+ "col+=vec3(.9,.95,1.)*exp(-pow(length(uv-vec2(.18,.34))*7.,2.))*.26;",
  "float rays=pow(max(0.,sin(atan(uv.y-.34,uv.x-.18)*9.+t*.35)),8.)*exp(-length(uv-vec2(.18,.34))*2.2);",
- "col+=rainbow*rays*.35;",
- "col*=.92+.08*sin(t*1.7+q.x*22.);",
- "col+=(hash(gl_FragCoord.xy+t)-.5)*.045;",
+ "col+=rainbow*rays*.07;",
+ "col*=.985+.015*sin(t*.5+q.x*8.);",
+ "col+=(hash(gl_FragCoord.xy+t)-.5)*.014;",
  "col*=1.-.38*pow(length(uv)*.62,2.);",
  "gl_FragColor=vec4(col,1.);}"].join("");
  function sh(type,src){var o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);return o}
@@ -179,6 +182,29 @@ if(!reduced)document.addEventListener("pointerdown",function(e){
   gl.drawArrays(gl.TRIANGLES,0,3);
   if(!reduced)requestAnimationFrame(tick);
  })(t0);
+})();
+/* SpecularButton followMouse：指针进 250px 内镜面亮弧跟随指针方向，强度 idle .35 → 1 */
+(function(){
+ if(reduced)return;
+ var btns=[].slice.call(document.querySelectorAll(".btns a")),raf=0,px=0,py=0;
+ function paint(){
+  raf=0;
+  btns.forEach(function(b){
+   var r=b.getBoundingClientRect();
+   var dx=Math.max(r.left-px,0,px-r.right),dy=Math.max(r.top-py,0,py-r.bottom);
+   var dist=Math.hypot(dx,dy),prox=Math.max(0,1-dist/250);
+   var spec=.35+(1-.35)*prox*prox*(3-2*prox);
+   var ang=Math.atan2(py-(r.top+r.height/2),px-(r.left+r.width/2))*180/Math.PI+90;
+   b.style.setProperty("--spec",spec.toFixed(3));
+   b.style.setProperty("--ang",ang.toFixed(1)+"deg");
+   b.style.setProperty("--mx",(((px-r.left)/r.width)*100).toFixed(1)+"%");
+   b.style.setProperty("--my",(((py-r.top)/r.height)*100).toFixed(1)+"%");
+  });
+ }
+ function queue(e){px=e.clientX;py=e.clientY;if(!raf)raf=requestAnimationFrame(paint)}
+ addEventListener("pointermove",queue,{passive:true});
+ addEventListener("pointerdown",queue,{passive:true});
+ addEventListener("pointerleave",function(){btns.forEach(function(b){b.style.setProperty("--spec",".35")})});
 })();
 show(1,false);
 </script>
