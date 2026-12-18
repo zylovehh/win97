@@ -896,8 +896,7 @@ struct CatalogView: View {
                         .foregroundStyle(.white)
                 }
                 .frame(width: 78, height: 32)
-                .background(Capsule().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
-                .overlay(Capsule().stroke(PillPalette.stroke, lineWidth: 1))
+                .modifier(CapsuleGlass())
                 .opacity(showShortcutPanel ? 0 : 1)
                 .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
                 .frame(width: 78, height: 42)
@@ -1994,7 +1993,24 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
     }
 }
 
-/// 导航栏展开面板的玻璃：苹果磨砂款，不是清透款。
+/// 收起胶囊的玻璃：跟面板同款清透放大玻璃，底下分类胶囊
+/// 透过它被边缘弯折；低版本回退深灰紫实心。
+private struct CapsuleGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.clear.tint(Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.42)), in: Capsule())
+            } else {
+                content
+                    .background(Capsule().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
+                    .overlay(Capsule().stroke(PillPalette.stroke, lineWidth: 1))
+            }
+        }
+        .lensGlass(Capsule(), interactive: false, rimmed: true)
+    }
+}
+
+/// 导航栏展开面板的玻璃：清透放大款，边缘弯折底下封面。
 /// iOS 26+ 用系统磨砂玻璃，底下只透糊开的颜色，边缘自带折射；
 /// 再叠一层静态透镜高光和厚度内沿，折射感更明显。
 /// 静态版不挂手势，里边十项按钮点按不受影响。
@@ -2003,12 +2019,13 @@ private struct FrostedGlassPanel: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
-                // 深色染色：磨砂玻璃压成原版那种深底，折射还在、没那么透。
-                content.glassEffect(.regular.tint(Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.72)), in: RoundedRectangle(cornerRadius: 20))
+                // 网页里那种放大玻璃：清透款，底下封面被边缘弯折放大，
+                // 只压一层深色染色保字清楚，不再用磨砂款糊成一片。
+                content.glassEffect(.clear.tint(Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.42)), in: RoundedRectangle(cornerRadius: 20))
             } else {
                 content.background {
                     RoundedRectangle(cornerRadius: 20)
-                        .fill(.regularMaterial)
+                        .fill(.ultraThinMaterial)
                         .overlay(
                             RoundedRectangle(cornerRadius: 20)
                                 .fill(LinearGradient(
