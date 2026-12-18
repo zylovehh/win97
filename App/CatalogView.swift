@@ -938,7 +938,7 @@ struct CatalogView: View {
             case .import: return "导入壁纸"
             case .scan: return "扫描已装"
             case .export: return "导出壁纸"
-            case .installed: return "已安装"
+            case .installed: return "管理安装"
             case .theme: return "主题"
             case .music: return "音乐"
             case .tutorial: return "教学视频"
