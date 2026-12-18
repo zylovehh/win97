@@ -20,10 +20,21 @@ private struct LiquidGlassCapsule: ViewModifier {
     }
 }
 
-/// 清透胶囊：同真液态玻璃，详情页按钮用，背景透出来被折射，不发灰发闷。
+/// 暗胶囊：详情页除安装方式外的按钮用。之前真液态玻璃高光+亮弧太亮，
+/// 改暗色半透底+淡淡发丝边，静止不游移；安装方式选中药丸保持原样。
 private struct ClearGlassCapsule: ViewModifier {
     func body(content: Content) -> some View {
-        content.liquidGlassButton(Capsule(), interactive: false, wandering: true)
+        content
+            .background(Capsule().fill(.black.opacity(0.28)))
+            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+    }
+}
+
+/// 暗胶囊底：安装壁纸按钮用，跟上边暗胶囊同款，不再清透发亮。
+private struct DimCapsuleFill: View {
+    var body: some View {
+        Capsule().fill(.black.opacity(0.28))
+            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
     }
 }
 
@@ -1357,9 +1368,9 @@ private struct ImportDetailView: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        // 安装按钮真液态玻璃：里边清透折射、边缘亮弧游移，
-                        // 不环绕流光圈（环绕只留安装方式选中项）。
-                        .background { ClearGlassCapsuleFill() }
+                        // 安装按钮暗胶囊：跟详情页其他按钮一起调暗，
+                        // 只有安装方式选中项保持清透流光。
+                        .background { DimCapsuleFill() }
                         .opacity(state.packageData == nil ? 0.45 : 1)
                     }
                     .buttonStyle(PolishPressStyle())
