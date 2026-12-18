@@ -800,18 +800,10 @@ struct CatalogPlaylistView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    // 标题按钮跟歌单卡一样半透明玻璃：不走系统实心底，
-                    // 拉大拉小都透出后边的目录，边缘一道发丝高光认得出是按钮。
-                    Button { dismiss() } label: {
-                        Text("完成")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            // 真液态玻璃一层就够，不再叠白底和描边。
-                            .modifier(LiquidGlassBar())
-                    }
-                    .buttonStyle(PolishPressStyle())
+                    // 工具栏按钮走系统原生写法（跟别处“取消”一样）：系统自己给玻璃药丸。
+                    // 自己再套一层玻璃加内边距，系统圆钮会把“完成”两字切掉一半
+                    // （2026-12-18 真机截图左上按钮图标切一半就是这个）。
+                    Button("完成") { dismiss() }
                 }
             }
             .sheet(isPresented: $showingAudioPicker) {
