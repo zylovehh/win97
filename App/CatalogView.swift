@@ -1627,7 +1627,12 @@ private struct MusicBounceButton: View {
     /// 鼓点脉冲只轻轻点一下。没声/停歌接近 0。
     private var pulse: CGFloat {
         guard player.isPlaying else { return 0 }
-        return min(1, CGFloat(player.groove) * 0.7 + CGFloat(player.beatPulse) * 0.3)
+        // 呼吸保底：电平再稳，波形相位也一直在走，叠一层约一秒一轮的
+        // 起伏（幅度跟律动量走），放歌时按钮永远看得见在放大缩小。
+        let breath = 0.5 + 0.5 * sin(player.wavePhase * 0.35)
+        let value = player.groove * 0.55 + player.beatPulse * 0.35
+            + breath * 0.25 * (0.4 + player.groove * 0.6)
+        return min(1, CGFloat(value))
     }
 
     /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
@@ -1643,6 +1648,7 @@ private struct MusicBounceButton: View {
                 FloatingNoteView(note: note) { removeNote(note.id) }
             }
             .allowsHitTesting(false)
+            .zIndex(5)
             // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
             Button(action: action) {
                 Image(systemName: "music.note")
@@ -1658,7 +1664,7 @@ private struct MusicBounceButton: View {
         }
         // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in
-            if player.isPlaying, !reduceMotion, player.beatPulse > 0.32 { spawnNote() }
+            if player.isPlaying, !reduceMotion, player.beatPulse > 0.25 { spawnNote() }
         }
         // 停歌/暂停：飘着的小音符马上消失，不等它们自己飘完。
         .onChange(of: player.isPlaying) { _, playing in
@@ -1669,9 +1675,10 @@ private struct MusicBounceButton: View {
     private func spawnNote() {
         guard notes.count < 5 else { return }
         let symbols = ["♪", "♫"]
+        // 按钮在右上角：音符往左上飘才留在屏里，往右飘直接出屏看不见。
         notes.append(FloatingNote(symbol: symbols.randomElement() ?? "♪",
-                                  x: CGFloat.random(in: -12...12),
-                                  swayX: CGFloat.random(in: -14...14),
+                                  x: CGFloat.random(in: -16...4),
+                                  swayX: CGFloat.random(in: -22...-4),
                                   tilt: Double.random(in: -24...24)))
     }
 
@@ -1707,13 +1714,18 @@ private struct FloatingNoteView: View {
             .rotationEffect(.degrees(tilt))
             .offset(x: note.x + x, y: y)
             .onAppear {
-                withAnimation(.easeOut(duration: 1.5)) {
-                    y = -48
+                // 按钮贴着屏幕顶边：只往上飘一小截再斜着散开，
+                // 飘太高直接出屏、看着像没音符（2026-12-18 真机）。
+                // 先保持清楚飘一会儿，后半程才变淡。
+                withAnimation(.easeOut(duration: 1.8)) {
+                    y = -34
                     x = note.swayX
                     tilt = note.tilt
+                }
+                withAnimation(.easeIn(duration: 0.9).delay(0.9)) {
                     opacity = 0
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { onDone() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { onDone() }
             }
     }
 }

@@ -149,6 +149,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     private var meterTimer: Timer?
     /// 最近一段电平的慢平均线：鼓点就是电平突然冲过这条线。
     private var meterBaseline: Double = 0
+    /// 最近一段峰值电平的慢平均线（分贝）：峰值突然高出它一截就是一拍。
+    private var peakBaselineDB: Double = -30
     /// 上一个鼓点的时间：两个鼓点至少隔 0.14 秒，免得一拍里连打好几下。
     private var lastBeatAt = Date.distantPast
     private var localRecords: [LocalTrackRecord] = []
@@ -488,6 +490,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         beatPulse = 0
         groove = 0
         meterBaseline = 0
+        peakBaselineDB = -30
     }
 
     /// 刷一次音量表：播着就读分贝换算成 0...1；不播了就停住（中途断了：电话打断、
@@ -506,26 +509,24 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             return
         }
         player.updateMeters()
-        // 音量表读数跟着播放音量走：默认音量只有一成，读数被压低约 20 分贝，
-        // 律动量一直贴在低位，按钮看着就不动、飘音符也触发不了。
-        // 把音量压掉的分贝加回来，律动只跟歌曲本身强弱走，跟音量大小无关。
-        let volumeBoostDB = Float(-20 * log10(max(volume, 0.01)))
-        // 所有声道都读，取最响的那个：平均电平看整体响度，峰值电平抓鼓点那一下。
-        // 都是分贝（-160...0），-55dB 以下当没声，0dB 当满格；开方拉开小声段的差别。
+        // 电平读数是歌曲本身的响度，不随播放音量变小——上一版按音量一成
+        // 给读数加了 20 分贝，响段直接顶到满格封顶，律动量收敛成常数，
+        // 按钮定住不动、鼓点也抓不到（2026-12-18 真机）。不加补偿。
+        // 所有声道都读，取最响的那个：平均电平看整体响度，峰值电平抓鼓点。
+        // 换算区间按歌曲实际电平收窄：平均 -42...-6dB、峰值 -30...0dB，
+        // 强弱段的差别才拉得开；旧的 -55...0 太宽，响段全挤在顶上不动。
         var avgDB: Float = -160
         var peakDB: Float = -160
         for ch in 0..<max(1, player.numberOfChannels) {
-            avgDB = max(avgDB, player.averagePower(forChannel: ch) + volumeBoostDB)
-            peakDB = max(peakDB, player.peakPower(forChannel: ch) + volumeBoostDB)
+            avgDB = max(avgDB, player.averagePower(forChannel: ch))
+            peakDB = max(peakDB, player.peakPower(forChannel: ch))
         }
-        func norm(_ db: Float) -> Double {
-            let v = min(1, max(0, (Double(db) + 55) / 55))
+        func norm(_ db: Float, floor: Double, ceil: Double) -> Double {
+            let v = min(1, max(0, (Double(db) - floor) / (ceil - floor)))
             return v * v * (3 - 2 * v)
         }
-        // 权重别给太满：旧的 0.45+0.75 响段直接顶到 1 封顶，电平一直满格、
-        // 律动量收敛成常数，波形和按钮动几下就定住不动了。
-        // 现在满格也只到约 0.9，响段里强弱差别还留得住、一直在变。
-        let raw = min(1, norm(avgDB) * 0.5 + norm(peakDB) * 0.4)
+        let raw = min(1, norm(avgDB, floor: -42, ceil: -6) * 0.55
+                        + norm(peakDB, floor: -30, ceil: 0) * 0.45)
         // 快起慢落：鼓点一来立刻冲上去，落下稍慢一点，跳动才有弹性又不碎抖。
         if raw > level {
             level = level * 0.2 + raw * 0.8
@@ -535,7 +536,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         // 平滑律动：目标跟响度走（太小声压到 0），每 0.03 秒只挪一小步——
         // 往上挪三成（约 0.1 秒跟上强段），往下只挪半成多（约半秒慢慢落），
         // 强弱段之间是平缓起伏，不是逐拍蹦。
-        let grooveTarget = min(1, max(0, (raw - 0.05) / 0.65))
+        // raw 按新区间算常在 0.45...0.95：目标从 0.35 起算、0.9 满格，
+        // 弱段落得下、强段顶得上，不再一响就封顶定住。
+        let grooveTarget = min(1, max(0, (raw - 0.35) / 0.55))
         groove += (grooveTarget - groove) * (grooveTarget > groove ? 0.30 : 0.055)
         // 波形相位持续往前走：强段走快、弱段走慢，波形条一直起伏不停。
         wavePhase += 0.22 + groove * 0.3 + beatPulse * 0.12
@@ -545,11 +548,24 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         // 强拍接近满格、弱拍一小截，没冲出就不跳，起伏才拉得开。
         let onset = raw - meterBaseline
         meterBaseline += (raw - meterBaseline) * 0.02
+        // 峰值分贝也抓一遍：响段 raw 容易贴顶、冲出量小，但峰值分贝
+        // 鼓点那一下仍会跳高几分贝，两种抓法有一边抓到就算一拍。
+        let peakOnsetDB = Double(peakDB) - peakBaselineDB
+        peakBaselineDB += (Double(peakDB) - peakBaselineDB) * 0.03
         let now = Date()
-        if onset > 0.025, raw > 0.08, now.timeIntervalSince(lastBeatAt) >= 0.14 {
+        let rawBeat = onset > 0.025 && raw > 0.08
+        let peakBeat = peakOnsetDB > 3 && peakDB > -25
+        if (rawBeat || peakBeat), now.timeIntervalSince(lastBeatAt) >= 0.14 {
             lastBeatAt = now
             let relative = onset / max(0.14, meterBaseline * 0.5)
-            beatPulse = min(1, onset * 3.0 + relative * 0.45)
+            beatPulse = min(1, max(onset * 3.0 + relative * 0.45,
+                                   0.45 + peakOnsetDB / 12))
+            beatCount += 1
+        } else if raw > 0.15, now.timeIntervalSince(lastBeatAt) > 1.5 {
+            // 保底拍：播着歌却一秒半没抓到鼓点（电平太稳/太响贴顶），
+            // 也轻轻点一下、飘一个音符，按钮绝不许看着像死了一样不动。
+            lastBeatAt = now
+            beatPulse = max(beatPulse, 0.55)
             beatCount += 1
         } else {
             // 拍间回落放慢：每 0.03 秒落到八成八，约半秒落到一成上下，
