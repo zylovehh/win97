@@ -879,8 +879,9 @@ struct CatalogView: View {
                 .frame(height: 42)
             }
             .frame(maxWidth: .infinity)
-            // 原版手机版样子：右边一颗圆形按钮，里边两条横线，
-            // 深灰紫实心、细描边；点开展开面板，按钮变面板右上角的 ×。
+            // 没展开还是用胶囊：固定在分类栏右边，刚好盖住滑过来的
+            // 分类胶囊；深灰紫实心、白点加名字、细描边，照原版配色。
+            // 展开时胶囊被面板包住，缩成面板右上角的圆形 ×。
             Button {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.18)
                                            : .spring(response: 0.42, dampingFraction: 0.78)) {
@@ -888,21 +889,19 @@ struct CatalogView: View {
                 }
                 PolishHaptic.tap()
             } label: {
-                ZStack {
-                    VStack(spacing: 5) {
-                        Capsule().fill(.white).frame(width: 16, height: 2)
-                        Capsule().fill(.white).frame(width: 16, height: 2)
-                    }
-                    .opacity(showShortcutPanel ? 0 : 1)
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                HStack(spacing: 6) {
+                    Circle().fill(.white).frame(width: 6, height: 6)
+                    Text("导航栏")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
-                        .opacity(0)
                 }
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
-                .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
-                .contentShape(Circle())
+                .frame(width: 78, height: 32)
+                .background(Capsule().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
+                .overlay(Capsule().stroke(PillPalette.stroke, lineWidth: 1))
+                .opacity(showShortcutPanel ? 0 : 1)
+                .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
+                .frame(width: 78, height: 42)
+                .contentShape(Rectangle())
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
@@ -917,7 +916,7 @@ struct CatalogView: View {
                 // 窗口右上角里边。面板自己挡点按，不漏到下边封面上。
                 shortcutPanel
                     // 下移 1：面板顶边贴着分类栏顶，包住原胶囊的位置；
-                    // 圆圈 × 往里收，跟面板 R 角留出空隙，不跟弯重合。
+                    // 圆圈 × 的弧跟面板右上角边缘是同一个 R 角。
                     .offset(y: 1)
                     .transition(reduceMotion ? .opacity
                                 : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
@@ -992,9 +991,8 @@ struct CatalogView: View {
     private var shortcutPanel: some View {
         VStack(spacing: 10) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
-            // 圆圈往里收：离面板上边 10、右边 12，跟 R 角的弯留出
-            // 一圈空隙，两条弧分得开、不重合。× 是面板自己的按钮，
-            // 面板挡点按也不怕点不到。
+            // 圆圈贴齐面板角：直径 40 的弧跟面板 R 角 20 是同一条弯。
+            // × 是面板自己的按钮，面板挡点按也不怕点不到。
             HStack(spacing: 8) {
                 // 原版手机版样子：面板左上角一颗圆形气泡，
                 // 右上角圆形 ×，中间什么都不放。
@@ -1023,13 +1021,15 @@ struct CatalogView: View {
                 .buttonStyle(PolishPressStyle())
                 .accessibilityLabel("收起导航栏")
             }
-            // 不往外探：圆圈右边留足内边距 12、上边留 10，
-            // 跟面板 R 角分开，不贴不重合。
-            .frame(height: 42, alignment: .top)
+            // 圆圈直径 40、半径 20，正好等于面板 R 角 20：
+            // 圆心离上边和侧边各 20，圆弧跟面板右上角边缘是同一个 R 角，
+            // 左边气泡同理。顶行不留内边距，圆圈贴齐面板边。
+            .frame(height: 40)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
             } else {
                 // 原版手机版菜单：单列往下排，白字左对齐，不套药丸底；
                 // 选中那一行整条白底深字。自定义勾多了封顶、里边自己滑。
@@ -1060,6 +1060,7 @@ struct CatalogView: View {
                 }
                 }
                 .frame(height: shortcutGridHeight)
+                .padding(.horizontal, 12)
             }
             HStack {
                 Button {
@@ -1073,10 +1074,8 @@ struct CatalogView: View {
                 .buttonStyle(PolishPressStyle())
                 Spacer()
             }
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 12)
-        // 顶留 10：圆圈 × 离面板上边有空隙，不跟 R 角重合。
-        .padding(.top, 10)
         .padding(.bottom, 20)
         .frame(width: shortcutPanelWidth)
         // 苹果那种玻璃：不是清透款，是磨砂款——没那么透，
@@ -1084,8 +1083,7 @@ struct CatalogView: View {
         // 面板自己挡点按，点空处不漏到下边分类和封面上。
         .modifier(FrostedGlassPanel())
         .contentShape(RoundedRectangle(cornerRadius: 20))
-        // 面板右边缘离屏边留 6，圆圈在面板里边再收 12，
-        // 跟 R 角的弯分开，不重合。
+        // 面板右边缘离屏边留 6，圆圈弧跟面板右上角 R 角同弯。
         .padding(.trailing, 6)
     }
 
@@ -1210,6 +1208,7 @@ struct CatalogView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
                 }
             }
             .padding(.horizontal)
