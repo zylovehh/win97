@@ -408,6 +408,8 @@ struct CatalogView: View {
     @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin"
     /// 教学视频快捷只自动补一次：老用户存的勾选里没有它，补上；之后自己删掉不再硬塞回来。
     @AppStorage("win97-shortcut-tutorial-added") private var shortcutTutorialAdded = false
+    /// 上次用的快捷：展开时那颗小药丸白填充 + 白点指示，照原版选中态。
+    @AppStorage("win97-shortcut-last") private var lastShortcutRaw = ""
     @Namespace private var segmentNS
     /// 卡片原位展开详情：封面从卡片位置放大到详情大封面，关闭缩回原卡。
     @Namespace private var cardExpandNS
@@ -887,12 +889,20 @@ struct CatalogView: View {
                 PolishHaptic.tap()
             } label: {
                 ZStack(alignment: .trailing) {
-                    Text("导航栏")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 72, height: 32)
-                        .background(Capsule().fill(.white.opacity(0.12)))
-                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                    HStack(spacing: 6) {
+                        Circle().fill(.white).frame(width: 6, height: 6)
+                        Text("导航栏")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 78, height: 32)
+                    // 毛玻璃胶囊：磨砂材质打底压一层深色，透一点底下颜色。
+                    .background {
+                        Capsule().fill(.regularMaterial)
+                            .overlay(Capsule().fill(.black.opacity(0.28)))
+                            .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
+                    }
+                    .overlay(Capsule().stroke(.white.opacity(0.30), lineWidth: 1))
                         .opacity(showShortcutPanel ? 0 : 1)
                         .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
                     Image(systemName: "xmark")
@@ -906,7 +916,7 @@ struct CatalogView: View {
                         .opacity(0)
                         .scaleEffect(showShortcutPanel ? 1 : 0.45, anchor: .trailing)
                 }
-                .frame(width: 72, height: 42)
+                .frame(width: 78, height: 42)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PolishPressStyle())
@@ -994,9 +1004,12 @@ struct CatalogView: View {
             // 正好同心，沿着弯均匀贴住，不悬空。× 是面板自己的按钮，
             // 面板挡点按也不怕点不到。
             HStack {
-                Text("导航栏")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                HStack(spacing: 6) {
+                    Circle().fill(.white).frame(width: 6, height: 6)
+                    Text("导航栏")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
                 Spacer()
                 Button {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.18)
@@ -1029,29 +1042,46 @@ struct CatalogView: View {
                 // 每项图标在左、名字横排在右。
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
                     ForEach(selectedShortcuts) { destination in
+                        // 小药丸：整颗胶囊，上次用的白填充深字 + 底部白点指示，
+                        // 其余毛玻璃半透白字；纵向两列排开往下展开。
+                        let active = lastShortcutRaw == destination.rawValue
                         Button {
                             openShortcut(destination)
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: destination.icon)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .frame(width: 18)
-                                Text(destination.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                Spacer(minLength: 0)
+                            ZStack(alignment: .bottom) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: destination.icon)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .frame(width: 18)
+                                    Text(destination.title)
+                                        .font(.caption.weight(active ? .semibold : .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10)
+                                if active {
+                                    // 白点指示贴在药丸下边沿，带一点影子看得清。
+                                    Circle().fill(.white)
+                                        .frame(width: 6, height: 6)
+                                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                                        .offset(y: 3)
+                                }
                             }
-                            .padding(.horizontal, 8)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(active ? Color.black.opacity(0.85) : .white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
-                            .background(Color.white.opacity(0.14),
-                                        in: RoundedRectangle(cornerRadius: 11))
-                            .overlay(RoundedRectangle(cornerRadius: 11)
-                                .stroke(Color.white.opacity(0.20), lineWidth: 1))
+                            .background {
+                                if active {
+                                    Capsule().fill(.white.opacity(0.94))
+                                } else {
+                                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.10)], startPoint: .top, endPoint: .bottom))
+                                }
+                            }
+                            .overlay(Capsule().stroke(Color.white.opacity(active ? 0.9 : 0.24), lineWidth: 1))
                         }
                         .buttonStyle(PolishPressStyle())
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
             }
@@ -1100,6 +1130,7 @@ struct CatalogView: View {
     }
 
     private func openShortcut(_ destination: ShortcutDestination) {
+        lastShortcutRaw = destination.rawValue
         showShortcutPanel = false
         PolishHaptic.tap()
         switch destination {
