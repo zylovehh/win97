@@ -1110,7 +1110,19 @@ struct CatalogView: View {
     private func shortcutDestinationView(_ destination: ShortcutDestination) -> some View {
         switch destination {
         case .account:
-            AccountView(store: accountStore)
+            // 账号是群友登入界面（注册/登录下载壁纸），不是管理员页。
+            NavigationStack {
+                ZStack {
+                    AppBackgroundView()
+                    UserLoginView()
+                }
+                .navigationTitle("账号")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { shortcutSheet = nil }
+                    }
+                }
+            }
         case .submit:
             SubmitWallpaperView()
         case .tutorial:
