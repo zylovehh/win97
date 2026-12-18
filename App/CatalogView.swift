@@ -978,9 +978,9 @@ struct CatalogView: View {
                     showShortcutPanel = false
                     showShortcutEditor = true
                 } label: {
-                    Label("自定义添加", systemImage: "slider.horizontal.3")
+                    Label("编辑添加", systemImage: "plus.circle.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.white.opacity(0.9))
                 }
                 .buttonStyle(PolishPressStyle())
                 Spacer()
