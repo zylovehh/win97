@@ -987,7 +987,7 @@ struct CatalogView: View {
     /// 自定义勾多了封顶五行高、里边自己滑，不往下顶到 dock。
     private var shortcutGridHeight: CGFloat {
         let rows = max(1, (selectedShortcuts.count + 1) / 2)
-        return min(CGFloat(rows) * 68 + CGFloat(rows - 1) * 14, 396)
+        return min(CGFloat(rows) * 42 + CGFloat(rows - 1) * 34, 354)
     }
 
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
@@ -1038,7 +1038,7 @@ struct CatalogView: View {
                 // 白字左对齐，不套药丸底；选中那项整颗白底深字。
                 // 自定义勾多了封顶、里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: 14) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: 34) {
                     ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
