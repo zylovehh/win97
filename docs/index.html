@@ -3,55 +3,84 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0c1734">
+<meta name="theme-color" content="#070b1d">
 <meta name="color-scheme" content="dark">
 <title>壁纸四件套 - 下载</title>
 <meta name="description" content="壁纸匣、壁纸查看器、壁纸坊、钥匙助手，未签名 IPA 下载，需自己签名安装。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-:root{--accent:#8b5cf6;--accent2:#2563eb;--mx:50%;--my:18%}
+:root{--accent:#8b5cf6;--accent2:#2563eb;--mx:50%;--my:18%;--sx:50%;--sy:40%}
 html,body{height:100%;width:100%}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;position:relative;background:linear-gradient(170deg,#0c1734,#15264c 58%,#1b1f4d);transition:background .8s}
-/* 彩色光晕：给液态玻璃东西折射，别太亮 */
-.aurora{position:fixed;inset:-18%;z-index:0;pointer-events:none;filter:blur(52px) saturate(1.5);opacity:.9}
-.aurora i{position:absolute;border-radius:50%;mix-blend-mode:screen;will-change:transform;transition:background .8s}
-.aurora i:nth-child(1){width:72vmax;height:48vmax;left:-16%;top:-20%;background:radial-gradient(closest-side,var(--accent2),transparent);animation:floatA 15s ease-in-out infinite alternate}
-.aurora i:nth-child(2){width:62vmax;height:50vmax;right:-22%;top:2%;background:radial-gradient(closest-side,var(--accent),transparent);animation:floatB 18s ease-in-out infinite alternate}
-.aurora i:nth-child(3){width:58vmax;height:44vmax;left:2%;bottom:-24%;background:radial-gradient(closest-side,#0ea5e9,transparent);opacity:.75;animation:floatC 16s ease-in-out infinite alternate}
-.aurora i:nth-child(4){width:44vmax;height:36vmax;right:-4%;bottom:-12%;background:radial-gradient(closest-side,#db2777,transparent);opacity:.5;animation:floatA 21s ease-in-out infinite alternate-reverse}
-@keyframes floatA{to{transform:translate(16vw,9vh) rotate(22deg) scale(1.14)}}
-@keyframes floatB{to{transform:translate(-14vw,13vh) rotate(-18deg) scale(1.18)}}
-@keyframes floatC{to{transform:translate(11vw,-11vh) scale(1.1)}}
-.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(125% 92% at 50% 0%,transparent 46%,rgba(2,6,20,.5) 100%)}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:#fff;height:100dvh;overflow:hidden;overscroll-behavior:none;position:relative;background:#070b1d}
+/* ===== React Bits 式动效背景：Aurora 极光 + 星点 + 光束网格 ===== */
+.aurora{position:fixed;inset:-22%;z-index:0;pointer-events:none;filter:blur(46px) saturate(1.65);opacity:.95}
+.aurora i{position:absolute;border-radius:50%;mix-blend-mode:screen;will-change:transform;transition:background .9s}
+.aurora i:nth-child(1){width:78vmax;height:52vmax;left:-18%;top:-24%;background:radial-gradient(closest-side,var(--accent2),transparent);animation:auroraA 13s ease-in-out infinite alternate}
+.aurora i:nth-child(2){width:66vmax;height:54vmax;right:-24%;top:-4%;background:radial-gradient(closest-side,var(--accent),transparent);animation:auroraB 16s ease-in-out infinite alternate}
+.aurora i:nth-child(3){width:60vmax;height:46vmax;left:0;bottom:-28%;background:radial-gradient(closest-side,#0ea5e9,transparent);opacity:.8;animation:auroraC 14s ease-in-out infinite alternate}
+.aurora i:nth-child(4){width:46vmax;height:38vmax;right:-6%;bottom:-16%;background:radial-gradient(closest-side,#db2777,transparent);opacity:.55;animation:auroraA 19s ease-in-out infinite alternate-reverse}
+@keyframes auroraA{to{transform:translate(17vw,10vh) rotate(26deg) scale(1.18)}}
+@keyframes auroraB{to{transform:translate(-15vw,14vh) rotate(-20deg) scale(1.22)}}
+@keyframes auroraC{to{transform:translate(12vw,-12vh) scale(1.14)}}
+.beams{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+ background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.045) 0 1px,transparent 1px 72px),
+  repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 72px);
+ -webkit-mask-image:radial-gradient(90% 70% at 50% 38%,#000 30%,transparent 78%);
+ mask-image:radial-gradient(90% 70% at 50% 38%,#000 30%,transparent 78%);
+ animation:beamDrift 22s linear infinite}
+@keyframes beamDrift{to{background-position:72px 0,0 72px}}
+#stars{position:fixed;inset:0;z-index:1;pointer-events:none}
+.vignette{position:fixed;inset:0;z-index:1;pointer-events:none;background:radial-gradient(125% 92% at 50% 0%,transparent 42%,rgba(2,6,20,.58) 100%)}
 main{position:fixed;inset:0;z-index:2;width:100%;height:100dvh;display:flex;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 10px)}
-/* 液态玻璃共用件：清透底 + 折射模糊 + 厚度内沿 + 跟指尖透镜高光 + 边缘亮弧游移 */
+/* ===== 液态玻璃：清透底 + 折射模糊 + 厚度内沿 + 跟指尖透镜高光 + 边缘亮弧游移 ===== */
 .glass{position:relative;background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.045) 46%,rgba(255,255,255,.09));-webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.14),inset 1px 0 0 rgba(255,255,255,.18),inset -1px 0 0 rgba(255,255,255,.1),0 18px 44px -14px rgba(0,0,0,.55)}
-.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(240px 170px at var(--mx) var(--my),rgba(255,255,255,.34),rgba(255,255,255,.07) 46%,transparent 68%);transition:opacity .3s}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(240px 170px at var(--mx) var(--my),rgba(255,255,255,.34),rgba(255,255,255,.07) 46%,transparent 68%)}
 .glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.5px;background:conic-gradient(from var(--arc,0deg),transparent 0 68%,rgba(255,255,255,.95) 82%,transparent 94%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:arc 9s linear infinite;opacity:.85}
 @property --arc{syntax:"<angle>";initial-value:0deg;inherits:false}
 @keyframes arc{to{--arc:360deg}}
+/* ===== 入场：BlurText / FadeContent 逐块升起去模糊 ===== */
+.rise{opacity:0;transform:translateY(26px);filter:blur(10px);animation:rise .9s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes rise{to{opacity:1;transform:none;filter:blur(0)}}
+.d1{animation-delay:.05s}.d2{animation-delay:.16s}.d3{animation-delay:.28s}.d4{animation-delay:.42s}.d5{animation-delay:.54s}.d6{animation-delay:.66s}
 header{flex:none;display:flex;align-items:center;justify-content:space-between;border-radius:999px;padding:10px 18px}
 header .brand{font-size:19px;font-weight:900;letter-spacing:.06em}
 header .tag{font-size:12px;font-weight:800;letter-spacing:.22em;color:rgba(255,255,255,.88)}
-/* 分段切换：透镜药丸滑过去 */
+/* ShinyText 流光字 */
+.shiny{background:linear-gradient(110deg,#fff 30%,color-mix(in srgb,var(--accent) 55%,#fff) 48%,#fff 62%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 3.6s ease-in-out infinite}
+@keyframes shine{0%{background-position:110% 0}55%,100%{background-position:-60% 0}}
+/* 分段切换：透镜药丸弹性滑过去 */
 .seg{flex:none;position:relative;display:flex;border-radius:999px;padding:5px}
 .seg .lens{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/4);border-radius:999px;background:linear-gradient(150deg,rgba(255,255,255,.34),rgba(255,255,255,.1));border:1px solid rgba(255,255,255,.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -8px 16px rgba(255,255,255,.14),0 10px 26px -8px var(--accent);transition:transform .55s cubic-bezier(.22,1.45,.36,1)}
 .seg button{flex:1;position:relative;z-index:1;border:0;background:none;color:rgba(255,255,255,.72);font:inherit;font-size:15px;font-weight:800;padding:13px 2px;white-space:nowrap;border-radius:999px;cursor:pointer;transition:color .3s,transform .18s}
 .seg button.on{color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.4)}
 .seg button:active{transform:scale(.94)}
-/* 主卡 */
+/* 主卡：SpotlightCard 聚光跟随 */
 .card{flex:1;min-height:0;border-radius:36px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 22px;touch-action:pan-y;overflow:hidden}
-.orb{position:relative;flex:none;width:clamp(104px,24vmin,210px);aspect-ratio:1;border-radius:22.5%;object-fit:cover;border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 2px 3px rgba(255,255,255,.8),0 26px 54px -14px var(--accent);transition:box-shadow .6s;animation:bob 5.5s ease-in-out infinite}
+.card .spot{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(420px 320px at var(--sx) var(--sy),color-mix(in srgb,var(--accent) 34%,transparent),transparent 65%);opacity:.85;transition:opacity .4s}
+.orbWrap{position:relative;flex:none;width:clamp(104px,24vmin,210px);aspect-ratio:1;animation:bob 5.5s ease-in-out infinite}
+.orbWrap::before{content:"";position:absolute;inset:-13%;border-radius:50%;background:conic-gradient(from var(--arc,0deg),transparent 0 62%,color-mix(in srgb,var(--accent) 85%,#fff) 80%,transparent 94%);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%);mask:radial-gradient(closest-side,transparent 78%,#000 79%);animation:arc 5s linear infinite;opacity:.9}
+.orbWrap::after{content:"";position:absolute;inset:-26%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 42%,transparent),transparent);filter:blur(18px);z-index:-1;animation:pulseGlow 3.2s ease-in-out infinite alternate}
+@keyframes pulseGlow{to{opacity:.45;transform:scale(1.12)}}
+.orb{width:100%;height:100%;border-radius:22.5%;object-fit:cover;border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 2px 3px rgba(255,255,255,.8),0 26px 54px -14px var(--accent);transition:box-shadow .6s}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+/* SplitText 逐字入场 */
 .card h1{font-size:clamp(38px,9vmin,76px);font-weight:900;letter-spacing:.05em;line-height:1.08;margin-top:18px;text-shadow:0 5px 30px rgba(0,0,0,.45)}
+.card h1 .ch{display:inline-block;opacity:0;transform:translateY(.55em) rotate(4deg);filter:blur(8px);animation:chIn .65s cubic-bezier(.22,1.4,.36,1) forwards}
+@keyframes chIn{to{opacity:1;transform:none;filter:blur(0)}}
 .card .desc{font-size:16.5px;font-weight:700;color:rgba(255,255,255,.88);margin-top:8px}
+.card .desc .ch{display:inline-block;opacity:0;transform:translateY(.4em);filter:blur(5px);animation:chIn .55s cubic-bezier(.22,1,.36,1) forwards}
 .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:15px}
 .chips span{font-size:12.5px;font-weight:800;padding:6px 13px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.34);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.chips span.popIn{animation:chipIn .5s cubic-bezier(.22,1.6,.36,1) both}
+@keyframes chipIn{from{opacity:0;transform:translateY(10px) scale(.85)}to{opacity:1;transform:none}}
+/* Magnet 磁吸按钮 + StarBorder 星光描边 */
 .btns{flex:none;display:flex;gap:11px}
-.btns a{position:relative;text-decoration:none;text-align:center;font-weight:900;border-radius:999px;padding:17px 10px;font-size:18px;color:#fff;transition:transform .18s;overflow:hidden}
-.btns a:active{transform:scale(.94)}
+.btns a{position:relative;text-decoration:none;text-align:center;font-weight:900;border-radius:999px;padding:17px 10px;font-size:18px;color:#fff;overflow:hidden;will-change:transform}
 a.main{flex:1.55;background:linear-gradient(150deg,rgba(255,255,255,.3),rgba(255,255,255,.08) 48%,rgba(255,255,255,.16));-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -10px 20px color-mix(in srgb,var(--accent) 45%,transparent),0 18px 40px -12px var(--accent);text-shadow:0 2px 12px rgba(0,0,0,.35)}
+a.main::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.5px;background:conic-gradient(from var(--arc,0deg),transparent 0 70%,rgba(255,255,255,.95) 84%,transparent 95%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:arc 4s linear infinite}
 a.alt{flex:1;background:rgba(255,255,255,.09);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.5);font-size:16px}
+.btns a:active{scale:.94}
 .note{flex:none;border-radius:22px;padding:12px 16px;font-size:12.5px;line-height:1.55;color:rgba(255,255,255,.82);text-align:center}
 .note b{color:#fff}
 footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:999px;padding:8px 8px 8px 20px}
@@ -59,39 +88,42 @@ footer .qq{font-size:14.5px;font-weight:900;letter-spacing:.03em}
 footer .qq span{color:rgba(255,255,255,.72);font-weight:700}
 footer a.join{background:linear-gradient(150deg,rgba(255,255,255,.42),rgba(255,255,255,.14));-webkit-backdrop-filter:blur(14px) saturate(1.7);backdrop-filter:blur(14px) saturate(1.7);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 12px 28px -10px #30d158;color:#eafff1;font-weight:900;font-size:15px;text-decoration:none;padding:11px 24px;border-radius:999px;transition:transform .18s}
 footer a.join:active{transform:scale(.93)}
-.pop{animation:pop .55s cubic-bezier(.22,1.6,.36,1)}
-@keyframes pop{0%{transform:translateY(12px) scale(.985);opacity:.35}100%{transform:none;opacity:1}}
-@media (max-height:700px){.orb{width:92px}.card h1{font-size:34px;margin-top:12px}.note{display:none}.btns a{padding:14px 10px}}
-@media (prefers-reduced-motion:reduce){.aurora i,.orb,.glass::after{animation:none}.seg .lens{transition:none}}
+/* ClickSpark 点击火花 */
+.spark{position:fixed;z-index:9;pointer-events:none;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 8px 2px var(--accent)}
+@media (max-height:700px){.orbWrap{width:92px}.card h1{font-size:34px;margin-top:12px}.note{display:none}.btns a{padding:14px 10px}}
+@media (prefers-reduced-motion:reduce){.aurora i,.orbWrap,.glass::after,.beams,.shiny,a.main::after,.orbWrap::before,.orbWrap::after{animation:none}.rise,.card h1 .ch,.card .desc .ch{animation:none;opacity:1;transform:none;filter:none}.seg .lens{transition:none}}
 </style>
 <link rel="preload" as="image" href="icon-win97.png"><link rel="preload" as="image" href="icon-editor.png"><link rel="preload" as="image" href="icon-viewer.png"><link rel="preload" as="image" href="icon-helper.png">
 </head>
 <body>
 <div class="aurora"><i></i><i></i><i></i><i></i></div>
+<div class="beams"></div>
+<canvas id="stars"></canvas>
 <div class="vignette"></div>
 <main id="main">
-<header class="glass"><span class="brand">壁纸四件套</span><span class="tag">交互壁纸 · iOS 17+</span></header>
+<header class="glass rise d1"><span class="brand shiny">壁纸四件套</span><span class="tag">交互壁纸 · iOS 17+</span></header>
 
-<nav class="seg glass" id="seg" aria-label="选择软件">
+<nav class="seg glass rise d2" id="seg" aria-label="选择软件">
 <span class="lens" id="lens"></span>
 <button data-i="0">壁纸匣</button><button data-i="1" class="on">壁纸坊</button><button data-i="2">查看器</button><button data-i="3">钥匙助手</button>
 </nav>
 
-<section class="card glass" id="card">
-<img class="orb" id="orb" src="icon-editor.png" alt="壁纸坊图标">
+<section class="card glass rise d3" id="card">
+<div class="spot"></div>
+<div class="orbWrap"><img class="orb" id="orb" src="icon-editor.png" alt="壁纸坊图标"></div>
 <h1 id="appName">壁纸坊</h1>
 <p class="desc" id="desc">交互壁纸编辑器，自己做壁纸</p>
-<div class="chips"><span id="verChip">V1.1.4</span><span>未签名</span><span>点上方切换 · 左右滑</span></div>
+<div class="chips" id="chips"><span id="verChip">V1.1.4</span><span>未签名</span><span>点上方切换 · 左右滑</span></div>
 </section>
 
-<div class="btns">
-<a class="main" id="mainBtn" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">下载壁纸坊</a>
-<a class="alt" id="altBtn" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
+<div class="btns rise d4">
+<a class="main magnet" id="mainBtn" href="https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">下载壁纸坊</a>
+<a class="alt magnet" id="altBtn" href="https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TendiesEditor-V1.1.4-build54-unsigned.ipa">备用下载</a>
 </div>
 
-<p class="note glass"><b>装之前先看：</b>未签名包，下载后用 AltStore / SideStore / 全能签 / 爱思自己签名安装。壁纸匣装壁纸前先按 App 里指引配对。</p>
+<p class="note glass rise d5"><b>装之前先看：</b>未签名包，下载后用 AltStore / SideStore / 全能签 / 爱思自己签名安装。壁纸匣装壁纸前先按 App 里指引配对。</p>
 
-<footer class="glass">
+<footer class="glass rise d6">
 <div class="qq">QQ 交流群 <span>153226955</span></div>
 <a class="join" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">加入</a>
 </footer>
@@ -112,19 +144,31 @@ var apps=[
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/TokenHelper-unsigned.ipa"}
 ];
 var cur=1,btns=[].slice.call(document.querySelectorAll(".seg button"));
+var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* SplitText：逐字拆开错峰入场 */
+function splitText(el,text,step,base){
+ el.textContent="";el.setAttribute("aria-label",text);
+ text.split("").forEach(function(c,i){
+  var s=document.createElement("span");s.className="ch";s.setAttribute("aria-hidden","true");
+  s.textContent=c===" "?"\u00a0":c;
+  s.style.animationDelay=(base+i*step)+"ms";
+  el.appendChild(s);
+ });
+}
 function show(i){
  cur=(i+apps.length)%apps.length;var a=apps[cur],root=document.documentElement.style;
  root.setProperty("--accent",a.accent);root.setProperty("--accent2",a.accent2);
  document.getElementById("lens").style.transform="translateX("+(cur*100)+"%)";
  btns.forEach(function(b,j){b.classList.toggle("on",j===cur)});
- var card=document.getElementById("card");
  var orb=document.getElementById("orb");orb.src=a.icon;orb.alt=a.name+"图标";
- document.getElementById("appName").textContent=a.name;
- document.getElementById("desc").textContent=a.desc;
+ splitText(document.getElementById("appName"),a.name,70,0);
+ splitText(document.getElementById("desc"),a.desc,26,180);
  document.getElementById("verChip").textContent=a.ver;
+ [].slice.call(document.querySelectorAll("#chips span")).forEach(function(s,j){
+  s.classList.remove("popIn");void s.offsetWidth;s.style.animationDelay=(j*80)+"ms";s.classList.add("popIn");
+ });
  var m=document.getElementById("mainBtn");m.href=a.main;m.textContent="下载"+a.name;
  document.getElementById("altBtn").href=a.alt;
- card.classList.remove("pop");void card.offsetWidth;card.classList.add("pop");
  if(navigator.vibrate)navigator.vibrate(12);
 }
 btns.forEach(function(b){b.addEventListener("click",function(){show(+b.dataset.i)})});
@@ -132,12 +176,67 @@ var sx=null,card=document.getElementById("card");
 card.addEventListener("touchstart",function(e){sx=e.touches[0].clientX},{passive:true});
 card.addEventListener("touchend",function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>42)show(cur+(dx<0?1:-1))},{passive:true});
 document.addEventListener("keydown",function(e){if(e.key==="ArrowLeft")show(cur-1);if(e.key==="ArrowRight")show(cur+1)});
-/* 透镜高光跟指尖 */
+/* 透镜高光跟指尖 + 主卡聚光 */
 document.getElementById("main").addEventListener("pointermove",function(e){
- var r=e.currentTarget.getBoundingClientRect();
- document.documentElement.style.setProperty("--mx",((e.clientX-r.left)/r.width*100)+"%");
- document.documentElement.style.setProperty("--my",((e.clientY-r.top)/r.height*100)+"%");
+ var r=e.currentTarget.getBoundingClientRect(),root=document.documentElement.style;
+ root.setProperty("--mx",((e.clientX-r.left)/r.width*100)+"%");
+ root.setProperty("--my",((e.clientY-r.top)/r.height*100)+"%");
+ var cr=card.getBoundingClientRect();
+ root.setProperty("--sx",((e.clientX-cr.left)/cr.width*100)+"%");
+ root.setProperty("--sy",((e.clientY-cr.top)/cr.height*100)+"%");
 },{passive:true});
+/* Magnet：按钮被指针轻轻吸住，离开弹回 */
+if(window.matchMedia("(pointer: fine)").matches&&!reduced){
+ [].slice.call(document.querySelectorAll(".magnet")).forEach(function(el){
+  el.addEventListener("pointermove",function(e){
+   var r=el.getBoundingClientRect();
+   var x=(e.clientX-r.left-r.width/2)/r.width,y=(e.clientY-r.top-r.height/2)/r.height;
+   el.style.transform="translate("+(x*10)+"px,"+(y*8)+"px)";
+  });
+  el.addEventListener("pointerleave",function(){
+   el.style.transition="transform .45s cubic-bezier(.22,1.6,.36,1)";el.style.transform="";
+   setTimeout(function(){el.style.transition=""},460);
+  });
+ });
+}
+/* ClickSpark：点哪哪冒火花 */
+if(!reduced){
+ document.addEventListener("pointerdown",function(e){
+  for(var i=0;i<10;i++){
+   var s=document.createElement("span");s.className="spark";
+   s.style.left=e.clientX+"px";s.style.top=e.clientY+"px";
+   document.body.appendChild(s);
+   var ang=Math.PI*2*i/10+Math.random()*.5,dist=34+Math.random()*38;
+   s.animate([
+    {transform:"translate(-50%,-50%) scale(1)",opacity:1},
+    {transform:"translate(calc(-50% + "+(Math.cos(ang)*dist)+"px),calc(-50% + "+(Math.sin(ang)*dist)+"px)) scale(0)",opacity:0}
+   ],{duration:520+Math.random()*220,easing:"cubic-bezier(.22,1,.36,1)"}).onfinish=(function(el){return function(){el.remove()}})(s);
+  }
+ },{passive:true});
+}
+/* 星点背景：缓漂 + 闪烁 */
+(function(){
+ if(reduced)return;
+ var cv=document.getElementById("stars"),ctx=cv.getContext("2d"),stars=[],W,H,dpr=Math.min(window.devicePixelRatio||1,2);
+ function resize(){
+  W=window.innerWidth;H=window.innerHeight;
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+"px";cv.style.height=H+"px";
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  var n=Math.round(W*H/16000);stars=[];
+  for(var i=0;i<n;i++)stars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.4+.4,p:Math.random()*Math.PI*2,v:.08+Math.random()*.25});
+ }
+ resize();window.addEventListener("resize",resize);
+ (function tick(t){
+  ctx.clearRect(0,0,W,H);
+  stars.forEach(function(s){
+   s.y-=s.v;if(s.y<-2){s.y=H+2;s.x=Math.random()*W}
+   var a=.35+.55*Math.abs(Math.sin(t/900+s.p));
+   ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,Math.PI*2);
+   ctx.fillStyle="rgba(255,255,255,"+a+")";ctx.fill();
+  });
+  requestAnimationFrame(tick);
+ })(0);
+})();
 show(1);
 </script>
 </body>
