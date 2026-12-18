@@ -401,6 +401,11 @@ struct CatalogView: View {
     /// 所以不能只放本页的 @State。
     /// 歌单 sheet（点顶行右边的音乐按钮弹出）。
     @State private var showingPlaylist = false
+    /// 分类栏右边小圆点快捷：展开面板、当前打开的快捷页、自定义勾选。
+    @State private var showShortcutPanel = false
+    @State private var shortcutSheet: ShortcutDestination?
+    @State private var showShortcutEditor = false
+    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,token,routes,adminLogin"
     @Namespace private var segmentNS
     /// 卡片原位展开详情：封面从卡片位置放大到详情大封面，关闭缩回原卡。
     @Namespace private var cardExpandNS
@@ -588,6 +593,12 @@ struct CatalogView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingPlaylist) {
                 CatalogPlaylistView(player: musicPlayer)
+            }
+            .sheet(item: $shortcutSheet) { destination in
+                shortcutDestinationView(destination)
+            }
+            .sheet(isPresented: $showShortcutEditor) {
+                shortcutEditorView
             }
             .task { await store.fetch() }
             .overlay {
@@ -814,43 +825,286 @@ struct CatalogView: View {
     }
 
     /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
-    /// 底一直是主题玻璃（磨砂+主题渐变），封面透不出来、分类字清楚；
-    /// 不靠收起进度淡入，免得进度卡住时透明底叠字。
+    /// 分类照旧横滑，最右边固定一个小圆点快捷（不跟着分类滑走），
+    /// 点开在分类栏下边展开不大的一块面板；其他按钮位置都不动。
     private var discoverCategoryBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(categories, id: \.self) { category in
-                    let selected = selectedCategory == category
-                    Button {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
-                            selectedCategory = category
-                        }
-                        PolishHaptic.tap()
-                    } label: {
-                        Text(category)
-                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? .white : .white.opacity(0.75))
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background {
-                                if selected {
-                                    Capsule().fill(ThemeManager.shared.accentGradient)
-                                        .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 8, y: 3)
-                                } else {
-                                    Capsule().fill(.white.opacity(0.14))
-                                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                                }
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { category in
+                        let selected = selectedCategory == category
+                        Button {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                                selectedCategory = category
                             }
-                            .scaleEffect(selected ? 1.05 : 1.0)
+                            PolishHaptic.tap()
+                        } label: {
+                            Text(category)
+                                .font(.subheadline.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? .white : .white.opacity(0.75))
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                                .background {
+                                    if selected {
+                                        Capsule().fill(ThemeManager.shared.accentGradient)
+                                            .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 8, y: 3)
+                                    } else {
+                                        Capsule().fill(.white.opacity(0.14))
+                                            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                                    }
+                                }
+                                .scaleEffect(selected ? 1.05 : 1.0)
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .buttonStyle(PolishPressStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                .padding(.leading, 16)
+                .frame(height: 42)
+            }
+            .frame(maxWidth: .infinity)
+            // 小圆点：平时只是一个点，点开快捷面板，再点收起。
+            Button {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                           : .spring(response: 0.42, dampingFraction: 0.78)) {
+                    showShortcutPanel.toggle()
+                }
+                PolishHaptic.tap()
+            } label: {
+                Circle()
+                    .fill(ThemeManager.shared.accentGradient)
+                    .frame(width: showShortcutPanel ? 18 : 13, height: showShortcutPanel ? 18 : 13)
+                    .overlay(Circle().stroke(.white.opacity(0.65), lineWidth: 1))
+                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.55), radius: 6)
+                    .frame(width: 38, height: 42)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PolishPressStyle())
+            .accessibilityLabel(showShortcutPanel ? "收起快捷" : "打开快捷")
+        }
+        .padding(.trailing, 10)
+        .frame(height: 42)
+        .zIndex(5)
+        .overlay(alignment: .topTrailing) {
+            if showShortcutPanel {
+                shortcutPanel
+                    .offset(y: 48)
+                    .transition(reduceMotion ? .opacity
+                                : .scale(scale: 0.72, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// 快捷项目池：默认八项加管理员登入，其余可在自定义里勾选添加。
+    private enum ShortcutDestination: String, Identifiable, CaseIterable {
+        case `import`, scan, export, installed, theme, music, token, routes
+        case adminLogin, account, submit, cache, pairing
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .import: return "导入壁纸"
+            case .scan: return "扫描已装"
+            case .export: return "导出壁纸"
+            case .installed: return "已安装"
+            case .theme: return "主题"
+            case .music: return "音乐"
+            case .token: return "令牌助手"
+            case .routes: return "下载线路"
+            case .adminLogin: return "管理员登入"
+            case .account: return "账号"
+            case .submit: return "上传壁纸"
+            case .cache: return "清理缓存"
+            case .pairing: return "配对记录"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .import: return "square.and.arrow.down"
+            case .scan: return "magnifyingglass"
+            case .export: return "square.and.arrow.up.on.square"
+            case .installed: return "archivebox"
+            case .theme: return "paintpalette"
+            case .music: return "music.note"
+            case .token: return "key"
+            case .routes: return "antenna.radiowaves.left.and.right"
+            case .adminLogin: return "lock.shield"
+            case .account: return "person.circle"
+            case .submit: return "square.and.arrow.up"
+            case .cache: return "trash"
+            case .pairing: return "link"
+            }
+        }
+    }
+
+    private var selectedShortcuts: [ShortcutDestination] {
+        shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
+    }
+
+    /// 展开面板：不大一块，三列小格子横向名字，底下自定义入口。
+    private var shortcutPanel: some View {
+        VStack(spacing: 10) {
+            if selectedShortcuts.isEmpty {
+                Text("还没有快捷，点下面自定义添加。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(selectedShortcuts) { destination in
+                        Button {
+                            openShortcut(destination)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: destination.icon)
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(destination.title)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .background(Color.white.opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 11))
+                            .overlay(RoundedRectangle(cornerRadius: 11)
+                                .stroke(Color.white.opacity(0.16), lineWidth: 1))
+                        }
+                        .buttonStyle(PolishPressStyle())
+                    }
                 }
             }
-            .padding(.horizontal)
-            .frame(height: 42)
+            HStack {
+                Button {
+                    showShortcutPanel = false
+                    showShortcutEditor = true
+                } label: {
+                    Label("自定义添加", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                .buttonStyle(PolishPressStyle())
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                        showShortcutPanel = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .frame(width: 28, height: 28)
+                        .background(Color.white.opacity(0.10), in: Circle())
+                }
+                .buttonStyle(PolishPressStyle())
+                .accessibilityLabel("收起快捷")
+            }
         }
-        .frame(maxWidth: .infinity)
+        .padding(12)
+        .frame(width: 322)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .background(Color.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.22), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+        .padding(.trailing, 12)
+    }
+
+    private func openShortcut(_ destination: ShortcutDestination) {
+        showShortcutPanel = false
+        PolishHaptic.tap()
+        switch destination {
+        case .import:
+            state.selectedTab = 1
+        case .music:
+            showingPlaylist = true
+        default:
+            shortcutSheet = destination
+        }
+    }
+
+    @ViewBuilder
+    private func shortcutDestinationView(_ destination: ShortcutDestination) -> some View {
+        switch destination {
+        case .account:
+            AccountView(store: accountStore)
+        case .submit:
+            SubmitWallpaperView()
+        case .adminLogin:
+            NavigationStack {
+                ZStack {
+                    AppBackgroundView()
+                    AdminLoginView { shortcutSheet = nil }
+                }
+                .navigationTitle("管理员登入")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { shortcutSheet = nil }
+                    }
+                }
+            }
+        default:
+            NavigationStack {
+                Group {
+                    switch destination {
+                    case .scan, .export:
+                        // 扫描和导出同一页：进去先过管理员验证，页里有扫描按钮。
+                        ExportFlowView()
+                    case .installed:
+                        StatusHistoryPage()
+                    case .theme:
+                        ThemeSettingsView()
+                    case .token:
+                        StatusTokenPage()
+                    case .routes:
+                        RouteStatusPage()
+                    case .cache:
+                        CacheCleanerView()
+                    case .pairing:
+                        StatusPairingPage()
+                    default:
+                        EmptyView()
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { shortcutSheet = nil }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 自定义添加快捷：勾选要显示的项目，存本机，下次打开还在。
+    private var shortcutEditorView: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(ShortcutDestination.allCases) { destination in
+                        Toggle(isOn: Binding(
+                            get: { selectedShortcuts.contains(destination) },
+                            set: { on in
+                                var ids = selectedShortcuts
+                                if on {
+                                    if !ids.contains(destination) { ids.append(destination) }
+                                } else {
+                                    ids.removeAll { $0 == destination }
+                                }
+                                shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
+                            }
+                        )) {
+                            Label(destination.title, systemImage: destination.icon)
+                        }
+                    }
+                } footer: {
+                    Text("勾上的会出现在分类栏右边小圆点的快捷面板里，顺序按勾选先后。")
+                }
+            }
+            .navigationTitle("自定义快捷")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showShortcutEditor = false }
+                }
+            }
+        }
     }
 
     /// 管理员行：只有登入的管理员能看到。跟搜索一起进滚动内容，上滑滑走。

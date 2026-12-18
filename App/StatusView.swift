@@ -632,7 +632,7 @@ struct StatusPairingPage: View {
 /// 导入令牌页：粘贴令牌助手复制来的令牌，存好后装包时优先用。
 /// 支持合并格式（每行一条 container=/media=/fid=/library=，粘贴一次四条全导入）
 /// 和旧格式（单个原始令牌串，当容器路令牌存）。
-private struct StatusTokenPage: View {
+struct StatusTokenPage: View {
     @State private var tokenText = ""
     @State private var message = ""
     @State private var presence: (container: Bool, media: Bool, fid: Bool, library: Bool) = (false, false, false, false)
@@ -709,7 +709,7 @@ private struct StatusTokenPage: View {
     }
 }
 
-private struct StatusHistoryPage: View {
+struct StatusHistoryPage: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
