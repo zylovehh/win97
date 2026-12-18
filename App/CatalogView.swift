@@ -995,10 +995,17 @@ struct CatalogView: View {
         return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
+    /// 药丸区高度：默认十项五行全露，面板底边探过首行封面底；
+    /// 自定义勾多了封顶五行高、里边自己滑，不往下顶到 dock。
+    private var shortcutGridHeight: CGFloat {
+        let rows = max(1, (selectedShortcuts.count + 1) / 2)
+        return min(CGFloat(rows) * 68 + CGFloat(rows - 1) * 14, 396)
+    }
+
     /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
     /// 盖住下边封面、字看得清。默认十项竖列两列，底下自定义入口。
     private var shortcutPanel: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
             // 圆圈往里收：离面板上边 10、右边 12，跟 R 角的弯留出
             // 一圈空隙，两条弧分得开、不重合。× 是面板自己的按钮，
@@ -1037,9 +1044,11 @@ struct CatalogView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // 竖列两列：默认十项排五行；自定义多了往下加行，不挤名字。
+                // 竖列两列：默认十项排五行，面板拉长到底边探过首行封面底；
+                // 自定义勾多了药丸区封顶、里边自己滑，不顶到 dock。
                 // 每项图标在左、名字横排在右。
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 10) {
+                ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 14) {
                     ForEach(selectedShortcuts) { destination in
                         // 小药丸：整颗胶囊，上次用的白填充深字 + 底部白点指示，
                         // 其余毛玻璃半透白字；纵向两列排开往下展开。
@@ -1069,8 +1078,8 @@ struct CatalogView: View {
                             }
                             .foregroundStyle(active ? Color.black.opacity(0.85) : .white)
                             .frame(maxWidth: .infinity)
-                            // 药丸加高：面板整体拉长，展开底边往下多探一截。
-                            .frame(height: 54)
+                            // 药丸加高：面板拉长，真机底边探过首行封面底。
+                            .frame(height: 68)
                             .background {
                                 if active {
                                     Capsule().fill(.white.opacity(0.94))
@@ -1084,6 +1093,8 @@ struct CatalogView: View {
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
+                }
+                .frame(height: shortcutGridHeight)
             }
             HStack {
                 Button {
@@ -1101,7 +1112,7 @@ struct CatalogView: View {
         .padding(.horizontal, 12)
         // 顶留 10：圆圈 × 离面板上边有空隙，不跟 R 角重合。
         .padding(.top, 10)
-        .padding(.bottom, 16)
+        .padding(.bottom, 20)
         .frame(width: shortcutPanelWidth)
         // 苹果那种玻璃：不是清透款，是磨砂款——没那么透，
         // 底下封面只透出糊开的颜色，边缘带折射和高光，字清楚。
