@@ -104,5 +104,9 @@
       "universal": true,
       "kernel": false
     }
-  ]
+  ],
+  "tutorial": {
+    "title": "教学视频",
+    "url": ""
+  }
 }

@@ -405,7 +405,9 @@ struct CatalogView: View {
     @State private var showShortcutPanel = false
     @State private var shortcutSheet: ShortcutDestination?
     @State private var showShortcutEditor = false
-    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,token,routes,adminLogin"
+    @AppStorage("win97-shortcut-ids") private var shortcutIDsRaw = "import,scan,export,installed,theme,music,tutorial,token,routes,adminLogin"
+    /// 教学视频快捷只自动补一次：老用户存的勾选里没有它，补上；之后自己删掉不再硬塞回来。
+    @AppStorage("win97-shortcut-tutorial-added") private var shortcutTutorialAdded = false
     @Namespace private var segmentNS
     /// 卡片原位展开详情：封面从卡片位置放大到详情大封面，关闭缩回原卡。
     @Namespace private var cardExpandNS
@@ -668,6 +670,18 @@ struct CatalogView: View {
                 if let request { handleShareUpload(request) }
             }
             .onAppear {
+                if !shortcutTutorialAdded {
+                    shortcutTutorialAdded = true
+                    if !selectedShortcuts.contains(.tutorial) {
+                        var ids = selectedShortcuts
+                        if let i = ids.firstIndex(of: .adminLogin) {
+                            ids.insert(.tutorial, at: i)
+                        } else {
+                            ids.append(.tutorial)
+                        }
+                        shortcutIDsRaw = ids.map(\.rawValue).joined(separator: ",")
+                    }
+                }
                 if let request = state.sharedUploadRequest { handleShareUpload(request) }
                 // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
                 musicPlayer.autoplayIfNeeded()
@@ -887,7 +901,9 @@ struct CatalogView: View {
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(.white.opacity(0.14)))
                         .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
-                        .opacity(showShortcutPanel ? 1 : 0)
+                        // 展开后 × 由面板自己的按钮接管（面板挡点按），
+                        // 底下这个藏掉，免得透过面板看见双层 ×。
+                        .opacity(0)
                         .scaleEffect(showShortcutPanel ? 1 : 0.45, anchor: .trailing)
                 }
                 .frame(width: 72, height: 42)
@@ -899,22 +915,22 @@ struct CatalogView: View {
         .padding(.trailing, 10)
         .frame(height: 42)
         .zIndex(5)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .top) {
             if showShortcutPanel {
-                // 面板顶边上移盖住分类栏那一截，胶囊（已变圆形 ×）
-                // 就落在窗口右上角里边，跟网页里展开包住胶囊一样。
-                // 面板本身不抢右上角那块的点按，× 还是底下那个按钮。
+                // 面板满宽展开，顶边上移把整条分类栏都挡住（分类点不到、
+                // 也看不见），胶囊（已变圆形 ×）落在窗口右上角里边，
+                // 跟网页里展开包住胶囊一样。面板自己挡点按，不漏到分类上。
                 shortcutPanel
                     .offset(y: -5)
                     .transition(reduceMotion ? .opacity
-                                : .scale(scale: 0.72, anchor: .topTrailing).combined(with: .opacity))
+                                : .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
             }
         }
     }
 
-    /// 快捷项目池：默认八项加管理员登入，其余可在自定义里勾选添加。
+    /// 快捷项目池：默认十项（含教学视频、管理员登入）正好两排，其余可在自定义里勾选添加。
     private enum ShortcutDestination: String, Identifiable, CaseIterable {
-        case `import`, scan, export, installed, theme, music, token, routes
+        case `import`, scan, export, installed, theme, music, tutorial, token, routes
         case adminLogin, account, submit, cache, pairing
         var id: String { rawValue }
         var title: String {
@@ -925,6 +941,7 @@ struct CatalogView: View {
             case .installed: return "已安装"
             case .theme: return "主题"
             case .music: return "音乐"
+            case .tutorial: return "教学视频"
             case .token: return "令牌助手"
             case .routes: return "下载线路"
             case .adminLogin: return "管理员登入"
@@ -942,6 +959,7 @@ struct CatalogView: View {
             case .installed: return "archivebox"
             case .theme: return "paintpalette"
             case .music: return "music.note"
+            case .tutorial: return "play.rectangle"
             case .token: return "key"
             case .routes: return "antenna.radiowaves.left.and.right"
             case .adminLogin: return "lock.shield"
@@ -957,44 +975,63 @@ struct CatalogView: View {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
     }
 
-    /// 展开面板：不大一块，三列小格子横向名字，底下自定义入口。
+    /// 展开面板：满宽挡住整条分类栏，玻璃透（半透底色，不用实时毛玻璃
+    /// 模糊——模糊盖着底下滚动的封面每帧重算，会掉帧；半透底色一样透光，
+    /// 还便宜）。默认十项五列两排，底下自定义入口。
     private var shortcutPanel: some View {
-        VStack(spacing: 10) {
-            // 窗口顶行：左边名字，右边留给缩成圆形的 ×（胶囊变的，
-            // 就在窗口里边右上角），这一行不抢点按。
+        VStack(spacing: 8) {
+            // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子，位置对齐
+            // 原胶囊右端）。× 是面板自己的按钮，面板挡点按也不怕点不到。
             HStack {
                 Text("导航栏")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Spacer()
+                Button {
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                               : .spring(response: 0.42, dampingFraction: 0.78)) {
+                        showShortcutPanel = false
+                    }
+                    PolishHaptic.tap()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(.white.opacity(0.14)))
+                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PolishPressStyle())
+                .accessibilityLabel("收起导航栏")
             }
             .frame(height: 42)
-            .allowsHitTesting(false)
             if selectedShortcuts.isEmpty {
                 Text("还没有快捷，点下面自定义添加。")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                // 五列两排：默认十项正好排满；自定义多了往下多一排，不挤名字。
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                     ForEach(selectedShortcuts) { destination in
                         Button {
                             openShortcut(destination)
                         } label: {
-                            HStack(spacing: 5) {
+                            VStack(spacing: 4) {
                                 Image(systemName: destination.icon)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 15, weight: .semibold))
                                 Text(destination.title)
-                                    .font(.caption.weight(.medium))
+                                    .font(.caption2.weight(.medium))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .background(Color.white.opacity(0.10),
+                            .frame(height: 52)
+                            .background(Color.white.opacity(0.09),
                                         in: RoundedRectangle(cornerRadius: 11))
                             .overlay(RoundedRectangle(cornerRadius: 11)
-                                .stroke(Color.white.opacity(0.16), lineWidth: 1))
+                                .stroke(Color.white.opacity(0.14), lineWidth: 1))
                         }
                         .buttonStyle(PolishPressStyle())
                     }
@@ -1016,18 +1053,28 @@ struct CatalogView: View {
         .padding(.horizontal, 12)
         .padding(.top, 5)
         .padding(.bottom, 12)
-        .frame(width: 322)
-        // 背景和描边不抢点按：右上角圆形 × 在面板底下，点按要能穿过去。
+        .frame(maxWidth: .infinity)
+        // 透玻璃但不卡：半透深底 + 一层白渐变高光，不用实时模糊、
+        // 不挂大阴影（这两样盖着滚动封面最掉帧），透光感照样有。
+        // 背景挡点按：展开时分类栏被面板盖住，点面板空处不漏到分类上。
         .background {
             RoundedRectangle(cornerRadius: 20)
-                .fill(.ultraThinMaterial)
-                .background(Color.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 20))
-                .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-                .allowsHitTesting(false)
+                // 顶条压深挡住分类栏的字，下边渐透，封面透出来。
+                .fill(LinearGradient(
+                    stops: [.init(color: .black.opacity(0.62), location: 0),
+                            .init(color: .black.opacity(0.30), location: 0.22),
+                            .init(color: .black.opacity(0.16), location: 1)],
+                    startPoint: .top, endPoint: .bottom))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)],
+                                             startPoint: .top, endPoint: .bottom))
+                )
         }
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.22), lineWidth: 1)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.28), lineWidth: 1)
             .allowsHitTesting(false))
-        .padding(.trailing, 12)
+        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 8)
     }
 
     private func openShortcut(_ destination: ShortcutDestination) {
@@ -1050,6 +1097,8 @@ struct CatalogView: View {
             AccountView(store: accountStore)
         case .submit:
             SubmitWallpaperView()
+        case .tutorial:
+            TutorialVideoView { shortcutSheet = nil }
         case .adminLogin:
             NavigationStack {
                 ZStack {
@@ -1376,6 +1425,84 @@ struct CatalogView: View {
             Text("构建 \(AppBuild.tag)")
                 .font(.caption2).foregroundStyle(.secondary)
                 .padding(.bottom, 4)
+        }
+    }
+}
+
+/// 教学视频页：地址读服务器配置（version.json 的 tutorial 节），
+/// mp4 直链就在 App 里直接播，抖音等页面链接跳过去看；
+/// 还没配置地址时引导进群看最新教程，不给死按钮。
+/// 以后换教学视频只改配置，群友不用更新 App。
+private struct TutorialVideoView: View {
+    var onClose: () -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var player: AVPlayer?
+
+    private var config: TutorialVideoConfig? { MirrorConfig.tutorial }
+    private var isDirectVideo: Bool {
+        guard let url = config?.url.lowercased() else { return false }
+        return url.hasSuffix(".mp4") || url.hasSuffix(".mov") || url.hasSuffix(".m4v")
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackgroundView()
+                VStack(spacing: 18) {
+                    if isDirectVideo, let player {
+                        VideoPlayer(player: player)
+                            .frame(maxWidth: .infinity)
+                            .aspectRatio(9 / 16, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .onAppear { player.play() }
+                            .onDisappear { player.pause() }
+                    } else if let config, let url = URL(string: config.url) {
+                        Image(systemName: "play.rectangle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.white.opacity(0.9))
+                        Text(config.title ?? "教学视频")
+                            .font(.headline).foregroundStyle(.white)
+                        Button {
+                            openURL(url)
+                        } label: {
+                            Label("打开教学视频", systemImage: "play.fill")
+                                .font(.headline).foregroundStyle(.white)
+                                .padding(.horizontal, 26).padding(.vertical, 13)
+                                .background(ThemeManager.shared.accentGradient, in: Capsule())
+                        }
+                        .buttonStyle(PolishPressStyle())
+                    } else {
+                        Image(systemName: "play.rectangle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.white.opacity(0.9))
+                        Text("教学视频在群里看最新版")
+                            .font(.headline).foregroundStyle(.white)
+                        Text("装壁纸、配对、深景的动手过程，群里都有视频，点下面进群看。")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                        QQGroupBar()
+                    }
+                    Spacer()
+                }
+                .padding()
+            }
+            .navigationTitle("教学视频")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { onClose() }
+                }
+            }
+            .onAppear {
+                guard isDirectVideo, let config, let url = URL(string: config.url) else { return }
+                if player == nil { player = AVPlayer(url: url) }
+            }
+            // 关掉页面把播放器彻底放掉，免得锁屏留一个“未在播放”的播放器。
+            .onDisappear {
+                player?.pause()
+                player?.replaceCurrentItem(with: nil)
+                player = nil
+            }
         }
     }
 }

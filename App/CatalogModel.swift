@@ -163,6 +163,15 @@ enum MirrorConfig {
         .init(version: "iOS 27.3 beta 1 – beta 3", direct: false, tunnel: false, universal: true, kernel: false),
         .init(version: "iOS 26.7.3", direct: false, tunnel: false, universal: true, kernel: false),
     ]
+    /// 教学视频（服务器配置）：version.json 的 tutorial 节，标题 + 地址。
+    /// 地址可以是 mp4 直链（App 内直接播），也可以是抖音等页面链接（跳过去看）。
+    /// 以后换教学视频只改服务器配置，不用发新版；没配置时教学页引导进群看。
+    static var tutorial: TutorialVideoConfig? {
+        guard let data = UserDefaults.standard.data(forKey: "win97-tutorial-video"),
+              let config = try? JSONDecoder().decode(TutorialVideoConfig.self, from: data),
+              config.url.hasPrefix("https://") else { return nil }
+        return config
+    }
     static var support: [SupportRangeRow] {
         guard let data = UserDefaults.standard.data(forKey: "win97-support-rows"),
               let rows = try? JSONDecoder().decode([SupportRangeRow].self, from: data),
@@ -170,7 +179,7 @@ enum MirrorConfig {
         return rows
     }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
@@ -190,6 +199,10 @@ enum MirrorConfig {
            let data = try? JSONEncoder().encode(music) {
             UserDefaults.standard.set(data, forKey: "win97-music-tracks")
         }
+        if let tutorial, tutorial.url.hasPrefix("https://"),
+           let data = try? JSONEncoder().encode(tutorial) {
+            UserDefaults.standard.set(data, forKey: "win97-tutorial-video")
+        }
         if let support, !support.isEmpty,
            support.allSatisfy({ !$0.version.isEmpty }),
            let data = try? JSONEncoder().encode(support) {
@@ -207,6 +220,12 @@ struct MusicConfigTrack: Codable, Equatable {
     var duration: Double?
     /// 专辑封面地址；没写就读音频文件里自带的，再没有转盘显示音符。
     var artwork: String?
+}
+
+/// 服务器配置里的教学视频（version.json 的 tutorial 节）。
+struct TutorialVideoConfig: Codable, Equatable {
+    var title: String?
+    var url: String
 }
 
 /// 版本对照表一行（version.json 的 support 节）：系统版本 + 四种方式是否支持。
