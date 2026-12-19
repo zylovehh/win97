@@ -969,7 +969,7 @@ struct CatalogView: View {
     /// 快捷项目池：默认十项（含教学视频、管理员登入）正好两排，其余可在自定义里勾选添加。
     private enum ShortcutDestination: String, Identifiable, CaseIterable {
         case `import`, scan, export, installed, theme, music, tutorial, token, routes
-        case adminLogin, account, software, submit, cache, pairing
+        case adminLogin, account, software, submit, cache, pairing, addWallpaper
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -988,6 +988,7 @@ struct CatalogView: View {
             case .submit: return "上传壁纸"
             case .cache: return "清理缓存"
             case .pairing: return "配对记录"
+            case .addWallpaper: return "添加壁纸"
             }
         }
         var icon: String {
@@ -1007,6 +1008,7 @@ struct CatalogView: View {
             case .submit: return "square.and.arrow.up"
             case .cache: return "trash"
             case .pairing: return "link"
+            case .addWallpaper: return "plus.rectangle.on.rectangle"
             }
         }
     }
@@ -1017,6 +1019,13 @@ struct CatalogView: View {
 
     private var selectedShortcuts: [ShortcutDestination] {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
+            .filter { $0 != .addWallpaper }
+    }
+
+    /// 面板里实际显示的项：勾选的十二项照常，
+    /// 管理员登入后再多一项「添加壁纸」，普通用户看不到。
+    private var visibleShortcuts: [ShortcutDestination] {
+        isOwnerNow ? selectedShortcuts + [.addWallpaper] : selectedShortcuts
     }
 
     /// 面板宽度：比单张封面大一截，展开能盖住右边那张封面。
@@ -1027,13 +1036,13 @@ struct CatalogView: View {
         return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
-    /// 菜单行数：两列往下排，默认十二项正好六行。
+    /// 菜单行数：两列往下排，默认十二项六行，管理员多一项七行。
     private var shortcutRows: Int {
-        max(1, (selectedShortcuts.count + 1) / 2)
+        max(1, (visibleShortcuts.count + 1) / 2)
     }
 
     /// 行高和行距随屏高收放：竖屏宽松，横屏屏矮就压紧，
-    /// 十二项（六行）始终全部显示完，超过六行才在面板里滚动。
+    /// 十二项（管理员十三项）始终全部显示完，超过七行才在面板里滚动。
     private var shortcutRowHeight: CGFloat {
         let screenHeight = UIScreen.main.bounds.height
         if screenHeight < 500 { return 30 }
@@ -1044,13 +1053,13 @@ struct CatalogView: View {
         let screenHeight = UIScreen.main.bounds.height
         if screenHeight < 500 { return 6 }
         if screenHeight < 700 { return 10 }
-        return shortcutRows > 6 ? 14 : 20
+        return shortcutRows > 7 ? 14 : 20
     }
 
-    /// 菜单区高度：面板加长到六行，十二项全部显示完；
-    /// 以后再加项超过六行就封顶六行高、里边滚动，不往下顶到 dock。
+    /// 菜单区高度：面板加长到七行，管理员十三项全部显示完；
+    /// 以后再加项超过七行就封顶七行高、里边滚动，不往下顶到 dock。
     private var shortcutGridHeight: CGFloat {
-        let visibleRows = min(shortcutRows, 6)
+        let visibleRows = min(shortcutRows, 7)
         return CGFloat(visibleRows) * shortcutRowHeight
             + CGFloat(visibleRows - 1) * shortcutRowSpacing
     }
@@ -1058,7 +1067,7 @@ struct CatalogView: View {
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
     /// 展开收起时面板形状从胶囊大小长到这个尺寸、再缩回去。
     private var shortcutPanelHeight: CGFloat {
-        selectedShortcuts.isEmpty ? 120 : (isOwnerNow ? 100 : 72) + shortcutGridHeight
+        visibleShortcuts.isEmpty ? 120 : (isOwnerNow ? 100 : 72) + shortcutGridHeight
     }
 
     /// 展开面板：靠右一块，比单张封面大，磨砂底别太透，
@@ -1077,7 +1086,7 @@ struct CatalogView: View {
             // 圆心离上边和右边各 20，圆弧跟面板右上角边缘是同一个 R 角。
             // 顶行不留内边距，圆圈贴齐面板边。
             .frame(height: 40)
-            if selectedShortcuts.isEmpty {
+            if visibleShortcuts.isEmpty {
                 Text(isOwnerNow ? "还没有快捷，点下面自定义添加。" : "还没有快捷。")
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1085,11 +1094,11 @@ struct CatalogView: View {
             } else {
                 // 展开项目两列：两列往下排，字少的在上边、字多的在下边，
                 // 白字左对齐，不套药丸底；选中那项整颗白底深字。
-                // 面板加长到十二项全部显示完；滚动保留，
-                // 以后再加项超过六行，里边自己滑。
+                // 面板加长到全部显示完；滚动保留，
+                // 以后再加项超过七行，里边自己滑。
                 ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: shortcutRowSpacing) {
-                    ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
+                    ForEach(visibleShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
                             openShortcut(destination)
@@ -1155,6 +1164,9 @@ struct CatalogView: View {
             state.selectedTab = 1
         case .music:
             showingPlaylist = true
+        case .addWallpaper:
+            // 添加壁纸：进管理员增加壁纸页，入口只在导航面板、管理员可见。
+            showingAdd = true
         case .software:
             // 软件下载：跳下载页，地址读服务器配置，换地址不用更新 App。
             if let url = URL(string: MirrorConfig.downloadPage) {
@@ -1249,7 +1261,7 @@ struct CatalogView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(ShortcutDestination.allCases) { destination in
+                    ForEach(ShortcutDestination.allCases.filter { $0 != .addWallpaper }) { destination in
                         Toggle(isOn: Binding(
                             get: { selectedShortcuts.contains(destination) },
                             set: { on in
@@ -1278,30 +1290,23 @@ struct CatalogView: View {
         }
     }
 
-    /// 管理员行：只有登入的管理员能看到。跟搜索一起进滚动内容，上滑滑走。
+    /// 管理员提示行：增加壁纸入口已挪进导航面板（管理员可见），
+    /// 搜索框下不再放药丸按钮；这里只在有管理员操作结果时显示一行字，
+    /// 没提示时不占地方，布局不留空档。
     @ViewBuilder
     private var discoverAdminRow: some View {
-        if isOwnerNow {
-            VStack(spacing: 4) {
-                HStack(spacing: 12) {
-                    Button("增加壁纸") { showingAdd = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(adminBusy)
-                    if adminBusy { ProgressView() }
-                    Spacer()
-                }
-                if !adminMessage.isEmpty {
-                    Text(adminMessage)
-                        .font(.caption)
-                        .foregroundStyle(adminMessageIsError ? .red : .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                }
+        if isOwnerNow && !adminMessage.isEmpty {
+            HStack(spacing: 8) {
+                if adminBusy { ProgressView() }
+                Text(adminMessage)
+                    .font(.caption)
+                    .foregroundStyle(adminMessageIsError ? .red : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
         }
     }
 
@@ -1326,7 +1331,7 @@ struct CatalogView: View {
 
     /// 卡片网格（iPhone 页和 iPad 页共用）。
     /// ScrollView 的框从药丸底边开始（上下排布），卡片进不了药丸那一排。
-    /// iPhone 页网格模式带筛选头：搜索+管理员行在内容流里上滑滑走，
+    /// iPhone 页网格模式带筛选头：搜索+管理员提示在内容流里上滑滑走，
     /// 分类栏是吸顶头贴药丸下边，封面从分类下边穿过去。底边通到最底下。
     private func catalogGrid(for items: [CatalogItem], showFilterHeader: Bool = false) -> some View {
         return ScrollView {
