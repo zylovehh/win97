@@ -275,6 +275,9 @@ struct ContentView: View {
             }
         }
         .environmentObject(accountStore)
+        // 小屏手机开大字体时界面会被撑大挤爆：字号封顶到标准档，
+        // 布局按设计尺寸走，不随系统大字体放大。
+        .dynamicTypeSize(.small ... .large)
     }
 }
 

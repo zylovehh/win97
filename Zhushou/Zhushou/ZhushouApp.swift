@@ -8,6 +8,7 @@ struct ZhushouApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .dynamicTypeSize(.small ... .large)
         }
     }
 }
