@@ -82,24 +82,32 @@ struct ContentView: View {
     ]
 
     var body: some View {
-        ZStack {
-            HoneycombBackground(vivid: finished && allPass)
-                .ignoresSafeArea()
-            // 整页一屏放下不滑动，只有日志框内滑。
-            VStack(spacing: 12) {
-                    header
-                    orb
-                    statusTitle
-                    if finished { pillsRow }
-                    actionArea
-                    logCard
-                    bottomButtons
-                    footer
+        GeometryReader { geo in
+            // 小屏手机和 iPad 横屏高度小：圆球标题日志一起缩；
+            // iPad 宽度大：内容封顶居中，不拉满整屏。放不下整页可滑。
+            let compact = geo.size.height < 760
+            ZStack {
+                HoneycombBackground(vivid: finished && allPass)
+                    .ignoresSafeArea()
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: compact ? 8 : 12) {
+                        header(compact: compact)
+                        orb(compact: compact)
+                        statusTitle(compact: compact)
+                        if finished { pillsRow }
+                        actionArea
+                        logCard(compact: compact)
+                        bottomButtons
+                        footer
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: geo.size.height)
                 }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .frame(maxHeight: .infinity)
+            }
         }
         .onAppear(perform: onFirstAppear)
         .fileImporter(isPresented: $showPicker, allowedContentTypes: [.folder]) { result in
@@ -109,16 +117,16 @@ struct ContentView: View {
 
     // MARK: - 顶部标题
 
-    private var header: some View {
+    private func header(compact: Bool) -> some View {
         ZStack {
             VStack(spacing: 6) {
                 HStack(spacing: 10) {
                     Image("KeyIcon")
                         .resizable().scaledToFill()
-                        .frame(width: 44, height: 44)
+                        .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
                         .clipShape(RoundedRectangle(cornerRadius: 11))
                     Text(textTitle)
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.system(size: compact ? 32 : 40, weight: .bold))
                         .foregroundStyle(.white)
                 }
                 Text(textSubtitle)
@@ -145,7 +153,7 @@ struct ContentView: View {
 
     // MARK: - 令牌圆球
 
-    private var orb: some View {
+    private func orb(compact: Bool) -> some View {
         let success = finished && allPass
         return ZStack {
             // 圆球后蜂窝虚化：毛玻璃材质垫底，纹理不抢圆球。
@@ -155,24 +163,24 @@ struct ContentView: View {
             Circle()
                 .stroke(.white.opacity(success ? 0.55 : 0.30), lineWidth: 1.5)
             Image(systemName: "key.fill")
-                .font(.system(size: 86))
+                .font(.system(size: compact ? 58 : 86))
                 .rotationEffect(.degrees(-35))
                 .foregroundStyle(success
                     ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1.00, green: 0.85, blue: 0.35), Color(red: 0.95, green: 0.60, blue: 0.10)], startPoint: .top, endPoint: .bottom))
                     : AnyShapeStyle(Color.white.opacity(0.28)))
                 .shadow(color: success ? .orange.opacity(0.9) : .clear, radius: 18)
         }
-        .frame(width: 160, height: 160)
+        .frame(width: compact ? 112 : 160, height: compact ? 112 : 160)
         .shadow(color: success ? Color(red: 1.00, green: 0.75, blue: 0.30).opacity(0.55) : .black.opacity(0.35), radius: 34)
         .padding(.vertical, 6)
     }
 
     // MARK: - 状态标题
 
-    private var statusTitle: some View {
+    private func statusTitle(compact: Bool) -> some View {
         VStack(spacing: 8) {
             Text(finished && allPass ? textLinked : textNotLinked)
-                .font(.system(size: 34, weight: .bold))
+                .font(.system(size: compact ? 28 : 34, weight: .bold))
                 .foregroundStyle(.white)
             if !subtitleLine.isEmpty {
                 Text(subtitleLine)
@@ -220,7 +228,7 @@ struct ContentView: View {
     private func statusPill(_ icon: String, _ name: String, ok: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.subheadline)
-            Text(name).font(.subheadline.weight(.semibold))
+            Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(ok ? .green : .red)
@@ -302,7 +310,7 @@ struct ContentView: View {
 
     // MARK: - 日志面板
 
-    private var logCard: some View {
+    private func logCard(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Label(textLogTitle, systemImage: "chart.bar.fill")
@@ -332,7 +340,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .frame(minHeight: 90, maxHeight: 220)
+                .frame(minHeight: compact ? 70 : 90, maxHeight: compact ? 140 : 220)
                 .onChange(of: logs.count) { _ in
                     if let last = logs.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
