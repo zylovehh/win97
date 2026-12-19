@@ -897,35 +897,9 @@ struct CatalogView: View {
                 .frame(height: 42)
             }
             .frame(maxWidth: .infinity)
-            // 没展开还是用胶囊：固定在分类栏右边，刚好盖住滑过来的
-            // 分类胶囊；深灰紫实心、白点加名字、细描边，照原版配色。
-            // 展开时胶囊被面板包住，缩成面板右上角的圆形 ×。
-            Button {
-                withAnimation(reduceMotion ? .easeOut(duration: 0.18)
-                                           : .spring(response: 0.38, dampingFraction: 0.86)) {
-                    showShortcutPanel.toggle()
-                }
-                PolishHaptic.tap()
-            } label: {
-                HStack(spacing: 6) {
-                    Circle().fill(.white).frame(width: 6, height: 6)
-                    Text("导航栏")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 78, height: 32)
-                .modifier(CapsuleGlass())
-                .overlay {
-                    StarTrailOverlay(active: !showShortcutPanel && !reduceMotion)
-                        .allowsHitTesting(false)
-                }
-                .opacity(showShortcutPanel ? 0 : 1)
-                .scaleEffect(showShortcutPanel ? 0.45 : 1, anchor: .trailing)
-                .frame(width: 78, height: 42)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PolishPressStyle())
-            .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
+            // 右边给导航按钮留位，按钮本体在下边 overlay 里，
+            // 展开时压在面板上边，同一个按钮形变不换人。
+            Color.clear.frame(width: 78, height: 42)
         }
         .padding(.trailing, 10)
         .frame(height: 42)
@@ -943,6 +917,52 @@ struct CatalogView: View {
                                 : .modifier(active: PanelMorphModifier(progress: 0, width: shortcutPanelWidth, height: shortcutPanelHeight),
                                             identity: PanelMorphModifier(progress: 1, width: shortcutPanelWidth, height: shortcutPanelHeight)))
             }
+        }
+        // 同一个导航按钮：收起是药丸（白点加名字），展开时宽度
+        // 收缩成圆点、名字淡出、× 淡入，落在面板右上角；
+        // 缩回时圆展开回药丸。底色跟分类药丸（人物/简约）一模一样，
+        // 只是多一圈星光光圈环绕。减动效时只淡入淡出不形变。
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                           : .spring(response: 0.38, dampingFraction: 0.86)) {
+                    showShortcutPanel.toggle()
+                }
+                PolishHaptic.tap()
+            } label: {
+                ZStack {
+                    HStack(spacing: 6) {
+                        Circle().fill(.white).frame(width: 6, height: 6)
+                        Text("导航栏")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .opacity(showShortcutPanel ? 0 : 1)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .opacity(showShortcutPanel ? 1 : 0)
+                }
+                .frame(width: showShortcutPanel ? 40 : 78,
+                       height: showShortcutPanel ? 40 : 32)
+                .background {
+                    Capsule().fill(.white.opacity(0.14))
+                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                }
+                .overlay {
+                    StarTrailOverlay(active: !reduceMotion)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PolishPressStyle())
+            .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
+            // 收起贴分类栏右边（留 10）、上下居中（顶留 5）；
+            // 展开挪到面板右上角（右留 6、顶留 1），圆弧跟面板 R 角同弯。
+            .padding(.trailing, showShortcutPanel ? 6 : 10)
+            .padding(.top, showShortcutPanel ? 1 : 5)
         }
     }
 
@@ -1026,27 +1046,11 @@ struct CatalogView: View {
         VStack(spacing: 10) {
             // 窗口顶行：左边名字，右边圆形 ×（胶囊缩成的样子）。
             // 圆圈贴齐面板角：直径 40 的弧跟面板 R 角 20 是同一条弯。
-            // × 是面板自己的按钮，面板挡点按也不怕点不到。
+            // × 按钮在分类栏 overlay 里压在面板上边，点按不受面板挡。
             HStack(spacing: 8) {
-                // 左边不放气泡，只留右上角圆形 ×。
+                // 右上角圆点 × 是分类栏那个导航按钮形变过来的，
+                // 面板这里只留空位，不再放第二个按钮。
                 Spacer()
-                Button {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.18)
-                                               : .spring(response: 0.38, dampingFraction: 0.86)) {
-                        showShortcutPanel = false
-                    }
-                    PolishHaptic.tap()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(Circle().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
-                        .overlay(Circle().stroke(PillPalette.stroke, lineWidth: 1))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PolishPressStyle())
-                .accessibilityLabel("收起导航栏")
             }
             // 圆圈直径 40、半径 20，正好等于面板 R 角 20：
             // 圆心离上边和右边各 20，圆弧跟面板右上角边缘是同一个 R 角。
@@ -2000,11 +2004,8 @@ private struct SegmentSelectedBackground: View {
     }
 }
 
-/// 原版小药丸配色：深灰紫实心、白字、细描边，选中只靠底边小白点。
+/// 菜单行选中白底上的深色字。
 private enum PillPalette {
-    static let fillTop = Color(red: 0.17, green: 0.16, blue: 0.21)
-    static let fillBottom = Color(red: 0.13, green: 0.12, blue: 0.17)
-    static let stroke = Color.white.opacity(0.16)
     static let pressedText = Color(red: 0.10, green: 0.09, blue: 0.13)
 }
 
@@ -2105,23 +2106,6 @@ private struct StarTrailOverlay: View {
             return CGPoint(x: r + r * CGFloat(cos(angle)),
                            y: r + r * CGFloat(sin(angle)))
         }
-    }
-}
-
-/// 收起胶囊的玻璃：跟面板同款清透放大玻璃，底下分类胶囊
-/// 透过它被边缘弯折；低版本回退深灰紫实心。
-private struct CapsuleGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content.glassEffect(.clear.tint(Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.42)), in: Capsule())
-            } else {
-                content
-                    .background(Capsule().fill(LinearGradient(colors: [PillPalette.fillTop, PillPalette.fillBottom], startPoint: .top, endPoint: .bottom)))
-                    .overlay(Capsule().stroke(PillPalette.stroke, lineWidth: 1))
-            }
-        }
-        .lensGlass(Capsule(), interactive: false, rimmed: true)
     }
 }
 
