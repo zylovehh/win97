@@ -1027,11 +1027,31 @@ struct CatalogView: View {
         return min(max(twoColumnCoverWidth * 1.6, 240), 330)
     }
 
-    /// 菜单区高度：两排（两列）五行全露，面板底边探过首行封面底；
-    /// 自定义勾多了封顶五行高、里边自己滑，不往下顶到 dock。
+    /// 菜单行数：两列往下排，默认十二项正好六行。
+    private var shortcutRows: Int {
+        max(1, (selectedShortcuts.count + 1) / 2)
+    }
+
+    /// 行高和行距随屏高收放：竖屏宽松，横屏屏矮就压紧，
+    /// 但十二项（六行）始终全部显示完，不用在面板里滚动。
+    private var shortcutRowHeight: CGFloat {
+        let screenHeight = UIScreen.main.bounds.height
+        if screenHeight < 500 { return 30 }
+        return screenHeight < 700 ? 34 : 42
+    }
+
+    private var shortcutRowSpacing: CGFloat {
+        let screenHeight = UIScreen.main.bounds.height
+        if screenHeight < 500 { return 6 }
+        if screenHeight < 700 { return 10 }
+        return shortcutRows > 6 ? 14 : 20
+    }
+
+    /// 菜单区高度：全部行一次露完，不封顶、不滚动；
+    /// 横屏靠上面的行高行距压缩，面板底边不顶到 dock。
     private var shortcutGridHeight: CGFloat {
-        let rows = max(1, (selectedShortcuts.count + 1) / 2)
-        return min(CGFloat(rows) * 42 + CGFloat(rows - 1) * 34, 354)
+        CGFloat(shortcutRows) * shortcutRowHeight
+            + CGFloat(shortcutRows - 1) * shortcutRowSpacing
     }
 
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
@@ -1062,11 +1082,10 @@ struct CatalogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
             } else {
-                // 展开项目两排：两列往下排，字少的在上边、字多的在下边，
+                // 展开项目两列：两列往下排，字少的在上边、字多的在下边，
                 // 白字左对齐，不套药丸底；选中那项整颗白底深字。
-                // 自定义勾多了封顶、里边自己滑。
-                ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: 34) {
+                // 面板加长到全部显示完，不在面板里滚动。
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: shortcutRowSpacing) {
                     ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
                         Button {
@@ -1081,14 +1100,14 @@ struct CatalogView: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                             }
-                            // 白底只包裹图标和字，不撑满整格。
+                            // 白底只包裹图标和字，不撑满整格；
+                            // 行高定死，横屏压紧时六行也全露。
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
+                            .frame(height: shortcutRowHeight)
                         }
                         .buttonStyle(PillPressStyle(selected: active))
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                }
                 }
                 .frame(height: shortcutGridHeight)
                 .padding(.horizontal, 12)
