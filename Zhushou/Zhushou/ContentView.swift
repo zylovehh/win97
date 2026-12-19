@@ -465,7 +465,11 @@ struct ContentView: View {
         guard logs.count == idleLogs.count else { return }
         let prev = hd_read_log_file(100) ?? []
         guard !prev.isEmpty else { return }
-        for line in prev { appendLog(line) }
+        for line in prev {
+            let low = line.lowercased()
+            if low.contains("error=none") || low.hasPrefix("carrier:") || line.hasPrefix("【书签】") { continue }
+            appendLog(line)
+        }
         let fmt = DateFormatter()
         fmt.dateFormat = "MM-dd HH:mm"
         lastRun = fmt.string(from: Date())
@@ -514,6 +518,8 @@ struct ContentView: View {
             hd_set_logger { line in
                 guard let line, !line.isEmpty else { return }
                 let low = line.lowercased()
+                // error=none 是没出错，不进日志；只留真出错的行。
+                guard !low.contains("error=none") else { return }
                 guard low.contains("error") || low.contains("fail") || line.contains("失败") || line.contains("错误") else { return }
                 DispatchQueue.main.async { appendLog(String(line.prefix(120))) }
             }
