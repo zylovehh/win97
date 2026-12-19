@@ -1,11 +1,6 @@
 // ContentView.swift
-// 助手：界面照用户提供的两张参考探测（hotg0g）真机截图一比一复刻：
-//   初始态「钥匙未连接」+ 成功态「钥匙已链接」。文案逐字照搬截图。
-// 底层探测逻辑不动（VoiceShortcuts XPC → FileProvider bookmark →
-// Containers / Media / Library 三条探测路拿读写沙盒扩展=令牌）。
-// 唯一新增功能：「复制钥匙」按钮——拿到令牌后把令牌合并复制到剪贴板
-// （格式与令牌助手一致：container= / media= / library= 每行一条，
-// 壁纸匣「导入令牌」按行解析）；没拿到令牌时按钮置灰。
+// 令牌助手：选文件夹后检测三处令牌通不通，通了复制给壁纸匣。
+// 日志只留大白话短句，不写底层细节。
 
 import SwiftUI
 import UIKit
@@ -56,16 +51,16 @@ struct ContentView: View {
 
     // 界面文案：照截图逐字。
     @State private var copied = false
-    private let textTitle = "hotg0g"
-    private let textSubtitle = "钥匙检测工具"
-    private let textLinked = "钥匙已链接"
-    private let textNotLinked = "钥匙未连接"
-    private let textLinkedDetail = "三个根都已授权 其他App可用"
+    private let textTitle = "令牌助手"
+    private let textSubtitle = "令牌检测"
+    private let textLinked = "令牌已就绪"
+    private let textNotLinked = "令牌未就绪"
+    private let textLinkedDetail = "三处都通了，壁纸匣能用"
     private let textNeverRun = "还没跑过"
-    private let textPickCarrier = "选择载体文件夹"
-    private let textChangeCarrier = "换一个载体文件夹"
-    private let textNoCarrierHint = "还没选过载体 · 选一次以后会记住"
-    private let textCopyKey = "复制钥匙"
+    private let textPickCarrier = "选文件夹"
+    private let textChangeCarrier = "换个文件夹"
+    private let textNoCarrierHint = "还没选文件夹 · 选一次就记住"
+    private let textCopyKey = "复制令牌"
     private let textRerun = "重新检测"
     private let textLogTitle = "日志"
     private let textShare = "分享"
@@ -73,17 +68,17 @@ struct ContentView: View {
     private let textAllPass = "链路通"
     private let textPartial = "部分通"
     private let textPartialDetail = "应用容器或相册媒体没点亮："
-    private let textNoFpid = "这个文件夹没有 FileProvider id"
-    private let textConsumeFail = "consume 返回 -1：路径越界或被拒"
-    private let textSystemLibraryNote = "（系统资料库受数据保护，伪造不了，不影响使用）"
-    private let textSkipped = "上一步没通，未执行"
-    private let textClearDone = "已清除记住的载体、上次结果和日志"
+    private let textNoFpid = "这个文件夹用不了，换一个"
+    private let textConsumeFail = "没拿到，换个文件夹试试"
+    private let textSystemLibraryNote = "（这一处拿不到不影响使用）"
+    private let textSkipped = "上一步没通，跳过"
+    private let textClearDone = "已清除"
     // 初始态日志四行（照截图逐字）。
     private let idleLogs: [(icon: String, color: Color, text: String)] = [
-        ("info.circle.fill", Color(red: 0.45, green: 0.65, blue: 0.95), "等待检测，尚未开始"),
-        ("exclamationmark.triangle.fill", .yellow, "未选择载体文件夹"),
-        ("exclamationmark.circle.fill", .red, "钥匙未通，无法继续检测"),
-        ("clock.arrow.circlepath", .white.opacity(0.55), "选择载体后将自动记住路径"),
+        ("info.circle.fill", Color(red: 0.45, green: 0.65, blue: 0.95), "还没开始"),
+        ("exclamationmark.triangle.fill", .yellow, "没选文件夹"),
+        ("exclamationmark.circle.fill", .red, "令牌还没通"),
+        ("clock.arrow.circlepath", .white.opacity(0.55), "选一次以后自动记住"),
     ]
 
     var body: some View {
@@ -148,12 +143,12 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 钥匙圆球
+    // MARK: - 令牌圆球
 
     private var orb: some View {
         let success = finished && allPass
         return ZStack {
-            // 圆球后蜂窝虚化：毛玻璃材质垫底，纹理不抢钥匙。
+            // 圆球后蜂窝虚化：毛玻璃材质垫底，纹理不抢圆球。
             Circle().fill(.ultraThinMaterial)
             Circle()
                 .fill(RadialGradient(colors: [.white.opacity(success ? 0.38 : 0.14), .white.opacity(0.03)], center: .center, startRadius: 8, endRadius: 120))
@@ -269,7 +264,7 @@ struct ContentView: View {
         }
     }
 
-    /// 复制钥匙（唯一新增功能）：拿到令牌才能点。
+    /// 复制令牌：拿到令牌才能点。
     private var copyKeyButton: some View {
         let enabled = !tokens.isEmpty
         return Button {
@@ -301,7 +296,7 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             withAnimation { copied = false }
         }
-        appendLog("已复制 \(tokens.count) 条令牌到剪贴板（\(merged.utf8.count) 字符，每行一条带前缀）。",
+        appendLog("已复制 \(tokens.count) 条令牌",
                   icon: "checkmark.circle.fill", color: .green, label: "成功")
     }
 
@@ -419,10 +414,10 @@ struct ContentView: View {
 
     private var footer: some View {
         VStack(spacing: 2) {
-            Text("hotg0g")
+            Text("令牌助手")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.55))
-            Text("钥匙检测工具")
+            Text("令牌检测")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.45))
         }
@@ -495,11 +490,11 @@ struct ContentView: View {
                         hasCarrier = true
                         carrierPath = url.path
                         carrierError = ""
-                        appendLog("【载体】已导入：\(url.path)")
+                        appendLog("文件夹已选好")
                         runProbe()
                     } else {
                         carrierError = res?["error"] as? String ?? textNoFpid
-                        appendLog("【载体】导入失败：\(res?["error"] as? String ?? "未知原因")",
+                        appendLog("文件夹没选上，换一个试试",
                                   icon: "exclamationmark.circle.fill", color: .red, label: "失败")
                     }
                 }
@@ -515,31 +510,28 @@ struct ContentView: View {
         restoring = false
         tokens = [:]
         DispatchQueue.global(qos: .userInitiated).async {
-            hd_set_logger { line in
-                DispatchQueue.main.async { appendLog(line ?? "") }
-            }
+            // 底层详细过程不进日志，只留上面几行大白话。
+            hd_set_logger { _ in }
             let conn = hd_connect()
             if (conn?["ok"] as? Bool) == true {
-                appendLog("【连接】VoiceShortcuts XPC resume 成功，daemon 接受本次连接",
+                appendLog("连接成功",
                           icon: "checkmark.circle.fill", color: .green, label: "成功")
             } else {
-                appendLog("【连接】VoiceShortcuts XPC resume 失败",
+                appendLog("连接失败",
                           icon: "xmark.circle.fill", color: .red, label: "失败")
                 self.finishProbe()
                 return
             }
-            appendLog("【书签】FileProvider bookmark 已就绪，fpid 重写完成",
-                      icon: "checkmark.circle.fill", color: .green, label: "成功")
             let res = hd_box_roots()
             for p in self.probes {
                 let one = res?[p.prefix] as? [String: Any]
                 if (one?["ok"] as? Bool) == true,
                    let tok = one?["token"] as? String, !tok.isEmpty {
                     self.setMainState { self.tokens[p.prefix] = tok }
-                    appendLog("【消费】\(p.label) sandbox_extension_consume 成功，读写已授权",
+                    appendLog("\(p.label) 通了",
                               icon: "checkmark.circle.fill", color: .green, label: "成功")
                 } else {
-                    appendLog("【失败】\(p.label)：\(one?["error"] as? String ?? res?["error"] as? String ?? "未知原因")",
+                    appendLog("\(p.label) 没通",
                               icon: "xmark.circle.fill", color: .red, label: "失败")
                 }
             }
@@ -553,7 +545,7 @@ struct ContentView: View {
             finished = true
             allPass = tokens.count == probes.count
             let verdict = allPass ? textAllPass : textPartial
-            appendLog("===== 结束：\(verdict)，拿到 \(tokens.count) 条令牌 =====",
+            appendLog("\(verdict)，拿到 \(tokens.count) 条令牌",
                       icon: allPass ? "checkmark.seal.fill" : "exclamationmark.triangle.fill",
                       color: allPass ? .green : .yellow,
                       label: allPass ? "就绪" : "失败",
@@ -589,13 +581,13 @@ struct ContentView: View {
         guard !body.isEmpty else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let header = "助手日志（导出时间：\(fmt.string(from: Date()))）\n\n"
+        let header = "令牌助手日志（\(fmt.string(from: Date()))）\n\n"
         let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("助手日志.txt")
+            .appendingPathComponent("令牌助手日志.txt")
         do {
             try Data((header + body).utf8).write(to: file, options: .atomic)
         } catch {
-            appendLog("日志导出失败：\(error.localizedDescription)")
+            appendLog("日志导出失败")
             return
         }
         presentShareSheet(file)
@@ -610,7 +602,7 @@ struct ContentView: View {
             .flatMap({ $0.windows })
             .first(where: { $0.isKeyWindow }),
               var top = window.rootViewController else {
-            appendLog("分享面板弹不出来：找不到窗口")
+            appendLog("分享没弹出来")
             return
         }
         while let p = top.presentedViewController { top = p }
