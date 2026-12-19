@@ -1033,7 +1033,7 @@ struct CatalogView: View {
     }
 
     /// 行高和行距随屏高收放：竖屏宽松，横屏屏矮就压紧，
-    /// 但十二项（六行）始终全部显示完，不用在面板里滚动。
+    /// 十二项（六行）始终全部显示完，超过六行才在面板里滚动。
     private var shortcutRowHeight: CGFloat {
         let screenHeight = UIScreen.main.bounds.height
         if screenHeight < 500 { return 30 }
@@ -1047,11 +1047,12 @@ struct CatalogView: View {
         return shortcutRows > 6 ? 14 : 20
     }
 
-    /// 菜单区高度：全部行一次露完，不封顶、不滚动；
-    /// 横屏靠上面的行高行距压缩，面板底边不顶到 dock。
+    /// 菜单区高度：面板加长到六行，十二项全部显示完；
+    /// 以后再加项超过六行就封顶六行高、里边滚动，不往下顶到 dock。
     private var shortcutGridHeight: CGFloat {
-        CGFloat(shortcutRows) * shortcutRowHeight
-            + CGFloat(shortcutRows - 1) * shortcutRowSpacing
+        let visibleRows = min(shortcutRows, 6)
+        return CGFloat(visibleRows) * shortcutRowHeight
+            + CGFloat(visibleRows - 1) * shortcutRowSpacing
     }
 
     /// 面板总高：顶行 40 + 间距 + 菜单区 + 编辑行 + 底边距，
@@ -1084,7 +1085,9 @@ struct CatalogView: View {
             } else {
                 // 展开项目两列：两列往下排，字少的在上边、字多的在下边，
                 // 白字左对齐，不套药丸底；选中那项整颗白底深字。
-                // 面板加长到全部显示完，不在面板里滚动。
+                // 面板加长到十二项全部显示完；滚动保留，
+                // 以后再加项超过六行，里边自己滑。
+                ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: shortcutRowSpacing) {
                     ForEach(selectedShortcuts.sorted { $0.title.count < $1.title.count }) { destination in
                         let active = lastShortcutRaw == destination.rawValue
@@ -1108,6 +1111,7 @@ struct CatalogView: View {
                         .buttonStyle(PillPressStyle(selected: active))
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
+                }
                 }
                 .frame(height: shortcutGridHeight)
                 .padding(.horizontal, 12)
