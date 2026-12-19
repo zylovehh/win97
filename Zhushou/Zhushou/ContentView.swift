@@ -103,7 +103,7 @@ struct ContentView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .padding(.bottom, 16)
-                    .frame(maxWidth: 560)
+                    .frame(maxWidth: 430)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: geo.size.height)
                 }
@@ -126,7 +126,7 @@ struct ContentView: View {
                         .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
                         .clipShape(RoundedRectangle(cornerRadius: 11))
                     Text(textTitle)
-                        .font(.system(size: compact ? 32 : 40, weight: .bold))
+                        .font(.system(size: compact ? 30 : 36, weight: .bold))
                         .foregroundStyle(.white)
                 }
                 Text(textSubtitle)
@@ -163,14 +163,14 @@ struct ContentView: View {
             Circle()
                 .stroke(.white.opacity(success ? 0.55 : 0.30), lineWidth: 1.5)
             Image(systemName: "key.fill")
-                .font(.system(size: compact ? 58 : 86))
+                .font(.system(size: compact ? 54 : 76))
                 .rotationEffect(.degrees(-35))
                 .foregroundStyle(success
                     ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1.00, green: 0.85, blue: 0.35), Color(red: 0.95, green: 0.60, blue: 0.10)], startPoint: .top, endPoint: .bottom))
                     : AnyShapeStyle(Color.white.opacity(0.28)))
                 .shadow(color: success ? .orange.opacity(0.9) : .clear, radius: 18)
         }
-        .frame(width: compact ? 112 : 160, height: compact ? 112 : 160)
+        .frame(width: compact ? 104 : 142, height: compact ? 104 : 142)
         .shadow(color: success ? Color(red: 1.00, green: 0.75, blue: 0.30).opacity(0.55) : .black.opacity(0.35), radius: 34)
         .padding(.vertical, 6)
     }
@@ -180,7 +180,7 @@ struct ContentView: View {
     private func statusTitle(compact: Bool) -> some View {
         VStack(spacing: 8) {
             Text(finished && allPass ? textLinked : textNotLinked)
-                .font(.system(size: compact ? 28 : 34, weight: .bold))
+                .font(.system(size: compact ? 26 : 31, weight: .bold))
                 .foregroundStyle(.white)
             if !subtitleLine.isEmpty {
                 Text(subtitleLine)
