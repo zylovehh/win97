@@ -494,7 +494,7 @@ struct ContentView: View {
                         runProbe()
                     } else {
                         carrierError = res?["error"] as? String ?? textNoFpid
-                        appendLog("文件夹没选上，换一个试试",
+                        appendLog("文件夹没选上：\(res?["error"] as? String ?? "未知原因")",
                                   icon: "exclamationmark.circle.fill", color: .red, label: "失败")
                     }
                 }
@@ -510,14 +510,19 @@ struct ContentView: View {
         restoring = false
         tokens = [:]
         DispatchQueue.global(qos: .userInitiated).async {
-            // 底层详细过程不进日志，只留上面几行大白话。
-            hd_set_logger { _ in }
+            // 底层过程只留带错误的行，方便找毛病，其余不进日志。
+            hd_set_logger { line in
+                guard let line, !line.isEmpty else { return }
+                let low = line.lowercased()
+                guard low.contains("error") || low.contains("fail") || line.contains("失败") || line.contains("错误") else { return }
+                DispatchQueue.main.async { appendLog(String(line.prefix(120))) }
+            }
             let conn = hd_connect()
             if (conn?["ok"] as? Bool) == true {
                 appendLog("连接成功",
                           icon: "checkmark.circle.fill", color: .green, label: "成功")
             } else {
-                appendLog("连接失败",
+                appendLog("连接失败：\(conn?["error"] as? String ?? "未知原因")",
                           icon: "xmark.circle.fill", color: .red, label: "失败")
                 self.finishProbe()
                 return
@@ -531,7 +536,7 @@ struct ContentView: View {
                     appendLog("\(p.label) 通了",
                               icon: "checkmark.circle.fill", color: .green, label: "成功")
                 } else {
-                    appendLog("\(p.label) 没通",
+                    appendLog("\(p.label) 没通：\(one?["error"] as? String ?? res?["error"] as? String ?? "未知原因")",
                               icon: "xmark.circle.fill", color: .red, label: "失败")
                 }
             }
