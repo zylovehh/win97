@@ -85,7 +85,7 @@ struct ContentView: View {
         GeometryReader { geo in
             // 小屏手机和 iPad 横屏高度小：圆球标题日志一起缩；
             // iPad 宽度大：内容封顶居中，不拉满整屏。放不下整页可滑。
-            let compact = geo.size.height < 760
+            let compact = geo.size.height < 760 || geo.size.width < 400
             ZStack {
                 HoneycombBackground(vivid: finished && allPass)
                     .ignoresSafeArea()
@@ -126,7 +126,7 @@ struct ContentView: View {
                         .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
                         .clipShape(RoundedRectangle(cornerRadius: 11))
                     Text(textTitle)
-                        .font(.system(size: compact ? 30 : 36, weight: .bold))
+                        .font(.system(size: compact ? 28 : 36, weight: .bold))
                         .foregroundStyle(.white)
                 }
                 Text(textSubtitle)
@@ -163,14 +163,14 @@ struct ContentView: View {
             Circle()
                 .stroke(.white.opacity(success ? 0.55 : 0.30), lineWidth: 1.5)
             Image(systemName: "key.fill")
-                .font(.system(size: compact ? 54 : 76))
+                .font(.system(size: compact ? 50 : 76))
                 .rotationEffect(.degrees(-35))
                 .foregroundStyle(success
                     ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1.00, green: 0.85, blue: 0.35), Color(red: 0.95, green: 0.60, blue: 0.10)], startPoint: .top, endPoint: .bottom))
                     : AnyShapeStyle(Color.white.opacity(0.28)))
                 .shadow(color: success ? .orange.opacity(0.9) : .clear, radius: 18)
         }
-        .frame(width: compact ? 104 : 142, height: compact ? 104 : 142)
+        .frame(width: compact ? 96 : 142, height: compact ? 96 : 142)
         .shadow(color: success ? Color(red: 1.00, green: 0.75, blue: 0.30).opacity(0.55) : .black.opacity(0.35), radius: 34)
         .padding(.vertical, 6)
     }
@@ -180,7 +180,7 @@ struct ContentView: View {
     private func statusTitle(compact: Bool) -> some View {
         VStack(spacing: 8) {
             Text(finished && allPass ? textLinked : textNotLinked)
-                .font(.system(size: compact ? 26 : 31, weight: .bold))
+                .font(.system(size: compact ? 24 : 31, weight: .bold))
                 .foregroundStyle(.white)
             if !subtitleLine.isEmpty {
                 Text(subtitleLine)
@@ -228,13 +228,14 @@ struct ContentView: View {
     private func statusPill(_ icon: String, _ name: String, ok: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.subheadline)
-            Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: true, vertical: false)
             Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.subheadline)
                 .foregroundStyle(ok ? .green : .red)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 6).padding(.vertical, 8)
         .background(Capsule().fill(.white.opacity(0.16)))
         .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.8))
     }
