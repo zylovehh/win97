@@ -13,9 +13,9 @@
     "tag": "hotg0g V1.0.1"
   },
   "installer": {
-    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.5-unsigned.ipa",
-    "number": 3.105,
-    "tag": "V3.1.5"
+    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.6-unsigned.ipa",
+    "number": 3.106,
+    "tag": "V3.1.6"
   },
   "mirrors": {
     "proxy": [
@@ -30,8 +30,8 @@
       "https://cdn.jsdelivr.net/gh/"
     ]
   },
-  "number": 3.105,
-  "tag": "V3.1.5",
+  "number": 3.106,
+  "tag": "V3.1.6",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
     "number": 1.4,
