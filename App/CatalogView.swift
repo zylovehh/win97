@@ -2103,7 +2103,9 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         // 弹簧过冲时进度会略超 0…1，钳住免得缩过头或长过头。
         let p = min(max(progress, 0), 1)
-        return content.mask(alignment: .topTrailing) {
+        // 末段同步淡出：面板玻璃的阴影跟着一起消失，
+        // 缩回完成只剩药丸本身和光圈，不残留面板阴影。
+        return content.opacity(min(1, p * 6)).mask(alignment: .topTrailing) {
             RoundedRectangle(cornerRadius: 16 + 4 * p)
                 .frame(width: 78 + (width - 78) * p,
                        height: 32 + (height - 32) * p)
