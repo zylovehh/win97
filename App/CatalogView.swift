@@ -940,10 +940,16 @@ struct CatalogView: View {
                             .fixedSize()
                     }
                     .opacity(showShortcutPanel ? 0 : 1)
+                    // 字和 × 先后淡出淡入不重叠：展开字先走、× 后到，
+                    // 缩回 × 先走、字后到，中间不会两个叠在一起。
+                    .animation(.easeOut(duration: 0.15).delay(showShortcutPanel ? 0 : 0.18),
+                               value: showShortcutPanel)
                     Image(systemName: "xmark")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.75))
                         .opacity(showShortcutPanel ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15).delay(showShortcutPanel ? 0.18 : 0),
+                                   value: showShortcutPanel)
                 }
                 .frame(width: showShortcutPanel ? 40 : 78,
                        height: showShortcutPanel ? 40 : 32)
@@ -955,13 +961,16 @@ struct CatalogView: View {
                     StarTrailOverlay(active: !reduceMotion)
                         .allowsHitTesting(false)
                 }
+                // 形变时名字不许溢出按钮外边跟 × 叠在一起。
+                .clipShape(Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel(showShortcutPanel ? "收起导航栏" : "打开导航栏")
-            // 收起贴分类栏右边（留 10）、上下居中（顶留 5）；
-            // 展开挪到面板右上角（右留 6、顶留 1），圆弧跟面板 R 角同弯。
-            .padding(.trailing, showShortcutPanel ? 6 : 10)
+            // 右边距全程不变（留 10，跟面板右边缘齐平），
+            // 形变时右边缘钉死不动，圆点顺滑展开回药丸不跳位；
+            // 顶边距随高度变，中心始终对齐分类栏中线。
+            .padding(.trailing, 10)
             .padding(.top, showShortcutPanel ? 1 : 5)
         }
     }
@@ -1125,13 +1134,23 @@ struct CatalogView: View {
                 .frame(height: shortcutGridHeight)
                 .padding(.horizontal, 12)
                 .opacity(showShortcutPanel ? 1 : 0)
-                .animation(.easeOut(duration: 0.18).delay(showShortcutPanel ? 0.12 : 0), value: showShortcutPanel)
+                // 展开照旧延迟淡入；缩回跟面板收回、按钮变回药丸
+                // 用同一条弹簧同步淡出，不先消失留空面板残影。
+                .animation(showShortcutPanel
+                           ? .easeOut(duration: 0.18).delay(0.12)
+                           : (reduceMotion ? .easeOut(duration: 0.18)
+                                           : .spring(response: 0.38, dampingFraction: 0.86)),
+                           value: showShortcutPanel)
             }
             // 编辑添加只给主人看：没登入展开面板看不到这一行。
             if isOwnerNow {
                 HStack {
                     Button {
-                        showShortcutPanel = false
+                        // 缩回跟点 × 一样走形变动画，别直接消失。
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                                   : .spring(response: 0.38, dampingFraction: 0.86)) {
+                            showShortcutPanel = false
+                        }
                         showShortcutEditor = true
                     } label: {
                         Label("编辑添加", systemImage: "plus.circle.fill")
@@ -1151,13 +1170,19 @@ struct CatalogView: View {
         // 面板自己挡点按，点空处不漏到下边分类和封面上。
         .modifier(FrostedGlassPanel())
         .contentShape(RoundedRectangle(cornerRadius: 20))
-        // 面板右边缘离屏边留 6，圆圈弧跟面板右上角 R 角同弯。
-        .padding(.trailing, 6)
+        // 面板右边缘离屏边留 10，跟导航按钮右边缘齐平，
+        // 形变全程右边缘钉死，圆圈弧跟面板右上角 R 角同弯。
+        .padding(.trailing, 10)
     }
 
     private func openShortcut(_ destination: ShortcutDestination) {
         lastShortcutRaw = destination.rawValue
-        showShortcutPanel = false
+        // 点项目缩回也要走形变：面板收回、圆点变回药丸同步，
+        // 不能没动画直接跳成药丸、面板残影拖在后边。
+        withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                   : .spring(response: 0.38, dampingFraction: 0.86)) {
+            showShortcutPanel = false
+        }
         PolishHaptic.tap()
         switch destination {
         case .import:
@@ -2063,9 +2088,10 @@ private struct PillPressStyle: ButtonStyle {
     }
 }
 
-/// 面板展开收起的形状变形：从胶囊大小（78×42）锚在右上角
-/// 长成整块面板，收起时缩回胶囊；只裁形状，内容不被压扁，
-/// 照原版手机版面板从右上角圆圈长出来、再缩回去的样子。
+/// 面板展开收起的形状变形：从药丸大小（78×32）锚在右上角
+/// 长成整块面板，收起时缩回药丸；只裁形状，内容不被压扁。
+/// 起点跟导航药丸严丝合缝（同宽同高、同右边缘、中心对齐），
+/// 缩回落点正好是药丸，不留一圈空玻璃残影再消失。
 private struct PanelMorphModifier: ViewModifier, Animatable {
     var progress: CGFloat
     var width: CGFloat
@@ -2075,10 +2101,15 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
         set { progress = newValue }
     }
     func body(content: Content) -> some View {
-        content.mask(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: 20)
-                .frame(width: 78 + (width - 78) * progress,
-                       height: 42 + (height - 42) * progress)
+        // 弹簧过冲时进度会略超 0…1，钳住免得缩过头或长过头。
+        let p = min(max(progress, 0), 1)
+        return content.mask(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 16 + 4 * p)
+                .frame(width: 78 + (width - 78) * p,
+                       height: 32 + (height - 32) * p)
+                // 面板顶边比药丸顶边高 4，起点下移 4 跟药丸重合，
+                // 展开时慢慢回到面板顶边，缩回反过来。
+                .offset(y: (1 - p) * 4)
         }
     }
 }

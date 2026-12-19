@@ -68,5 +68,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.1.6-build30 >/dev/null 2>&1 || gh release create v3.1.6-build30 --title "壁纸匣 V3.1.6 build 30" --notes "优化"
-          gh release upload v3.1.6-build30 Win97-unsigned.ipa --clobber
+          gh release view v3.1.6-build31 >/dev/null 2>&1 || gh release create v3.1.6-build31 --title "壁纸匣 V3.1.6 build 31" --notes "优化"
+          gh release upload v3.1.6-build31 Win97-unsigned.ipa --clobber
