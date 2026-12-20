@@ -10,5 +10,7 @@
 	<array>
 		<string>group.com.tgqq.1767742703</string>
 	</array>
+	<key>com.apple.developer.siri</key>
+	<true/>
 </dict>
 </plist>
