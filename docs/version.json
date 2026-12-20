@@ -24,11 +24,11 @@
       "https://ghproxy.net/"
     ],
     "cdn": [
+      "https://cdn.jsdelivr.net/gh/",
       "https://cdn.zytendies.cc.cd/gh/",
       "https://cdn.jsdmirror.com/gh/",
       "https://fastly.jsdelivr.net/gh/",
-      "https://gcore.jsdelivr.net/gh/",
-      "https://cdn.jsdelivr.net/gh/"
+      "https://gcore.jsdelivr.net/gh/"
     ]
   },
   "number": 3.107,
