@@ -4472,6 +4472,9 @@ private struct EditWallpaperView: View {
     @State private var videoItem: PhotosPickerItem?
     @State private var videoData: Data?
     @State private var videoPickVersion = 0
+    @State private var coverItem: PhotosPickerItem?
+    @State private var coverData: Data?
+    @State private var coverPickVersion = 0
     @State private var showingPackagePicker = false
     @State private var packageName = ""
     @State private var packageData: Data?
@@ -4506,6 +4509,19 @@ private struct EditWallpaperView: View {
                         }
                     ), matching: .videos) {
                         Text(videoData == nil ? (item.previewURL.isEmpty ? "加预览视频" : "换预览视频") : "已选新视频")
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+                    Text("封面照片（不选就不换）").font(.caption).foregroundStyle(.secondary)
+                    PhotosPicker(selection: Binding(
+                        get: { coverItem },
+                        set: { newValue in
+                            coverItem = newValue
+                            if newValue != nil { coverPickVersion += 1 }
+                        }
+                    ), matching: .images) {
+                        Text(coverData == nil ? "换封面照片" : "已选新封面")
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
                     .buttonStyle(.bordered)
@@ -4548,7 +4564,8 @@ private struct EditWallpaperView: View {
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
                         .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty
-                                  || (videoItem != nil && videoData == nil))
+                                  || (videoItem != nil && videoData == nil)
+                                  || (coverItem != nil && coverData == nil))
                     Text("构建 \(AppBuild.tag)").font(.caption2).foregroundStyle(.secondary)
                 }
                 .padding()
@@ -4564,6 +4581,17 @@ private struct EditWallpaperView: View {
             .onAppear {
                 if title.isEmpty { title = item.title }
                 if tagsText.isEmpty { tagsText = item.tags.joined(separator: "，") }
+            }
+            .task(id: coverPickVersion) {
+                guard let pickerItem = coverItem else { return }
+                if let data = try? await pickerItem.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data),
+                   let compressed = CoverImageCompressor.compress(image) {
+                    coverData = compressed
+                } else {
+                    coverItem = nil
+                    fail("封面照片没读出来，重新选一次。", code: "E-506 编辑-封面读取失败")
+                }
             }
             .task(id: videoPickVersion) {
                 guard let pickerItem = videoItem else { return }
@@ -4629,6 +4657,12 @@ private struct EditWallpaperView: View {
                 thumbnailURL = videoURL
                 previewURL = videoURL
                 newVideoName = videoName
+            }
+            if let coverData {
+                let coverName = "\(item.id)-thumb-\(Int(Date().timeIntervalSince1970)).jpg"
+                try await store.uploadWallpaperFile(name: coverName, data: coverData, token: token,
+                                                    progress: { value in Task { @MainActor in uploadProgress = value } })
+                thumbnailURL = CatalogStore.wallpapersRawBase + coverName
             }
             let updated = CatalogItem(
                 id: live.id, title: title.trimmingCharacters(in: .whitespaces), tags: parsedTags,
