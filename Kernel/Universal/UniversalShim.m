@@ -1055,7 +1055,7 @@ static NSDictionary *ExportViaPhotos(NSString *path, NSMutableArray<NSString *> 
     return nil;
 }
 
-// 失败汇总：只报事实，照 HotBox 不加签名建议。
+// 失败汇总：只报事实，照 参考实现 不加签名建议。
 static NSDictionary *ExportFailSummary(NSArray<NSString *> *fails, BOOL siriPresent) {
     NSString *err = [NSString stringWithFormat:@"全部路都没拿到令牌：%@",
                      [fails componentsJoinedByString:@"；"]];
@@ -1326,7 +1326,7 @@ static NSData *BMRecordFor(NSData *bm, uint32_t key, uint32_t *outType) {
     return [bm subdataWithRange:NSMakeRange(base + 8, len)];
 }
 
-/// HotBox 式兜底扫描（照参考探测 0x100007428 的语义）：不走 TOC 链，直接在线性
+/// 参考实现 式兜底扫描（照参考探测 0x100007428 的语义）：不走 TOC 链，直接在线性
 /// 数据里找 4 字节对齐的 key 标签，其后 4 字节当作记录偏移，按「记录头 8 字节
 /// （长度 + 0x0101 类型）+ 数据」校验。TOC 布局在新系统上变化时，TOC 走法可能
 /// 扑空，这个扫描和参考探测一样只认记录本身。
@@ -1521,7 +1521,7 @@ static NSLock *SweepLock(void) {
 }
 
 static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) {
-    // 照 HotBox：载体只有一个来源——用户在文件选择器里选出来的真载体
+    // 载体来源：优先用户选出来的真载体——用户在文件选择器里选出来的真载体
     // （carrierFromFile → storeCarrierBookmark 落盘）。没有候选链、没有
     // 自签、没有共享扫描、没有假 blob 兜底。没选过就是没选过。
     static NSData *bm; static NSString *blob, *dom;
@@ -1548,7 +1548,40 @@ static BOOL FPCarrier(NSData **outBM, NSString **outBlob, NSString **outDomain) 
         }
         if (!bm) L(@"carrier: 还没选过载体，选一次以后会记住");
     });
-    if (!bm) return NO;
+    if (!bm) {
+        // 自领载体（照参考实现的引导法）：先给 Mobile Documents 造书签，
+        // 让服务解析并吃掉它给的范围，再给 iCloud Drive 根造书签，
+        // 从里面读 FileProvider 身份。这样不用用户选文件夹、不用复制令牌；
+        // 前提是设备登了 iCloud（有 CloudDocs）。失败不缓存，下次再试；
+        // 选过的文件载体仍优先（上面已读），自领只作兜底。
+        ReconnectIfLost();
+        if (!gProxy) hd_connect();
+        NSString *root = @"/private/var/mobile/Library/Mobile Documents";
+        NSString *cloud = [root stringByAppendingPathComponent:@"com~apple~CloudDocs"];
+        NSString *berr = nil;
+        NSData *boot = BookmarkFor(root, &berr);
+        NSString *resolved = nil, *rerr = nil; NSData *scope = nil;
+        if (boot.length && ResolveOnceTimeout(boot, &resolved, &scope, &rerr, 8) && scope.length) {
+            int64_t handle = ConsumeScope(scope);
+            NSString *cerr = nil;
+            NSData *cbm = BookmarkFor(cloud, &cerr);
+            if (handle >= 0) sandbox_extension_release(handle);
+            if (cbm.length) {
+                NSData *rec = BMRecordForEither(cbm, 0x2070);
+                NSString *cblob = nil, *cdom = nil;
+                if (rec) BMExtractBlobDomain(rec, &cblob, &cdom);
+                if (cblob.length) {
+                    bm = cbm; blob = cblob; dom = cdom;
+                    L(@"carrier: 自领载体就绪（%lu B，blob %lu 字符）",
+                      (unsigned long)cbm.length, (unsigned long)blob.length);
+                }
+            }
+        }
+        if (!bm) {
+            L(@"carrier: 自领没成（%@），等选载体或导入令牌兜底", rerr ?: berr ?: @"未知");
+            return NO;
+        }
+    }
     if (outBM) *outBM = bm;
     if (outBlob) *outBlob = blob;
     if (outDomain) *outDomain = dom;
@@ -1620,7 +1653,7 @@ static NSDictionary *ProbeProviderDomain(NSString *prov, NSString *domOverride, 
 static NSDictionary<NSString *, NSNumber *> *gInoOf = nil;
 
 static NSDictionary<NSString *, NSNumber *> *BuildInoMap(void) {
-    // 照 HotBox：没有全盘扫描，inode 表恒为空（hd_fid_grant 的兜底路径用）。
+    // 照 参考实现：没有全盘扫描，inode 表恒为空（hd_fid_grant 的兜底路径用）。
     return @{};
 }
 
@@ -1965,8 +1998,8 @@ const char *hd_export_carrier_b64(void) {
 // （ivar + UserDefaults + 载体文件三路落盘它都做），0x2070 只影响日志不影响
 // 成败——所以这里 fpid 解析失败也照样收，绝不因格式变化把自签路堵死。
 NSDictionary *hd_adopt_self_carrier(void) {
-    // 照 HotBox：没有自签载体这一步。载体只来自文件选择器选出来的真载体。
-    L(@"adopt_self_carrier -> HotBox 没有这一步，按还没选过载体处理");
+    // 照 参考实现：没有自签载体这一步。载体只来自文件选择器选出来的真载体。
+    L(@"adopt_self_carrier -> 参考实现 没有这一步，按还没选过载体处理");
     return @{ @"ok": @NO,
               @"error": @"还没选过载体，选一次以后会记住（点「选择载体文件夹」挑一个）" };
 }
