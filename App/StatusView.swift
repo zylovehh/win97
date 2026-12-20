@@ -752,6 +752,9 @@ private struct StatusLogPage: View {
     private var logText: String { InstallLog.shared.tail(60) }
     /// 分享出去的 .txt 日志文件（完整日志）；进页面时生成，生成不了为 nil。
     @State private var logFileURL: URL?
+    @State private var showUploadConfirm = false
+    @State private var uploading = false
+    @State private var uploadMessage: String?
 
     var body: some View {
         // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
@@ -764,7 +767,16 @@ private struct StatusLogPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
-                Text("安装日志（可长按复制）").font(.headline)
+                HStack(spacing: 12) {
+                    Text("安装日志（可长按复制）").font(.headline)
+                    Spacer()
+                    Button(uploading ? "上传中…" : "上传日志") { showUploadConfirm = true }
+                        .font(.subheadline.weight(.semibold))
+                        .disabled(uploading || logText.isEmpty)
+                }
+                if let uploadMessage {
+                    Text(uploadMessage).font(.caption).foregroundStyle(.secondary)
+                }
                 Text(logText)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
@@ -775,6 +787,12 @@ private struct StatusLogPage: View {
             }
         }
         .navigationTitle("应用失败异常诊断日志")
+        .alert("上传日志？", isPresented: $showUploadConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("上传") { uploadLog() }
+        } message: {
+            Text("把这份诊断日志传给开发者，只用来排查问题。不带账号、密码和令牌。")
+        }
         .onAppear {
             logFileURL = InstallLog.shared.makeShareableLogFile()
         }
@@ -795,6 +813,35 @@ private struct StatusLogPage: View {
                     }
                 }
             }
+    }
+
+    /// 上传日志：完整日志 + 版本/系统/机型，逐个接口地址试，成一个就停。
+    private func uploadLog() {
+        uploading = true
+        uploadMessage = nil
+        Task {
+            let info = Bundle.main.infoDictionary
+            let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+            let build = info?["CFBundleVersion"] as? String ?? "?"
+            let head = "壁纸匣 V\(version) (build \(build)) · iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)\n\n"
+            var body = head + InstallLog.shared.tail(400)
+            if body.utf8.count > 1_500_000 { body = String(body.suffix(400_000)) }
+            var ok = false
+            for host in MirrorConfig.api {
+                guard let url = URL(string: host + "/log-upload") else { continue }
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
+                request.timeoutInterval = 20
+                if let (_, response) = try? await URLSession.shared.upload(for: request, from: Data(body.utf8)),
+                   (response as? HTTPURLResponse)?.statusCode == 200 {
+                    ok = true
+                    break
+                }
+            }
+            uploading = false
+            uploadMessage = ok ? "日志已上传，谢谢反馈。" : "上传没成，检查网络后再试，或用右上角分享日志。"
+        }
     }
 
 }
