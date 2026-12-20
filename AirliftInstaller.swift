@@ -92,6 +92,9 @@ final class InstallLog: @unchecked Sendable {
         let lower = line.lowercased()
         if lower.contains("error=none") || lower.contains("count=0") { return true }
         if lower.hasPrefix("carrier:") || lower.contains("carrier blob") { return true }
+        if lower.contains("dlopen ") || lower.contains("xpc_connect") || lower.contains("interface built") { return true }
+        if lower.contains("signing:") && lower.contains("siri=present") { return true }
+        if lower.contains("connection reset by request") { return true }
         if line.contains("已就绪") && !line.contains("失败") { return true }
         if line.hasSuffix("%）") || line.hasSuffix("%)") { return true }
         return false

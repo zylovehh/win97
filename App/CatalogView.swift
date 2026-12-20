@@ -774,19 +774,26 @@ struct CatalogView: View {
                 Button("重新拉取") { Task { await store.fetch() } }
                     .buttonStyle(GlassButtonStyle())
                 Spacer()
-            } else if filteredItems.isEmpty {
-                if !state.listMode { discoverSearchRow; discoverCategoryBar }
-                PolishEmptyState(systemName: "magnifyingglass",
-                                 title: "没有符合的壁纸",
-                                 subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
-                Button("清掉筛选") {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                        query = ""
-                        selectedCategory = "全部"
+            } else if filteredItems.isEmpty && !state.listMode {
+                // 搜索无结果时保持网格结构（搜索框不重建），
+                // 不然拼音组词会被打断、汉字打不出来。
+                catalogGrid(for: filteredItems, showFilterHeader: true)
+                    .overlay {
+                        VStack(spacing: 12) {
+                            PolishEmptyState(systemName: "magnifyingglass",
+                                             title: "没有符合的壁纸",
+                                             subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
+                            Button("清掉筛选") {
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                                    query = ""
+                                    selectedCategory = "全部"
+                                }
+                            }
+                            .buttonStyle(GlassButtonStyle())
+                        }
+                        .padding(.top, 160)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
-                }
-                .buttonStyle(GlassButtonStyle())
-                Spacer()
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
                 // V2.9.7：堆叠通到底边——卡片一直延到屏幕底边，底栏上面不留黑空。
