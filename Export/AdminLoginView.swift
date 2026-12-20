@@ -8,7 +8,7 @@ import SwiftUI
 /// 只认 AccountView 里预置的那一个管理员账号。
 struct AdminLoginView: View {
     var onUnlock: () -> Void
-    @StateObject private var store = AccountStore()
+    @EnvironmentObject private var store: AccountStore
     @State private var username = AccountStore.ownerUsername
     @State private var password = ""
     @State private var error: String?

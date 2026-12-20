@@ -95,8 +95,8 @@ struct DepthView: View {
                     SubmitWallpaperView()
                 }
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
-                // 登入状态读共用会话：在导航栏登过，这里直接认，不重复登。
-                if AccountStore.hasSession {
+                // 登入状态读共用 store：在导航栏登过，这里直接认；登入一成功入口立刻换成导出。
+                if accountStore.currentUser != nil {
                     NavigationLink(destination: ExportFlowView(initiallyUnlocked: true)) {
                         HStack {
                             PolishIconBadge(systemName: "square.and.arrow.up.on.square")

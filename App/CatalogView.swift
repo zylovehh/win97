@@ -1022,9 +1022,9 @@ struct CatalogView: View {
         }
     }
 
-    /// 主人是不是登着：读共用会话，别读本页那份 store——
-    /// 在别的页面登入时本页 store 不知道，会误判没登。
-    private var isOwnerNow: Bool { AccountStore.hasOwnerSession }
+    /// 主人是不是登着：读全 App 共用那份 store（登入页用的也是它），
+    /// 登入状态一变界面立刻刷新；别读静态变量，静态变量变了界面不知道。
+    private var isOwnerNow: Bool { accountStore.isOwner }
 
     private var selectedShortcuts: [ShortcutDestination] {
         shortcutIDsRaw.split(separator: ",").compactMap { ShortcutDestination(rawValue: String($0)) }
