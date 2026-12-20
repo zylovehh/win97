@@ -37,10 +37,21 @@ public struct TendiesPackageInfo {
 /// 包检查器：识别 ZYLOVEv1 / 标准 zip，并校验描述符结构。
 public enum TendiesPackage {
 
-    public enum Error: Swift.Error {
+    public enum Error: Swift.Error, LocalizedError {
         case notATendiesPackage
         case missingWallpaperDirectory
         case missingWallpaperPlist
+        /// 转换产物自检没过，括号里是具体哪儿不对（大白话）。
+        case legacySelfCheckFailed(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .notATendiesPackage: return "这个包认不出来，不是能装的壁纸包"
+            case .missingWallpaperDirectory: return "包里找不到壁纸目录"
+            case .missingWallpaperPlist: return "包里找不到壁纸清单"
+            case .legacySelfCheckFailed(let reason): return "老包转换自检没过：\(reason)"
+            }
+        }
     }
 
     /// 检查一个包（ZYLOVEv1 加密包或标准 zip），返回其描述符信息。
@@ -231,8 +242,10 @@ public enum TendiesPackage {
         // 4. 每层一个 .ca 目录。
         for slice in slices {
             let dir = contentsPrefix + "/" + wallNew + "/" + caDirName(slice.plane)
-            let inner = rewriteContentsNotation(slice.inner)
-            let root = replacingFirstName(in: slice.openTag, with: "_" + slice.plane)
+            let inner = normalizedAssetReferences(rewriteContentsNotation(slice.inner))
+            // 根层原来靠包外状态切回可见的，拆层后状态没了：根层写死
+            // opacity=0 / hidden=1 会一直隐形，归一化成可见。
+            let root = visibleRootTag(replacingFirstName(in: slice.openTag, with: "_" + slice.plane))
             let main = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n"
                 + "<caml xmlns=\"http://www.apple.com/CoreAnimation/1.0\">\n"
                 + "  " + root + "\n"
@@ -249,14 +262,18 @@ public enum TendiesPackage {
         }
 
         // 5. 现代 Wallpaper.plist（二进制，LayeredAnimation）。
+        let hasBackground = slices.contains { $0.plane == "BACKGROUND" }
         let hasFloating = slices.contains { $0.plane == "FLOATING" }
         let hasForeground = slices.contains { $0.plane == "FOREGROUND" }
         var assetsDef: [String: Any] = [
             "type": "LayeredAnimation",
             "identifier": Int(num) ?? 0,
-            "name": "Clownfish",
-            "backgroundAnimationFileName": num + ".Clownfish_Background-" + res + ".ca"
+            "name": "Clownfish"
         ]
+        // 清单只指实际切出来的层，没切出的不写，免得指向不存在的目录。
+        if hasBackground {
+            assetsDef["backgroundAnimationFileName"] = num + ".Clownfish_Background-" + res + ".ca"
+        }
         if hasFloating {
             assetsDef["floatingAnimationFileNameKey"] = num + ".Clownfish_Floating-" + res + ".ca"
         }
@@ -289,14 +306,27 @@ public enum TendiesPackage {
             try PropertyListSerialization.data(fromPropertyList: contentsUserInfo, format: .binary, options: 0))
 
         // 7. 其余条目原样保留；旧壁纸目录整个不要，旧 userInfo 用上面重写的。
+        // 目录条目（斜杠结尾）不带进新包：解包端靠文件路径自己建目录，
+        // 目录条目一旦被写成同名文件条目，就会跟目录里的图片撞名、
+        // 解包时写不进去（真机报错「未能将文件 assets 保存到文件夹」）。
+        // __MACOSX / .DS_Store / ._* 这类杂文件也不要，免得污染描述符。
+        var wroteDescriptorIdentifier = false
         for path in entries {
             if path.hasPrefix(wallOld + "/") { continue }
+            if path.hasSuffix("/") { continue }
+            if isJunkEntry(path) { continue }
             if path.hasSuffix("/com.apple.posterkit.provider.contents.userInfo") { continue }
             if path.hasSuffix("/com.apple.posterkit.provider.descriptor.identifier") {
                 add(path, Data(num.utf8))
+                wroteDescriptorIdentifier = true
                 continue
             }
             add(path, try zip.readEntry(path, in: plaintext))
+        }
+        // 身份侧标原来没有就补一份，编号跟清单、userInfo 对齐。
+        if !wroteDescriptorIdentifier, parts.count >= 2 {
+            add("descriptors/\(parts[1])/com.apple.posterkit.provider.descriptor.identifier",
+                Data(num.utf8))
         }
         return try zip.rebuild(entries: out)
     }
@@ -616,14 +646,120 @@ public enum TendiesPackage {
             withTemplate: "<contents type=\"CGImage\" src=\"$1\"/>")
     }
 
+    /// 层内引用的图片路径，统一成 assets/<文件名>：
+    /// src 的各种写法都认（双引号/单引号、assets/、./assets/、../assets/），
+    /// 不然图没搬过去、src 指着空气，装完就是黑的。
     private static func assetPaths(in inner: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: "src=\"(assets/[^\"]+)\"") else { return [] }
+        guard let regex = try? NSRegularExpression(
+            pattern: #"src\s*=\s*["'](?:\./|\.\./)?(assets/[^"']+)["']"#) else { return [] }
         let ns = inner as NSString
         var out = Set<String>()
         for m in regex.matches(in: inner, range: NSRange(inner.startIndex..., in: inner)) {
             out.insert(ns.substring(with: m.range(at: 1)))
         }
         return out.sorted()
+    }
+
+    /// 把层内 src 写法统一成 src="assets/<文件名>"，跟搬过去的图片对上。
+    private static func normalizedAssetReferences(_ inner: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"src\s*=\s*["'](?:\./|\.\./)?(assets/[^"']+)["']"#) else { return inner }
+        return regex.stringByReplacingMatches(
+            in: inner, range: NSRange(inner.startIndex..., in: inner),
+            withTemplate: "src=\"$1\"")
+    }
+
+    /// 平面根层归一化成可见：opacity 写死 0、hidden 写死 1 的改回来，
+    /// 其余属性原样不动。
+    private static func visibleRootTag(_ tag: String) -> String {
+        var out = tag
+        for (name, bad, good) in [("opacity", "0", "1"), ("hidden", "1", "0")] {
+            guard let regex = try? NSRegularExpression(
+                pattern: "\\b\(name)=\"\(bad)(?:\\.0+)?\""),
+                  let m = regex.firstMatch(in: out, range: NSRange(out.startIndex..., in: out)) else { continue }
+            out = (out as NSString).replacingCharacters(in: m.range, with: "\(name)=\"\(good)\"")
+        }
+        return out
+    }
+
+    /// 包里的杂文件：__MACOSX 镜像、.DS_Store、._ 开头的资源叉。
+    static func isJunkEntry(_ path: String) -> Bool {
+        if path.hasPrefix("__MACOSX/") || path.contains("/__MACOSX/") { return true }
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        return name == ".DS_Store" || name.hasPrefix("._")
+    }
+
+    /// 老包转换产物自检：装之前先自己验一遍，验不过就抛错，
+    /// 调用方按原样安装，不把半成品装进去变黑块。
+    /// 查四件事：清单能回读；清单指的三层目录都在包里；
+    /// 每层 main.caml 引用的图片在该层 assets/ 里真有文件且非空；
+    /// 每层 index.xml 的 publishedObjectNames 跟 main.caml 根层 id 同名。
+    public static func legacyConversionSelfCheck(_ data: Data, zip: ZipEditing) throws {
+        let plaintext: Data
+        if ZyLoveCrypto.isZyLove(data) {
+            plaintext = try ZyLoveCrypto.decrypt(data)
+        } else {
+            plaintext = data
+        }
+        let entries = try zip.listEntries(in: plaintext)
+        // 文件与目录同名并存（assets 文件条目 + assets/ 图片）解包必撞，先拦。
+        let filePaths = entries.filter { !$0.hasSuffix("/") }
+        let fileSet = Set(filePaths)
+        for path in filePaths where filePaths.contains(where: { $0.hasPrefix(path + "/") }) {
+            throw Error.legacySelfCheckFailed("条目 \(path) 跟它下面的文件撞名，解包会写不进去")
+        }
+        guard let plistPath = entries.first(where: { $0.hasSuffix(".wallpaper/Wallpaper.plist") }) else {
+            throw Error.legacySelfCheckFailed("转换后找不到壁纸清单")
+        }
+        let wallDir = String(plistPath.dropLast("Wallpaper.plist".count))
+        let plistData = try zip.readEntry(plistPath, in: plaintext)
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard let plist = try? PropertyListSerialization.propertyList(
+            from: plistData, format: &format) as? [String: Any],
+              let def = ((plist["assets"] as? [String: Any])?["lockAndHome"]
+                as? [String: Any])?["default"] as? [String: Any] else {
+            throw Error.legacySelfCheckFailed("转换后壁纸清单读不回来")
+        }
+        let planeKeys = ["backgroundAnimationFileName", "backgroundAnimationFileNameKey",
+                         "floatingAnimationFileName", "floatingAnimationFileNameKey",
+                         "foregroundAnimationFileName", "foregroundAnimationFileNameKey"]
+        var checkedPlanes = Set<String>()
+        for key in planeKeys {
+            guard let planeName = def[key] as? String, !planeName.isEmpty,
+                  checkedPlanes.insert(planeName).inserted else { continue }
+            let planeDir = wallDir + planeName + "/"
+            guard fileSet.contains(planeDir + "main.caml") else {
+                throw Error.legacySelfCheckFailed("清单指的层 \(planeName) 在包里不存在")
+            }
+            let mainData = try zip.readEntry(planeDir + "main.caml", in: plaintext)
+            guard let mainText = String(data: mainData, encoding: .utf8) else {
+                throw Error.legacySelfCheckFailed("层 \(planeName) 的 main.caml 不是文本")
+            }
+            for asset in assetPaths(in: mainText) {
+                let assetPath = planeDir + asset
+                guard fileSet.contains(assetPath),
+                      let bytes = try? zip.readEntry(assetPath, in: plaintext),
+                      !bytes.isEmpty else {
+                    throw Error.legacySelfCheckFailed("层 \(planeName) 引用的图片 \(asset) 没搬过去")
+                }
+            }
+            // index.xml publishedObjectNames 与根层 id 同名。
+            if let indexData = try? zip.readEntry(planeDir + "index.xml", in: plaintext) {
+                var indexFormat = PropertyListSerialization.PropertyListFormat.xml
+                let index = (try? PropertyListSerialization.propertyList(
+                    from: indexData, format: &indexFormat)) as? [String: Any]
+                let published = (index?["publishedObjectNames"] as? [String])?.first
+                let rootID = firstRegexMatch(#"<CALayer\b[^>]*\bid="([^"]+)""#, in: mainText)
+                    .flatMap { substring(mainText, $0.range(at: 1)) }
+                if let published, let rootID, published != rootID {
+                    throw Error.legacySelfCheckFailed(
+                        "层 \(planeName) 的发布名 \(published) 跟根层 id \(rootID) 对不上")
+                }
+            }
+        }
+        guard !checkedPlanes.isEmpty else {
+            throw Error.legacySelfCheckFailed("转换后清单里一层都没指")
+        }
     }
 
     /// 把开标签里第一处 name="…" 改成新名字。

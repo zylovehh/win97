@@ -141,6 +141,9 @@ public enum WallpaperScaler {
         let converted = try TendiesPackage.convertingOldFormatToNew(data, zip: zip)
         let (scaled, results) = try scalePackage(converted, screen: screen, zip: zip)
         guard let first = results.first else { throw Error.missingWallpaperDirectory }
+        // 装之前自检一遍：图齐不齐、清单指的层在不在、发布名对不对。
+        // 验不过就抛错，调用方记日志按原样安装，不把半成品装进去变黑块。
+        try TendiesPackage.legacyConversionSelfCheck(scaled, zip: zip)
         return (scaled, first)
     }
 
@@ -158,11 +161,12 @@ public enum WallpaperScaler {
         let entries = try zip.listEntries(in: plain)
         var working: [(path: String, data: Data)] = []
         for path in entries {
-            if path.hasSuffix("/") {
-                working.append((path: path, data: Data()))
-            } else {
-                working.append((path: path, data: try zip.readEntry(path, in: plain)))
-            }
+            // 目录条目不进工作集：解包端靠文件路径自己建目录，目录条目
+            // 一旦被写成同名文件条目，就会跟目录里的图片撞名写不进去。
+            // __MACOSX / .DS_Store / ._* 杂文件也不要。
+            if path.hasSuffix("/") { continue }
+            if TendiesPackage.isJunkEntry(path) { continue }
+            working.append((path: path, data: try zip.readEntry(path, in: plain)))
         }
         let target = screen ?? currentDeviceScreen()
         var results: [WallpaperScaleResult] = []
@@ -171,31 +175,30 @@ public enum WallpaperScaler {
             results.append(try scaleDescriptor(in: &working, wallDir: wallDir, target: target))
         }
         guard !results.isEmpty else { throw Error.missingWallpaperDirectory }
-        // 重打前补齐目录条目：有些认包的工具按目录结构认，
-        // 光有文件路径不够；改名后的新目录也要有自己的目录条目。
-        return (try zip.rebuild(entries: withDirectoryEntries(working)), results)
+        // 重打前清理条目：不补目录条目（解包端自己建目录，目录条目
+        // 反而会撞名），重复路径只留一份，文件与目录同名时丢文件那条。
+        return (try zip.rebuild(entries: sanitizedEntries(working)), results)
     }
 
-    /// 给工作集补齐各级目录条目（缺的按空数据追加；已有的不动）。
-    static func withDirectoryEntries(
+    /// 重打前清理工作集条目：
+    ///   1. 目录条目（斜杠结尾）全丢——解包端靠文件路径建目录，
+    ///      目录条目被写成同名文件条目时会跟目录里的图片撞名；
+    ///   2. 重复路径只留最后一份内容，位置按第一次出现；
+    ///   3. 一条文件路径同时是别的条目的父目录时丢掉它
+    ///      （如 assets 文件条目 + assets/图片，解包必撞）。
+    static func sanitizedEntries(
         _ working: [(path: String, data: Data)]
     ) -> [(path: String, data: Data)] {
-        var have = Set(working.map(\.path))
-        var out = working
-        var dirs = Set<String>()
+        var order: [String] = []
+        var byPath: [String: Data] = [:]
         for entry in working where !entry.path.hasSuffix("/") {
-            var rest = entry.path
-            while let slash = rest.lastIndex(of: "/") {
-                rest = String(rest[rest.startIndex..<slash])
-                if rest.isEmpty { break }
-                dirs.insert(rest + "/")
-            }
+            if byPath[entry.path] == nil { order.append(entry.path) }
+            byPath[entry.path] = entry.data
         }
-        for dir in dirs.sorted() where !have.contains(dir) {
-            have.insert(dir)
-            out.append((path: dir, data: Data()))
+        let paths = order.filter { path in
+            !order.contains { $0.hasPrefix(path + "/") }
         }
-        return out
+        return paths.map { (path: $0, data: byPath[$0] ?? Data()) }
     }
 
     // MARK: - 单个描述符
@@ -235,21 +238,25 @@ public enum WallpaperScaler {
             if converted { planes.append(role); changed += written }
         }
 
-        // 2. 缺前景层现补一个空的（没前景层的深景包会让深景渲染器陷住）。
-        let hasForeground = planes.contains("Foreground")
-        if !hasForeground {
-            changed += addEmptyForegroundPlane(in: &working, wallDir: wallDir, target: target)
-            planes.append("Foreground")
+        // 2. 缺哪层补哪层空的：没前景层的深景包会让深景渲染器陷住；
+        // 背景/漂浮缺了清单就指空气，补空层让清单指向真实存在的目录。
+        let existingRoles = Set(childPlaneDirs(of: wallDir, in: working).compactMap(roleForPlane))
+        for role in ["Background", "Floating", "Foreground"]
+        where !planes.contains(role) && !existingRoles.contains(role) {
+            changed += addEmptyPlane(role: role, in: &working, wallDir: wallDir, target: target)
+            planes.append(role)
         }
 
         // 3. 清单：family / 默认值 / 层文件名 / logicalScreenClass 改目标类。
         //    先把 logicalScreenClass 写成目标类，skeleton 名字就从它取。
         var updatedPlist = plist
         updatedPlist["logicalScreenClass"] = target.screenClass
-        guard let names = scaledBundleNames(for: updatedPlist, family: depthEffectFamily, target: target) else {
+        guard let allNames = scaledBundleNames(for: updatedPlist, family: depthEffectFamily, target: target) else {
             throw Error.notATendiesPackage
         }
-        let planeNames: [String: String] = names.planes
+        // 层文件名只留实际存在的层（切出或补空的），清单不指空气。
+        let planeNames = allNames.planes.filter { planes.contains($0.key) }
+        let names = (bundle: allNames.bundle, planes: planeNames)
         updatedPlist = updateWallpaperPlist(updatedPlist, planes: planeNames, target: target)
         let newPlistData = try PropertyListSerialization.data(
             fromPropertyList: updatedPlist, format: .binary, options: 0)
@@ -571,22 +578,23 @@ public enum WallpaperScaler {
         return out
     }
 
-    /// 缺前景层时现补一个空的。
-    /// 先写成 foreground.ca，改名那步再按角色换成 skeleton 名。
-    static func addEmptyForegroundPlane(
+    /// 缺哪层现补一个空的。
+    /// 先写成 <角色小写>.ca，改名那步再按角色换成标准名。
+    static func addEmptyPlane(
+        role: String,
         in working: inout [(path: String, data: Data)],
         wallDir: String, target: TargetScreen
     ) -> [String] {
-        let dest = wallDir + "foreground.ca/"
+        let dest = wallDir + role.lowercased() + ".ca/"
         let mainCAML = dest + "main.caml"
         let indexPath = dest + "index.xml"
         let manifest = dest + "assetManifest.caml"
         writeEntry(mainCAML, data: Data(emptyPlaneXML(
-            role: "Foreground", width: Double(target.width),
+            role: role, width: Double(target.width),
             height: Double(target.height)).utf8), in: &working)
         writeEntry(indexPath, data: Data(planeIndexXML(
             docWidth: Double(target.width), docHeight: Double(target.height),
-            role: "Foreground").utf8), in: &working)
+            role: role).utf8), in: &working)
         writeEntry(manifest, data: Data(emptyAssetManifest.utf8), in: &working)
         return [mainCAML, indexPath, manifest]
     }

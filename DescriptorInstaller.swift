@@ -38,7 +38,14 @@ public struct DescriptorInstaller {
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
         // 把包内条目原样解到暂存目录（zip 层由 ZipEditing 提供）。
         let entries = try zip.listEntries(in: plainData)
-        for path in entries where !path.hasSuffix("/") {
+        // 防撞名：一条文件条目同时是别的条目的父目录时（如 assets 文件
+        // 条目 + assets/图片），写文件会撞上已建好的目录直接报错，
+        // 这种条目跳过；重复路径也只写一次。
+        let fileEntries = entries.filter { !$0.hasSuffix("/") }
+        var written = Set<String>()
+        for path in fileEntries {
+            if fileEntries.contains(where: { $0.hasPrefix(path + "/") }) { continue }
+            guard written.insert(path).inserted else { continue }
             let data = try zip.readEntry(path, in: plainData)
             let dest = stage.appendingPathComponent(path)
             try FileManager.default.createDirectory(
