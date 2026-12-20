@@ -56,7 +56,7 @@ final class InstallLog: @unchecked Sendable {
               let text = String(data: data, encoding: .utf8) else { return }
         let all = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let kept = all.suffix(2000)
-        for line in kept {
+        for line in kept where !Self.isNoise(line) {
             if line.hasPrefix("FILE:") {
                 fileLines.append(String(line.dropFirst(5)))
                 if fileLines.count > 20 { fileLines.removeFirst(fileLines.count - 20) }
@@ -86,8 +86,22 @@ final class InstallLog: @unchecked Sendable {
         try? handle.write(contentsOf: data)
     }
 
+    /// 没用的噪音行：无错状态、底层载体细节、进度百分比，留着只会淹没报错。
+    /// 失败行（带 error= 且不是 none、失败、没成、拒绝等）一律保留。
+    private static func isNoise(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        if lower.contains("error=none") || lower.contains("count=0") { return true }
+        if lower.hasPrefix("carrier:") || lower.contains("carrier blob") { return true }
+        if line.contains("已就绪") && !line.contains("失败") { return true }
+        if line.hasSuffix("%）") || line.hasSuffix("%)") { return true }
+        return false
+    }
+
     func append(_ line: String) {
+        if Self.isNoise(line) { return }
         lock.withLock {
+            // 连着重复的同一行只留一条。
+            if lines.last == line { return }
             if line.hasPrefix("FILE:") {
                 // 逐文件诊断行：只进文件和最近 20 条，不占屏幕的 400 行。
                 writeToFile(line)
