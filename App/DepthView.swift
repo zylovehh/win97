@@ -118,7 +118,7 @@ struct DepthView: View {
                         HStack {
                             PolishIconBadge(systemName: "lock.shield")
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("管理员登录").font(.headline)
+                                Text("导出壁纸").font(.headline)
                                 Text("登录后才能用导出已装壁纸").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
