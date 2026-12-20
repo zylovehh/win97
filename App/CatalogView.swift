@@ -776,25 +776,26 @@ struct CatalogView: View {
                 Button("重新拉取") { Task { await store.fetch() } }
                     .buttonStyle(GlassButtonStyle())
                 Spacer()
-            } else if filteredItems.isEmpty && !state.listMode {
-                // 搜索无结果时保持网格结构（搜索框不重建），
+            } else if !state.listMode {
+                // 网格结构恒定、空结果只叠提示，搜索框永不重建，
                 // 不然拼音组词会被打断、汉字打不出来。
                 catalogGrid(for: filteredItems, showFilterHeader: true)
                     .overlay {
-                        VStack(spacing: 12) {
-                            PolishEmptyState(systemName: "magnifyingglass",
-                                             title: "没有符合的壁纸",
-                                             subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
-                            Button("清掉筛选") {
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                        if filteredItems.isEmpty {
+                            VStack(spacing: 12) {
+                                PolishEmptyState(systemName: "magnifyingglass",
+                                                 title: "没有符合的壁纸",
+                                                 subtitle: "换个关键词或分类试试，或者清掉筛选看全部。")
+                                Button("清掉筛选") {
+                                    searchText = ""
                                     query = ""
                                     selectedCategory = "全部"
                                 }
+                                .buttonStyle(GlassButtonStyle())
                             }
-                            .buttonStyle(GlassButtonStyle())
+                            .padding(.top, 160)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         }
-                        .padding(.top, 160)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
             } else if state.listMode {
                 // 列表模式：多列堆叠轮播（iPhone 两列、iPad 横屏六列竖屏三列）。
@@ -813,8 +814,6 @@ struct CatalogView: View {
                     onExpand: { item, sourceID in expandCard(item, sourceID: sourceID) }
                 )
                 .ignoresSafeArea(edges: .bottom)
-            } else {
-                catalogGrid(for: filteredItems, showFilterHeader: true)
             }
 
             if !store.errorMessage.isEmpty {
