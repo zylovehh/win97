@@ -419,6 +419,8 @@ struct CatalogView: View {
     @State private var expandedSourceID = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
+    @State private var searchText = ""
+    @State private var searchDebounce: Task<Void, Never>?
     @State private var selectedCategory = "全部"
     @State private var previewItem: CatalogItem?
     @State private var adminBusy = false
@@ -830,11 +832,22 @@ struct CatalogView: View {
     private var discoverSearchRow: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("搜索标题或标签", text: $query)
-                .textInputAutocapitalization(.never)
+            TextField("搜索标题或标签", text: $searchText)
                 .submitLabel(.search)
-            if !query.isEmpty {
+                .onChange(of: searchText) { _, newValue in
+                    // 拼音组词期间不立刻筛选重建网格，等停顿再查，
+                    // 不然组词被打断、汉字打不出来。
+                    searchDebounce?.cancel()
+                    if newValue.isEmpty { query = ""; return }
+                    searchDebounce = Task {
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        if !Task.isCancelled { query = newValue }
+                    }
+                }
+                .onSubmit { query = searchText }
+            if !searchText.isEmpty {
                 Button {
+                    searchText = ""
                     query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -842,10 +855,8 @@ struct CatalogView: View {
                 }
                 .buttonStyle(PolishPressStyle())
                 .accessibilityLabel("清掉搜索")
-                .transition(.scale.combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: query.isEmpty)
         .padding(8)
         .modifier(LiquidGlassSearch())
         .padding(.horizontal)
