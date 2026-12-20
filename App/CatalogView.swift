@@ -1954,7 +1954,7 @@ struct InlineVideoCover: UIViewRepresentable {
             player.seek(to: .zero)
         }
         let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspectFill
+        layer.videoGravity = .resizeAspect // 按原视频比例完整显示，不放大裁切
         layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1) // layoutSubviews 会铺满
         view.layer.addSublayer(layer)
         view.playerLayer = layer
