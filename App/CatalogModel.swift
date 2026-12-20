@@ -498,6 +498,8 @@ final class CatalogStore: ObservableObject {
         loading = items.isEmpty
         defer { loading = false }
         var lastError: Error?
+        var bestDoc: CatalogDocument?
+        var bestData: Data?
         for host in Self.catalogHosts {
             guard var components = URLComponents(string: host + "/" + Self.catalogPath) else { continue }
             // 时间戳参数：让运营商/CDN 中间缓存无法命中旧目录（部分线路缓存宽限长达 7 天）。
@@ -519,14 +521,21 @@ final class CatalogStore: ObservableObject {
                     errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
                     return
                 }
-                items = Self.sortedItems(doc.items)
-                errorMessage = ""
-                // 新表存缓存，下次打开先显示这份。
-                try? data.write(to: catalogCacheURL, options: .atomic)
-                return
+                // 各线路缓存刷新有快慢：全试一遍，取张数最多的那份，
+                // 免得第一条线路缓存旧就看不到新壁纸。
+                if bestDoc == nil || doc.items.count > bestDoc!.items.count {
+                    bestDoc = doc
+                    bestData = data
+                }
             } catch {
                 lastError = error
             }
+        }
+        if let bestDoc, let bestData {
+            items = Self.sortedItems(bestDoc.items)
+            errorMessage = ""
+            try? bestData.write(to: catalogCacheURL, options: .atomic)
+            return
         }
         // 全线路失败：有缓存旧表就继续显示旧表，不清空；没缓存才报错。
         if items.isEmpty {
