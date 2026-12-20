@@ -3376,6 +3376,9 @@ private struct CatalogDetailView: View {
                 CachedCoverImage(urlString: live.thumbnailURL)
             } else if !live.previewURL.isEmpty, isImagePath(live.previewURL) {
                 CachedCoverImage(urlString: live.previewURL)
+            } else if let url = coverVideoURL {
+                // 没选封面照片时，拿预览视频第一帧当封面显示，不留空图。
+                InlineVideoCover(url: url, autoPlay: false)
             } else {
                 RoundedRectangle(cornerRadius: 20)
                     .fill(.quaternary)
