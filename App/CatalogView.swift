@@ -1357,7 +1357,7 @@ struct CatalogView: View {
     private func expandCard(_ item: CatalogItem, sourceID: String) {
         PolishHaptic.tap()
         withAnimation(reduceMotion ? .easeOut(duration: 0.2)
-                                   : .spring(response: 0.52, dampingFraction: 0.84)) {
+                                   : .spring(response: 0.42, dampingFraction: 0.90)) {
             expandedSourceID = sourceID
             expandedItemID = item.id
         }
@@ -1366,7 +1366,7 @@ struct CatalogView: View {
     /// 关闭详情：封面缩回原来那张卡。
     private func closeExpanded() {
         withAnimation(reduceMotion ? .easeOut(duration: 0.2)
-                                   : .spring(response: 0.48, dampingFraction: 0.88)) {
+                                   : .spring(response: 0.38, dampingFraction: 0.92)) {
             expandedItemID = nil
         }
     }
