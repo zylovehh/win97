@@ -19,16 +19,11 @@
     "tag": "V3.1.7"
   },
   "mirrors": {
-    "proxy": [
-      "https://gh-proxy.com/",
-      "https://ghproxy.net/"
-    ],
+    "proxy": [],
     "cdn": [
-      "https://cdn.jsdelivr.net/gh/",
       "https://cdn.zytendies.cc.cd/gh/",
-      "https://cdn.jsdmirror.com/gh/",
-      "https://fastly.jsdelivr.net/gh/",
-      "https://gcore.jsdelivr.net/gh/"
+      "https://cdn.jsdelivr.net/gh/",
+      "https://fastly.jsdelivr.net/gh/"
     ]
   },
   "number": 3.107,
