@@ -179,6 +179,16 @@ const char *hd0_export_token(const char *path) {
 }
 
 __attribute__((visibility("default"), used))
+const char *hd0_export_token_route(const char *path, const char *route) {
+    HDLogEnsure();
+    @try {
+        return HDJSONOut(hd_export_token_route(@(path ?: ""), @(route ?: "")));
+    } @catch (NSException *e) {
+        return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"bridge exception: %@", e.reason] });
+    }
+}
+
+__attribute__((visibility("default"), used))
 const char *hd0_import_token(const char *path, const char *token) {
     HDLogEnsure();
     @try {

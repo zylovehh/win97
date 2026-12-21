@@ -28,6 +28,7 @@ import Intents
 @_silgen_name("hd0_canary") func hd0_canary() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_signing_info") func hd0_signing_info() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_import_token") func hd0_import_token(_ path: UnsafePointer<CChar>?, _ token: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
+@_silgen_name("hd0_export_token_route") func hd0_export_token_route(_ path: UnsafePointer<CChar>?, _ route: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 
 /// 桥接层直写安装日志的入口：桥接层的日志行不经缓冲直接落盘，
 /// 进程崩在领权里时已打的行也还在文件里，能定位崩在哪一句。
@@ -48,6 +49,15 @@ enum UniversalChannel {
     private static let importedMediaTokenKey = "win97.importedToken.media"
     private static let importedFidTokenKey = "win97.importedToken.fid"
     private static let importedLibraryTokenKey = "win97.importedToken.library"
+
+    /// 根令牌（覆盖整个 /var/mobile 的一张令牌）的本机存档。
+    /// 照参考实现：领到就存，装包时先吃存档，失效自动重领。
+    private static let rootTokenKey = "win97.rootToken"
+
+    /// 本机存过的根令牌；没存过或为空返回 nil。
+    static var storedRootToken: String? {
+        storedToken(rootTokenKey)
+    }
 
     /// 状态页存的导入令牌（令牌助手复制来的原始令牌串）；没存过或为空返回 nil。
     static var importedToken: String? {
@@ -176,6 +186,48 @@ enum UniversalChannel {
 
     // MARK: - 打通访问
 
+    /// 根令牌路（照参考实现）：先吃本机存档，没存或失效就现领一张——
+    /// 走 LocalStorage 的 fid 路（载体书签 + 目标 inode），daemon 不核
+    /// 客户端身份，签名怎么签都能领；一张覆盖整个 /var/mobile，容器、
+    /// 照片、Library 全在底下。领到就存档复用。
+    /// 返回 true 表示访问已建立；false 表示这条路没通，交给上层静默
+    /// 退回原有流程（导入令牌 → 直路/fid/photos 三路），不卡路、不报错。
+    private static func tryRootToken(log: (String) -> Void) -> Bool {
+        let rootPath = "/private/var/mobile"
+
+        // 1. 有存档先吃它：不用连服务，吃进去能读写就直接收工。
+        if let tok = storedRootToken {
+            log("发现存过的根令牌，先试它…")
+            let imp = call(hd0_import_token(rootPath, tok))
+            drainLogs(into: log)
+            if imp["ok"] as? Bool == true {
+                log("根令牌生效，整个 mobile 目录可读写。")
+                return true
+            }
+            log("存过的根令牌失效（\(whyOf(imp))），重新领一张。")
+        }
+
+        // 2. 现领：导出口走 fid 路（只解析不消费，令牌原样拿回），
+        //    吃进去验过读写再存档。每步都有 8 秒硬超时，不通就退。
+        log("照参考实现走根令牌路（fid 路，目标整个 mobile 目录）…")
+        let exp = call(hd0_export_token_route(rootPath, "fid"))
+        drainLogs(into: log)
+        guard exp["ok"] as? Bool == true,
+              let tok = exp["token"] as? String, !tok.isEmpty else {
+            log("根令牌路没通（\(whyOf(exp))），退回原有流程。")
+            return false
+        }
+        let imp = call(hd0_import_token(rootPath, tok))
+        drainLogs(into: log)
+        guard imp["ok"] as? Bool == true else {
+            log("根令牌吃进去没生效（\(whyOf(imp))），退回原有流程。")
+            return false
+        }
+        UserDefaults.standard.set(tok, forKey: rootTokenKey)
+        log("根令牌到手并存好，整个 mobile 目录可读写。")
+        return true
+    }
+
     /// 对照实验：用系统自己的快捷指令中心（INVoiceShortcutCenter，公开 API）
     /// 走同一个 VoiceShortcuts 服务。它通，说明服务活着、是我们这条原始连接
     /// 被区别对待；它也不通，说明这台设备上服务本身没在正常干活，与代码无关。
@@ -207,6 +259,13 @@ enum UniversalChannel {
     /// 返回 true 表示访问已建立；失败不抛、不崩，交给上层走备选通道。
     static func establishAccess(log: @escaping (String) -> Void) -> Bool {
         let containersRoot = "/private/var/mobile/Containers/Data/Application"
+
+        // 0a. 照参考实现先试根令牌：一张覆盖整个 /var/mobile，领到就收工，
+        //     不用再分容器/照片/Library 三根，也不用核签名包名。没通就静默
+        //     退回下面的原有流程，不卡路、不报错。
+        if tryRootToken(log: log) {
+            return true
+        }
 
         // 0. 有导入令牌就先吃它：不用连服务、不跑领权，吃进去能读写就直接收工。
         //    令牌来自令牌助手（状态页「导入令牌」粘贴保存）。优先级：容器路 →
