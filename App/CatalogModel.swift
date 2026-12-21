@@ -78,6 +78,7 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
 /// catalog.json 的顶层结构。
 struct CatalogDocument: Decodable {
     let items: [CatalogItem]
+    let updatedAt: Double?
 }
 
 /// 目录拉取/下载失败原因（带中文说明，免得 404 也报“格式不对”）。
@@ -529,8 +530,11 @@ final class CatalogStore: ObservableObject {
                 case .success(let (doc, data)):
                     let previewCount = doc.items.filter { !$0.previewURL.isEmpty }.count
                     let bestPreviewCount = bestDoc?.items.filter { !$0.previewURL.isEmpty }.count ?? -1
-                    if bestDoc == nil || doc.items.count > bestDoc!.items.count
-                        || (doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
+                    let stamp = doc.updatedAt ?? 0
+                    let bestStamp = bestDoc?.updatedAt ?? 0
+                    if bestDoc == nil || stamp > bestStamp
+                        || (stamp == bestStamp && doc.items.count > bestDoc!.items.count)
+                        || (stamp == bestStamp && doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
                         bestDoc = doc
                         bestData = data
                     }
