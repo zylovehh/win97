@@ -220,6 +220,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     func autoplayIfNeeded() {
         guard !didAutoplay else { return }
         didAutoplay = true
+        // 上次手动暂停了就记住：这次进来不自动播，点播放才播。
+        guard !UserDefaults.standard.bool(forKey: "win97-music-user-paused") else { return }
         guard player == nil || !(player?.isPlaying ?? false) else { return }
         if let (track, position) = savedResume(),
            let idx = allTracks.firstIndex(where: { $0.id == track.id }) {
@@ -231,6 +233,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 点歌单里的一首就播它；点正在播的那首是暂停/续播（不从头重播）。
     func play(_ track: PlaylistTrack) {
+        UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
         if currentTrack?.id == track.id {
             togglePlayPause()
             return
@@ -244,11 +247,13 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         if let player, player.isPlaying {
             player.pause()
             isPlaying = false
+            UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
             resetMeter()
             stopMetering()
         } else if let player {
             player.play()
             isPlaying = true
+            UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
             startMetering()
         } else if let current = currentTrack,
                   let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
