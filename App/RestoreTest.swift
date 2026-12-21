@@ -996,6 +996,8 @@ enum RestoreTest {
                     throw StepError(step: "解包", detail: "包里找不到壁纸目录，结构不对。")
                 case .missingWallpaperPlist:
                     throw StepError(step: "解包", detail: "包里找不到 Wallpaper.plist，结构不对。")
+                case .legacySelfCheckFailed(let reason):
+                    throw StepError(step: "解包", detail: reason)
                 }
             }
         }
@@ -1865,6 +1867,8 @@ enum RestoreTest {
                 throw StepError(step: "造空名单", detail: "包不对：包里找不到壁纸目录，结构不对，造空名单停下了。")
             case .missingWallpaperPlist:
                 throw StepError(step: "造空名单", detail: "包不对：包里找不到 Wallpaper.plist，结构不对，造空名单停下了。")
+            case .legacySelfCheckFailed(let reason):
+                throw StepError(step: "造空名单", detail: "包不对：\(reason)，造空名单停下了。")
             }
         } catch {
             throw StepError(step: "造空名单", detail: "包校验没过：\(error.localizedDescription)，造空名单停下了。")
