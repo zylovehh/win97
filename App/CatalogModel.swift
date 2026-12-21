@@ -522,8 +522,12 @@ final class CatalogStore: ObservableObject {
                     return
                 }
                 // 各线路缓存刷新有快慢：全试一遍，取张数最多的那份，
-                // 免得第一条线路缓存旧就看不到新壁纸。
-                if bestDoc == nil || doc.items.count > bestDoc!.items.count {
+                // 张数一样时取预览视频多的那份（刚换的视频在旧缓存里是空的），
+                // 免得第一条线路缓存旧就看不到新壁纸和新视频。
+                let previewCount = doc.items.filter { !$0.previewURL.isEmpty }.count
+                let bestPreviewCount = bestDoc?.items.filter { !$0.previewURL.isEmpty }.count ?? -1
+                if bestDoc == nil || doc.items.count > bestDoc!.items.count
+                    || (doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
                     bestDoc = doc
                     bestData = data
                 }
