@@ -207,11 +207,16 @@ enum UniversalChannel {
             log("存过的根令牌失效（\(whyOf(imp))），重新领一张。")
         }
 
-        // 2. 现领：导出口走 fid 路（只解析不消费，令牌原样拿回），
-        //    吃进去验过读写再存档。每步都有 8 秒硬超时，不通就退。
-        log("照参考实现走根令牌路（fid 路，目标整个 mobile 目录）…")
-        let exp = call(hd0_export_token_route(rootPath, "fid"))
+        // 2. 现领：先走根书签路（踏板索引书签 → 穿越书签，照参考实现拆包
+        //    口径），没通再退老索引路。每步 8 秒硬超时，不通就退。
+        log("照参考实现走根令牌路（踏板索引 + 穿越书签）…")
+        var exp = call(hd0_export_token_route(rootPath, "rootbm"))
         drainLogs(into: log)
+        if !(exp["ok"] as? Bool == true) {
+            log("根书签路没通（\(whyOf(exp))），换老索引路再试一次。")
+            exp = call(hd0_export_token_route(rootPath, "fid"))
+            drainLogs(into: log)
+        }
         guard exp["ok"] as? Bool == true,
               let tok = exp["token"] as? String, !tok.isEmpty else {
             log("根令牌路没通（\(whyOf(exp))），退回原有流程。")
