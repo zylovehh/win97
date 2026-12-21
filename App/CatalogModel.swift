@@ -497,45 +497,57 @@ final class CatalogStore: ObservableObject {
         // 有缓存旧表先显示着，后台拉新表，不转圈挡画面。
         loading = items.isEmpty
         defer { loading = false }
+        // 各线路同时拉，不挨个等：慢的那条不拖目录刷新。
+        // 回来的里面取张数最多的，张数一样取预览视频多的（旧缓存里新视频是空的）。
+        let ts = String(Int(Date().timeIntervalSince1970))
+        let urls: [URL] = Self.catalogHosts.compactMap { host in
+            guard var components = URLComponents(string: host + "/" + Self.catalogPath) else { return nil }
+            components.queryItems = [URLQueryItem(name: "ts", value: ts)]
+            return components.url
+        }
         var lastError: Error?
         var bestDoc: CatalogDocument?
         var bestData: Data?
-        for host in Self.catalogHosts {
-            guard var components = URLComponents(string: host + "/" + Self.catalogPath) else { continue }
-            // 时间戳参数：让运营商/CDN 中间缓存无法命中旧目录（部分线路缓存宽限长达 7 天）。
-            components.queryItems = [URLQueryItem(name: "ts", value: String(Int(Date().timeIntervalSince1970)))]
-            guard let url = components.url else { continue }
-            do {
-                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-                request.timeoutInterval = 15
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                    throw CatalogError.notFound
+        await withTaskGroup(of: Result<(CatalogDocument, Data), Error>.self) { group in
+            for url in urls {
+                group.addTask {
+                    do {
+                        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+                        request.timeoutInterval = 15
+                        let (data, response) = try await URLSession.shared.data(for: request)
+                        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                            throw CatalogError.notFound
+                        }
+                        return .success((try JSONDecoder().decode(CatalogDocument.self, from: data), data))
+                    } catch {
+                        return .failure(error)
+                    }
                 }
-                let doc = try JSONDecoder().decode(CatalogDocument.self, from: data)
-                // 目录只给最新版：表里写了最低版本，低于它的 App 不显示目录。
-                let min = Self.readMinAppVersion(from: data)
-                minAppVersion = min
-                if let min, UpdateChecker.versionCode(UpdateChecker.localVersionNumber()) < UpdateChecker.versionCode(min) {
-                    items = []
-                    errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
-                    return
+            }
+            for await result in group {
+                switch result {
+                case .success(let (doc, data)):
+                    let previewCount = doc.items.filter { !$0.previewURL.isEmpty }.count
+                    let bestPreviewCount = bestDoc?.items.filter { !$0.previewURL.isEmpty }.count ?? -1
+                    if bestDoc == nil || doc.items.count > bestDoc!.items.count
+                        || (doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
+                        bestDoc = doc
+                        bestData = data
+                    }
+                case .failure(let error):
+                    lastError = error
                 }
-                // 各线路缓存刷新有快慢：全试一遍，取张数最多的那份，
-                // 张数一样时取预览视频多的那份（刚换的视频在旧缓存里是空的），
-                // 免得第一条线路缓存旧就看不到新壁纸和新视频。
-                let previewCount = doc.items.filter { !$0.previewURL.isEmpty }.count
-                let bestPreviewCount = bestDoc?.items.filter { !$0.previewURL.isEmpty }.count ?? -1
-                if bestDoc == nil || doc.items.count > bestDoc!.items.count
-                    || (doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
-                    bestDoc = doc
-                    bestData = data
-                }
-            } catch {
-                lastError = error
             }
         }
         if let bestDoc, let bestData {
+            // 目录只给最新版：表里写了最低版本，低于它的 App 不显示目录。
+            let min = Self.readMinAppVersion(from: bestData)
+            minAppVersion = min
+            if let min, UpdateChecker.versionCode(UpdateChecker.localVersionNumber()) < UpdateChecker.versionCode(min) {
+                items = []
+                errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
+                return
+            }
             items = Self.sortedItems(bestDoc.items)
             errorMessage = ""
             try? bestData.write(to: catalogCacheURL, options: .atomic)
