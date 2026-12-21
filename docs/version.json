@@ -14,9 +14,9 @@
     "tag": "令牌助手 V1.0.3"
   },
   "installer": {
-    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.7-unsigned.ipa",
-    "number": 3.107,
-    "tag": "V3.1.7"
+    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.1.8-unsigned.ipa",
+    "number": 3.108,
+    "tag": "V3.1.8"
   },
   "mirrors": {
     "proxy": [],
@@ -26,8 +26,8 @@
       "https://fastly.jsdelivr.net/gh/"
     ]
   },
-  "number": 3.107,
-  "tag": "V3.1.7",
+  "number": 3.108,
+  "tag": "V3.1.8",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
     "number": 1.4,
