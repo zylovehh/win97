@@ -102,19 +102,29 @@ public enum DepthPackageBuilder {
 
     /// 给已解包的描述符目录补深景结构（V1.13，无配对装包路用）。
     /// 1. Floating .ca 目录加 Clownfish_ 前缀（有 Floating 层才改），同步 Wallpaper.plist；
-    /// 2. versions/1/ 补 renderingConfiguration.plist（总是写，已存在则覆盖）——
+    /// 2. 版本目录下补 renderingConfiguration.plist（总是写，已存在则覆盖）——
     ///    系统渲染壁纸前要读这份配置，缺了就是黑卡片。描述符直写装包时同样补：
     ///    静态包没有浮动层也照补 282B 声明，所以配置永远写。
     /// 调用时机：装包路的改 id/改名都做完之后（保证清单值和目录名一致）。
     public static func applyingDepthConfiguration(toDescriptorDir dir: URL,
                                                   log: (String) -> Void) {
         let fm = FileManager.default
-        let versionsDir = dir.appendingPathComponent("versions/1")
-        let contentsDir = versionsDir.appendingPathComponent("contents")
-        guard fm.fileExists(atPath: contentsDir.path) else {
+        // 版本目录认实际的那个（老包 versions/0、标准包 versions/1 都行）：
+        // 以前写死 versions/1，老包转换产物留着 versions/0 时这里直接跳过，
+        // 渲染配置补不上，图库黑卡片。优先 versions/1，其次任意数字版本。
+        let versionsRoot = dir.appendingPathComponent("versions", isDirectory: true)
+        let versionNames = ((try? fm.contentsOfDirectory(atPath: versionsRoot.path)) ?? [])
+            .filter { Int($0) != nil }
+            .sorted { ($0 == "1" ? 0 : 1, $0) < ($1 == "1" ? 0 : 1, $1) }
+        guard let versionName = versionNames.first(where: {
+            fm.fileExists(atPath: versionsRoot.appendingPathComponent($0)
+                .appendingPathComponent("contents").path)
+        }) else {
             log("深景补齐：找不到 contents 目录，跳过。")
             return
         }
+        let versionsDir = versionsRoot.appendingPathComponent(versionName, isDirectory: true)
+        let contentsDir = versionsDir.appendingPathComponent("contents")
         // 找第一个 .wallpaper 目录里的 Wallpaper.plist（跟 zip 版一致只处理一个）。
         let wallDirNames = (try? fm.contentsOfDirectory(atPath: contentsDir.path))?
             .filter { $0.hasSuffix(".wallpaper") } ?? []

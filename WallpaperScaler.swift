@@ -12,8 +12,9 @@
 // 贴合——点画布再乘一遍会把图放错。
 // 带深景渲染器陷住的状态操作的层，压成一张静态帧再发布；纯色层补一张实色图。
 //
-// 注意：本文件不写深景配置（configurableOptions / renderingConfiguration），
-// 装包链路的 normalizeDescriptorForCurrentOS 在装前会按缺失补齐。
+// 注意：深景配置（configurableOptions / renderingConfiguration）由拆层那步
+// 直接写进产物（老包 versions/0、旧可配置项缺首选渲染配置，装包链按缺失
+// 补齐补不上）；本文件只放大，不动这两份。
 // 本文件不含广告 SDK、不含解锁逻辑、不含 exploit 代码。
 
 import Foundation
@@ -861,6 +862,43 @@ public enum WallpaperScaler {
 
         """
 
+
+    /// 空三态 + 六条空过渡（编辑器导出同款形状）：补的空层、压平的层也带，
+    /// 免得转换自检把它们判成三态丢失、整包回退原样。
+    static let emptyStatesXML = """
+            <states>
+              <LKState name="Locked">
+                <elements/>
+              </LKState>
+              <LKState name="Unlock">
+                <elements/>
+              </LKState>
+              <LKState name="Sleep">
+                <elements/>
+              </LKState>
+            </states>
+            <stateTransitions>
+              <LKStateTransition fromState="*" toState="Unlock">
+                <elements/>
+              </LKStateTransition>
+              <LKStateTransition fromState="Unlock" toState="*">
+                <elements/>
+              </LKStateTransition>
+              <LKStateTransition fromState="*" toState="Locked">
+                <elements/>
+              </LKStateTransition>
+              <LKStateTransition fromState="Locked" toState="*">
+                <elements/>
+              </LKStateTransition>
+              <LKStateTransition fromState="*" toState="Sleep">
+                <elements/>
+              </LKStateTransition>
+              <LKStateTransition fromState="Sleep" toState="*">
+                <elements/>
+              </LKStateTransition>
+            </stateTransitions>
+        """
+
     /// 空层：已发布、没内容的根层。
     static func emptyPlaneXML(role: String, width: Double, height: Double) -> String {
         func g(_ value: Double) -> String { String(format: "%g", value) }
@@ -868,7 +906,8 @@ public enum WallpaperScaler {
             <?xml version="1.0" encoding="UTF-8"?>
 
             <caml xmlns="http://www.apple.com/CoreAnimation/1.0">
-              <CALayer id="\(role)" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" bounds="0 0 \(g(width)) \(g(height))" contentsFormat="RGBA8" cornerCurve="circular" geometryFlipped="0" hidden="0" name="\(role)" position="\(g(width / 2)) \(g(height / 2))"/>
+              <CALayer id="\(role)" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" bounds="0 0 \(g(width)) \(g(height))" contentsFormat="RGBA8" cornerCurve="circular" geometryFlipped="0" hidden="0" name="\(role)" position="\(g(width / 2)) \(g(height / 2))">
+            \(emptyStatesXML)  </CALayer>
             </caml>
 
             """
@@ -888,7 +927,7 @@ public enum WallpaperScaler {
                     <contents type="CGImage" src="assets/\(escapeXMLAttribute(image))"/>
                   </CALayer>
                 </sublayers>
-              </CALayer>
+            \(emptyStatesXML)  </CALayer>
             </caml>
 
             """

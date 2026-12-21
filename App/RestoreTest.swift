@@ -2555,7 +2555,7 @@ enum RestoreTest {
         }
     }
 
-    /// 把 userInfo 挪到 versions/1/contents 根层（V1.12）。系统标准位置是
+    /// 把 userInfo 挪到版本目录的 contents 根层（V1.12）。系统标准位置是
     /// contents 根层（朋友可用包、参照树都在根层）；一部分 -static 包
     /// 把它塞在壁纸目录里，系统可能因此认不出描述符。塞错位置的挪到根层；
     /// 哪儿都没有就照朋友的包补一份（posterEnvironmentOverrides 空 JSON、
@@ -2565,9 +2565,17 @@ enum RestoreTest {
         let fm = FileManager.default
         let infoName = "com.apple.posterkit.provider.contents.userInfo"
         guard let paths = try? fm.subpathsOfDirectory(atPath: folderURL.path) else { return }
-        guard let contentsSub = paths.first(where: {
+        // 版本目录认实际的那个（老包 versions/0 也算），优先 versions/1。
+        let contentsCandidates = paths.filter { sub in
+            let parts = sub.split(separator: "/").map(String.init)
+            guard parts.count >= 3, parts[parts.count - 1] == "contents",
+                  Int(parts[parts.count - 2]) != nil,
+                  parts[parts.count - 3] == "versions" else { return false }
+            return true
+        }
+        guard let contentsSub = contentsCandidates.first(where: {
             $0 == "versions/1/contents" || $0.hasSuffix("/versions/1/contents")
-        }) else { return }
+        }) ?? contentsCandidates.first else { return }
         let contentsDir = folderURL.appendingPathComponent(contentsSub)
         let rootInfo = contentsDir.appendingPathComponent(infoName)
         guard !fm.fileExists(atPath: rootInfo.path) else { return } // 已在根层，正好。
