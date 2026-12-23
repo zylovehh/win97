@@ -9,6 +9,7 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import CryptoKit
+import Photos
 import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
@@ -3173,6 +3174,8 @@ private struct CatalogDetailView: View {
     @State private var shareFileURL: URL?
     @State private var sharing = false
     @State private var heartBurst = false
+    /// 全屏锁屏预览：点大封面打开，上滑跟手走预览视频进度。
+    @State private var showingLockPreview = false
 
     /// 目录表里最新那条（改名、换标签、换视频后都从这里读，不用打开时那份旧的）。
     private var live: CatalogItem {
@@ -3286,6 +3289,9 @@ private struct CatalogDetailView: View {
         }
         .navigationTitle(live.title)
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showingLockPreview) {
+            LockPreviewView(item: live, videoURL: coverVideoURL)
+        }
         .sheet(isPresented: $showingEdit) {
             EditWallpaperView(store: store, item: live, onDone: {
                 showingEdit = false
@@ -3325,6 +3331,19 @@ private struct CatalogDetailView: View {
             heroCoverImage
             .aspectRatio(9 / 13, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .onTapGesture { showingLockPreview = true }
+            .overlay(alignment: .bottom) {
+                Text("点按锁屏预览 · 上滑跟手")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .padding(.bottom, 10)
+                    .opacity(chromeShown ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityLabel("打开锁屏预览")
+            .accessibilityAddTraits(.isButton)
             HStack {
                 // 收藏心在左上角，跟目录卡片一致。
                 Button {
@@ -3454,6 +3473,277 @@ private struct CatalogDetailView: View {
     /// 封面地址指到视频文件（.mp4/.mov）时，卡片直接播视频当封面。
     static func isVideoPath(_ path: String) -> Bool {
         ["mp4", "mov", "m4v"].contains((path as NSString).pathExtension.lowercased())
+    }
+}
+
+// MARK: - 全屏锁屏预览
+
+/// 目录详情点大封面进来的全屏锁屏预览。
+/// 画面用目录条目的预览视频（真机锁屏样子，时钟圆钮横条都在画面里）：
+/// 手指上滑拖多少、视频进度走多少，松手过阈值停在结尾桌面帧、没过回弹锁屏段。
+/// 没有预览视频时静态显示封面图并明说，不假装能动。
+/// 无底栏：左上关闭、右上截图；截图截当前视频帧/封面图存相册，存图不带两钮。
+private struct LockPreviewView: View {
+    let item: CatalogItem
+    let videoURL: URL?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var player: AVPlayer?
+    @State private var duration: Double = 0
+    /// 当前进度 0...1；锁屏段停点和桌面终点见下。
+    @State private var progress: Double = LockPreviewView.lockPoint
+    @State private var dragBase: Double?
+    @State private var loadFailed = false
+    @State private var toast = ""
+    @State private var saving = false
+
+    /// 预览视频结构：息屏点亮、锁屏停留、再上滑解锁到桌面。
+    /// 锁屏停点取总长约四成处（锁屏停留段），上滑从这里往结尾走。
+    private static let lockPoint = 0.40
+    private static let endPoint = 0.995
+    /// 松手判定：过了这个进度算解锁、停桌面帧；没过回弹锁屏段。
+    private static let unlockThreshold = 0.72
+
+    private var coverImageURLString: String {
+        if !item.thumbnailURL.isEmpty,
+           !CatalogDetailView.isVideoPath(item.thumbnailURL) {
+            return item.thumbnailURL
+        }
+        return item.previewURL
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.ignoresSafeArea()
+                // 画面按手机比例居中：手机铺满，iPad 横竖屏都居中限宽不拉变形。
+                previewSurface
+                    .aspectRatio(9 / 19.5, contentMode: .fit)
+                    .frame(maxWidth: geo.size.width, maxHeight: geo.size.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .gesture(swipeGesture(height: geo.size.height))
+                if videoURL == nil || loadFailed {
+                    VStack {
+                        Spacer()
+                        Text(loadFailed ? "预览视频没加载出来，先看封面图"
+                                        : "这张没有预览视频，先看封面图")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .padding(.bottom, 54)
+                    }
+                    .allowsHitTesting(false)
+                }
+                if !toast.isEmpty {
+                    VStack {
+                        Spacer()
+                        Text(toast)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(.black.opacity(0.65), in: Capsule())
+                            .padding(.bottom, 54)
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+                // 左上关闭、右上截图：贴安全区下边，不挡时钟圆钮横条。
+                VStack {
+                    HStack {
+                        roundButton(icon: "xmark", label: "关闭预览") { dismiss() }
+                        Spacer()
+                        roundButton(icon: "camera", label: "截图存相册") {
+                            Task { await saveScreenshot() }
+                        }
+                        .disabled(saving)
+                        .opacity(saving ? 0.5 : 1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+            }
+        }
+        .statusBarHidden(true)
+        .task { await setupPlayer() }
+        .onDisappear {
+            player?.pause()
+            player?.replaceCurrentItem(with: nil)
+            player = nil
+        }
+    }
+
+    @ViewBuilder
+    private var previewSurface: some View {
+        if let player, !loadFailed {
+            LockPreviewPlayerLayer(player: player)
+        } else if !coverImageURLString.isEmpty,
+                  !CatalogDetailView.isVideoPath(coverImageURLString) {
+            CachedCoverImage(urlString: coverImageURLString)
+        } else {
+            RoundedRectangle(cornerRadius: 0)
+                .fill(.quaternary)
+                .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
+    }
+
+    private func roundButton(icon: String, label: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(.black.opacity(0.38), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// 上滑跟手：整段上滑距离取屏高一半多一点，拖多少进度走多少；
+    /// 从桌面帧往下滑能拖回来。松手过阈值停桌面帧，没过回弹锁屏段。
+    private func swipeGesture(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                guard duration > 0, !loadFailed else { return }
+                if dragBase == nil { dragBase = progress }
+                let full = max(height * 0.55, 1)
+                let delta = Double(-value.translation.height / full)
+                    * (Self.endPoint - Self.lockPoint)
+                progress = min(max((dragBase ?? Self.lockPoint) + delta,
+                                   Self.lockPoint), Self.endPoint)
+                seek(toProgress: progress)
+            }
+            .onEnded { _ in
+                dragBase = nil
+                guard duration > 0, !loadFailed else { return }
+                let target = progress >= Self.unlockThreshold
+                    ? Self.endPoint : Self.lockPoint
+                animateProgress(to: target)
+            }
+    }
+
+    private func animateProgress(to target: Double) {
+        let start = progress
+        let steps = 14
+        Task { @MainActor in
+            for i in 1...steps {
+                let t = Double(i) / Double(steps)
+                let eased = 1 - pow(1 - t, 3)
+                progress = start + (target - start) * eased
+                seek(toProgress: progress)
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            progress = target
+            seek(toProgress: target)
+        }
+    }
+
+    private func seek(toProgress p: Double) {
+        guard let player, duration > 0 else { return }
+        let time = CMTime(seconds: duration * p, preferredTimescale: 600)
+        player.currentItem?.cancelPendingSeeks()
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private func setupPlayer() async {
+        guard let videoURL else { return }
+        var urls = [videoURL]
+        if let fallback = CatalogStore.rawGitHubURL(from: videoURL.absoluteString),
+           fallback != videoURL {
+            urls.append(fallback)
+        }
+        for url in urls {
+            let asset = AVURLAsset(url: url)
+            let loaded = try? await asset.load(.duration)
+            let seconds = loaded?.seconds ?? 0
+            guard seconds.isFinite, seconds > 0.3 else { continue }
+            let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            p.isMuted = true
+            p.actionAtItemEnd = .pause
+            player = p
+            duration = seconds
+            progress = Self.lockPoint
+            seek(toProgress: progress)
+            return
+        }
+        loadFailed = true
+    }
+
+    /// 截图：截当前视频帧（或封面图）存相册，画面里没有两钮。
+    private func saveScreenshot() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        var image: UIImage?
+        if let videoURL, duration > 0, !loadFailed {
+            image = await currentFrameImage(url: videoURL)
+            if image == nil,
+               let fallback = CatalogStore.rawGitHubURL(from: videoURL.absoluteString) {
+                image = await currentFrameImage(url: fallback)
+            }
+        }
+        if image == nil, !coverImageURLString.isEmpty,
+           let url = URL(string: coverImageURLString),
+           let (data, _) = try? await URLSession.shared.data(from: url) {
+            image = UIImage(data: data)
+        }
+        guard let image else {
+            showToast("截图失败：画面还没加载出来")
+            return
+        }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            showToast("截图失败：没给存相册的权限，去设置里打开")
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }
+            showToast("截图已存到相册")
+        } catch {
+            showToast("截图失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func currentFrameImage(url: URL) async -> UIImage? {
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let time = CMTime(seconds: duration * progress, preferredTimescale: 600)
+        guard let cg = try? await generator.image(at: time).image else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation(.easeOut(duration: 0.2)) { toast = text }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            withAnimation(.easeOut(duration: 0.25)) { toast = "" }
+        }
+    }
+}
+
+/// 预览视频画面层：铺满容器、裁切填满，跟卡片视频封面同款显示方式。
+private struct LockPreviewPlayerLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> InlineVideoCover.PlayerContainerView {
+        let view = InlineVideoCover.PlayerContainerView()
+        let layer = AVPlayerLayer(player: player)
+        layer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(layer)
+        view.playerLayer = layer
+        return view
+    }
+
+    func updateUIView(_ uiView: InlineVideoCover.PlayerContainerView, context: Context) {
+        uiView.playerLayer?.player = player
+        uiView.setNeedsLayout()
     }
 }
 
