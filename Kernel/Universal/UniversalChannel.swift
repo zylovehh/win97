@@ -192,7 +192,7 @@ enum UniversalChannel {
     /// 照片、Library 全在底下。领到就存档复用。
     /// 返回 true 表示访问已建立；false 表示这条路没通，交给上层静默
     /// 退回原有流程（导入令牌 → 直路/fid/photos 三路），不卡路、不报错。
-    private static func tryRootToken(log: (String) -> Void) -> Bool {
+    private static func tryRootToken(log: @escaping (String) -> Void) -> Bool {
         let rootPath = "/private/var/mobile"
 
         // 1. 有存档先吃它：不用连服务，吃进去能读写就直接收工。
