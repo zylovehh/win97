@@ -5,9 +5,9 @@
     "https://win97-submit.zy5226858.workers.dev"
   ],
   "editor": {
-    "ipa": "https://github.com/zylovehh/tendies-editor-ipad/releases/download/v1.1.6/TendiesEditor-unsigned.ipa",
-    "number": 1.130,
-    "tag": "V1.1.7"
+    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.1.8-build84-unsigned.ipa",
+    "number": 1.131,
+    "tag": "V1.1.8"
   },
   "helper": {
     "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TokenHelper-unsigned.ipa",
