@@ -419,7 +419,8 @@ public enum AirliftInstaller {
                 .appendingPathComponent("com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist").path)
         let ext = extensionForDescriptor(descriptorFolder)
         let destUUID: String
-        if hasSuggestionMetadata {
+        if hasSuggestionMetadata || ext.contains("MercuryPoster") {
+            // 原生 Mercury 身份是文本查找键，隧道也原样保留、不改号。
             destUUID = descriptorUUID
         } else {
             destUUID = UUID().uuidString.uppercased()

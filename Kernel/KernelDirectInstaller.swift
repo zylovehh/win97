@@ -149,17 +149,28 @@ enum KernelDirectInstaller {
         progress("正在写描述符…", 0.70)
         let writeGeneration = RestoreTest.chooseWriteGeneration(container: container)
         let storeBase = container + PosterBoard.storePath(writeGeneration)
-        let targetDir = storeBase
-            + "/Extensions/\(PosterBoard.collectionsExtension)/descriptors/\(prepared.uuid)"
-        do {
-            try RestoreTest.directWriteDir(sourceDir: prepared.dir.path, targetDir: targetDir,
-                                           log: { log($0) })
-        } catch {
-            rollbackDescriptor(targetDir: targetDir, backupURL: backupURL, log: log)
-            throw RestoreTest.StepError(step: "写盘",
-                            detail: "\(tag)：描述符直写没成：\(error.localizedDescription)")
+        // 原生 Mercury 双写 Mercury 两目录、原 UUID；普通包只写 Collections。
+        let targetExtensions = prepared.isNativeMercury
+            ? [PosterBoard.mercuryExtension, "com.apple.Posters.MercuryPosterApp"]
+            : [PosterBoard.collectionsExtension]
+        let targetDirs = targetExtensions.map {
+            storeBase + "/Extensions/\($0)/descriptors/\(prepared.uuid)"
         }
-        report["descriptors"] = [["target": targetDir, "ok": true]]
+        let targetDir = targetDirs[0]
+        for (index, dir) in targetDirs.enumerated() {
+            do {
+                try RestoreTest.directWriteDir(sourceDir: prepared.dir.path, targetDir: dir,
+                                               log: { log($0) })
+            } catch {
+                if index == 0 {
+                    rollbackDescriptor(targetDir: dir, backupURL: backupURL, log: log)
+                    throw RestoreTest.StepError(step: "写盘",
+                                    detail: "\(tag)：描述符直写没成：\(error.localizedDescription)")
+                }
+                log("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
+            }
+        }
+        report["descriptors"] = targetDirs.map { ["target": $0, "ok": true] }
 
         // 7. 写后核验 + 回执
         let sourceStats = RestoreTest.directoryStats(at: prepared.dir)

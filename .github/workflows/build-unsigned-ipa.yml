@@ -58,5 +58,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.1.8-build36-test >/dev/null 2>&1 || gh release create v3.1.8-build36-test --title "壁纸匣 V3.1.8 build 36 测试包" --notes "锁屏预览测试包，未正式发布。"
-          gh release upload v3.1.8-build36-test Win97-unsigned.ipa --clobber
+          gh release view v3.1.8-build37-test >/dev/null 2>&1 || gh release create v3.1.8-build37-test --title "壁纸匣 V3.1.8 build 37 测试包" --notes "锁屏预览测试包，未正式发布。"
+          gh release upload v3.1.8-build37-test Win97-unsigned.ipa --clobber

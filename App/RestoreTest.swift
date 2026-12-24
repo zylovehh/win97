@@ -560,6 +560,28 @@ enum RestoreTest {
         let dir: URL
         let uuid: String
         let numericId: Int
+        /// 原生 Mercury 包：身份是文本查找键（如 v6x.colorB），
+        /// 不改号、不删身份文件、原样双写 Mercury 两目录。
+        var isNativeMercury: Bool = false
+    }
+
+    /// 认原生 Mercury 包：建议元数据里写着 Mercury 扩展，
+    /// 或描述符身份文件是非数字文本（普通包是纯数字编号）。
+    private static func isNativeMercuryDescriptor(_ dir: URL) -> Bool {
+        let meta = dir.appendingPathComponent(
+            "com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist")
+        if let data = try? Data(contentsOf: meta),
+           let text = String(data: data, encoding: .isoLatin1),
+           text.contains("MercuryPoster") {
+            return true
+        }
+        let sidecar = dir.appendingPathComponent(
+            "com.apple.posterkit.provider.descriptor.identifier")
+        if let content = try? String(contentsOf: sidecar, encoding: .utf8) {
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, Int(trimmed) == nil { return true }
+        }
+        return false
     }
 
     /// 备料（待补一，V1.46）：把安装第 2 步（解包→拷副本→改号→
@@ -580,13 +602,25 @@ enum RestoreTest {
             throw TendiesPackage.Error.missingWallpaperDirectory
         }
         let numericId = Int.random(in: 9_999...99_999)
-        log("备料：新编号 \(numericId)（装包时包里所有编号统一换成它）。")
+        let nativeMercury = isNativeMercuryDescriptor(source)
+        if nativeMercury {
+            log("备料：认出原生 Mercury 包，身份原样保留，不改号、不删身份文件。")
+        } else {
+            log("备料：新编号 \(numericId)（装包时包里所有编号统一换成它）。")
+        }
         let copyDir = fm.temporaryDirectory
             .appendingPathComponent("win97-desc-\(UUID().uuidString)")
         do {
             try fm.copyItem(at: source, to: copyDir)
         } catch {
             throw StepError(step: "写描述符", detail: "描述符目录拷副本失败：\(error.localizedDescription)")
+        }
+        if nativeMercury {
+            // 原生包整套原样：不挪 userInfo、不改号改名、不补深景配置、
+            // 不删建议元数据、不做 Collections 规范化，颜色标识全保留。
+            log("备料完成（原生原样）。")
+            return PreparedStage(dir: copyDir, uuid: descriptorUUID,
+                                 numericId: numericId, isNativeMercury: true)
         }
         // V1.12：userInfo 必须在 versions/1/contents 根层（系统标准位置，
         // 朋友可用包和参照树都是；一部分 -static 包塞在壁纸目录里，系统
@@ -977,9 +1011,11 @@ enum RestoreTest {
         let copyDir: URL
         let descriptorUUID: String
         var ownsCopyDir = true
+        var nativeMercury = false
         if let prep = preparedStage {
             copyDir = prep.dir
             descriptorUUID = prep.uuid
+            nativeMercury = prep.isNativeMercury
             ownsCopyDir = false
             InstallLog.shared.append("备料直接用（\(elapsed())）：导入时已解包改号补配置，安装只差写盘。")
         } else {
@@ -988,6 +1024,7 @@ enum RestoreTest {
                 let prepared = try Self.prepareDescriptorCopy(packageData: packageData)
                 copyDir = prepared.dir
                 descriptorUUID = prepared.uuid
+                nativeMercury = prepared.isNativeMercury
             } catch let error as TendiesPackage.Error {
                 switch error {
                 case .notATendiesPackage:
@@ -1017,19 +1054,34 @@ enum RestoreTest {
         let genList = storeGenerations(container: container).map(String.init).joined(separator: "、")
         InstallLog.shared.append("商店代际目录：\(genList.isEmpty ? "（没列到）" : genList)；写入代际：\(writeGeneration)。")
         let storeBase = container + PosterBoard.storePath(writeGeneration)
-        let installUUID = installedUUID(forOriginal: descriptorUUID)
-        let targetDir = storeBase
-            + "/Extensions/\(PosterBoard.collectionsExtension)/descriptors/\(installUUID)"
-        InstallLog.shared.append("安装文件夹 UUID：\(installUUID)（包里原 UUID \(descriptorUUID) 只当映射键，不直接落盘）。")
+        // 原生 Mercury：文件夹名用包里原 UUID、双写 Mercury 两目录，
+        // 系统按原身份找颜色；普通包照旧随机映射 UUID 只写 Collections。
+        let installUUID = nativeMercury ? descriptorUUID
+                                        : installedUUID(forOriginal: descriptorUUID)
+        let targetExtensions = nativeMercury
+            ? [PosterBoard.mercuryExtension, "com.apple.Posters.MercuryPosterApp"]
+            : [PosterBoard.collectionsExtension]
+        let targetDirs = targetExtensions.map {
+            storeBase + "/Extensions/\($0)/descriptors/\(installUUID)"
+        }
+        let targetDir = targetDirs[0]
+        InstallLog.shared.append(nativeMercury
+            ? "原生 Mercury 直刷：原 UUID \(installUUID) 双写 Mercury 两目录，不改号。"
+            : "安装文件夹 UUID：\(installUUID)（包里原 UUID \(descriptorUUID) 只当映射键，不直接落盘）。")
         // 旧目录不清在前面：直写已改成「暂存校验+原子改名」（参照做法），
         // 校验过了才整体换新——写失败时老版本原地不动，不会装没装成还把旧的毁了。
-        do {
-            try directWriteDir(sourceDir: copyDir.path, targetDir: targetDir,
-                               log: { InstallLog.shared.append("\($0)") })
-        } catch {
-            throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+        for (index, dir) in targetDirs.enumerated() {
+            do {
+                try directWriteDir(sourceDir: copyDir.path, targetDir: dir,
+                                   log: { InstallLog.shared.append("\($0)") })
+            } catch {
+                if index == 0 {
+                    throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+                }
+                InstallLog.shared.append("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
+            }
         }
-        report["descriptors"] = [["target": targetDir, "ok": true]]
+        report["descriptors"] = targetDirs.map { ["target": $0, "ok": true] }
 
         // 写后核验（既定规矩）：重新枚举落地的目录，数对上了才报「已核验」；
         // 对不上只说「已写入、未确认显示」，不把话说满。
@@ -1092,13 +1144,15 @@ enum RestoreTest {
         }
         return RestoreOutcome(success: true, summary: summary,
                               descriptorUUID: installUUID, posterId: nil,
-                              extensionID: PosterBoard.collectionsExtension,
+                              extensionID: nativeMercury ? PosterBoard.mercuryExtension
+                                            : PosterBoard.collectionsExtension,
                               payloadCount: sourceStats.fileCount,
                               storeSummary: nil,
                               preferencesWritten: prefsWritten,
                               refreshConfirmed: refreshOK, rebootNeeded: false,
-                              injectResults: [InjectResult(targetParentDir: targetDir,
-                                                           ok: true, error: nil)],
+                              injectResults: targetDirs.map {
+                                  InjectResult(targetParentDir: $0, ok: true, error: nil)
+                              },
                               json: jsonString(report),
                               verified: verified)
     }
