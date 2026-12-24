@@ -3487,10 +3487,12 @@ private struct CoverScrubView: View {
     @State private var ready = false
     @State private var toast = ""
     @State private var saving = false
+    @State private var seeking = false
+    @State private var pendingSeek: Double?
 
     private static let lockPoint = 0.40
     private static let endPoint = 0.995
-    private static let unlockThreshold = 0.72
+    private static let unlockThreshold = 0.85
 
     var body: some View {
         GeometryReader { geo in
@@ -3549,7 +3551,7 @@ private struct CoverScrubView: View {
             .onChanged { value in
                 guard duration > 0, ready else { return }
                 if dragBase == nil { dragBase = progress }
-                let full = max(height * 0.55, 1)
+                let full = max(height * 1.5, 1)
                 let delta = Double(-value.translation.height / full)
                     * (Self.endPoint - Self.lockPoint)
                 progress = min(max((dragBase ?? Self.lockPoint) + delta,
@@ -3580,11 +3582,26 @@ private struct CoverScrubView: View {
         }
     }
 
+    /// 跟手关键：不连发精确 seek（远程视频每拖一格就取消重来，必然卡）。
+    /// 正在跳帧时只记最新目标，跳完立刻补到最新；容差放宽到约一帧。
     private func seek(toProgress p: Double) {
         guard let player, duration > 0 else { return }
+        if seeking {
+            pendingSeek = p
+            return
+        }
+        seeking = true
         let time = CMTime(seconds: duration * p, preferredTimescale: 600)
-        player.currentItem?.cancelPendingSeeks()
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        let tol = CMTime(seconds: 0.04, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: tol, toleranceAfter: tol) { _ in
+            Task { @MainActor in
+                seeking = false
+                if let next = pendingSeek {
+                    pendingSeek = nil
+                    if abs(next - p) > 0.001 { seek(toProgress: next) }
+                }
+            }
+        }
     }
 
     private func setupPlayer() async {
@@ -3594,7 +3611,8 @@ private struct CoverScrubView: View {
             urls.append(fallback)
         }
         for url in urls {
-            let asset = AVURLAsset(url: url)
+            let local = await Self.cachedVideoFile(for: url)
+            let asset = AVURLAsset(url: local ?? url)
             let loaded = try? await asset.load(.duration)
             let seconds = loaded?.seconds ?? 0
             guard seconds.isFinite, seconds > 0.3 else { continue }
@@ -3608,6 +3626,27 @@ private struct CoverScrubView: View {
             ready = true
             return
         }
+    }
+
+
+    /// 预览视频先下到本地缓存：远程边下边拖必卡，本地文件拖动才跟手。
+    private static func cachedVideoFile(for url: URL) async -> URL? {
+        let dir = FileManager.default.urls(for: .cachesDirectory,
+                                           in: .userDomainMask).first?
+            .appendingPathComponent("cover-preview", isDirectory: true)
+        guard let dir else { return nil }
+        try? FileManager.default.createDirectory(at: dir,
+                                                 withIntermediateDirectories: true)
+        let name = String(abs(url.absoluteString.hashValue)) + "-"
+            + url.lastPathComponent
+        let file = dir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              data.count > 10_000 else { return nil }
+        do {
+            try data.write(to: file, options: .atomic)
+            return file
+        } catch { return nil }
     }
 
     private func saveScreenshot() async {
