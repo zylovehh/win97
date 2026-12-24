@@ -568,6 +568,18 @@ enum RestoreTest {
     /// 认原生 Mercury 包：建议元数据里写着 Mercury 扩展，
     /// 或描述符身份文件是非数字文本（普通包是纯数字编号）。
     private static func isNativeMercuryDescriptor(_ dir: URL) -> Bool {
+        // 系统动态壁纸（天文这类）只有描述符配置、没有 .wallpaper 目录：
+        // V3.0.9 起走普通路（改号写 Collections）真机能装，双写 Mercury
+        // 反而让图库打不开（2026-12-25 build 37 实测），这类不算原生双写。
+        let fm = FileManager.default
+        var hasWallpaperDir = false
+        if let walker = fm.enumerator(atPath: dir.path) {
+            for case let rel as String in walker where rel.hasSuffix(".wallpaper/Wallpaper.plist") {
+                hasWallpaperDir = true
+                break
+            }
+        }
+        guard hasWallpaperDir else { return false }
         let meta = dir.appendingPathComponent(
             "com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist")
         if let data = try? Data(contentsOf: meta),
