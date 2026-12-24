@@ -602,7 +602,43 @@ enum ImportThumbnailMaker {
         if let image = bestLockScreenImage(in: entries.filter(isImageEntry), zip: zip, plain: plain) {
             return compress(image)
         }
-        return nil
+        // 系统原生包没有图片（画面由系统引擎按颜色标识现渲染），
+        // 按标识配色画一张抽象封面，导入列表不再是空白占位。
+        return compress(nativeCover(entries: entries, zip: zip, plain: plain))
+    }
+
+    private static func nativeCover(entries: [String], zip: ZipFoundationAdapter, plain: Data) -> UIImage {
+        var identity = ""
+        for path in entries where path.hasSuffix("descriptor.identifier") {
+            if let data = try? zip.readEntry(path, in: plain),
+               let text = String(data: data, encoding: .utf8) { identity = text; break }
+        }
+        let palette: [(CGFloat, CGFloat, CGFloat)]
+        switch identity {
+        case "v6x.colorA": palette = [(0.92,0.92,0.94),(0.75,0.76,0.80),(0.55,0.56,0.62)]
+        case "v6x.colorB": palette = [(0.16,0.16,0.18),(0.08,0.08,0.10),(0.30,0.30,0.34)]
+        case "v6x.colorC": palette = [(0.72,0.74,0.98),(0.55,0.58,0.95),(0.38,0.42,0.88)]
+        case "v6x.colorD": palette = [(0.85,0.42,0.52),(0.68,0.26,0.38),(0.45,0.14,0.24)]
+        default: palette = [(0.10,0.22,0.38),(0.05,0.12,0.24),(0.20,0.38,0.58)]
+        }
+        let size = CGSize(width: 540, height: 1170)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor(red: palette[1].0, green: palette[1].1, blue: palette[1].2, alpha: 1).cgColor)
+            cg.fill(CGRect(origin: .zero, size: size))
+            for i in 0..<4 {
+                let c = palette[i % palette.count]
+                cg.setFillColor(UIColor(red: c.0, green: c.1, blue: c.2, alpha: 0.92).cgColor)
+                let y = CGFloat(i) * 300 - 60
+                let rect = CGRect(x: i % 2 == 0 ? -80 : 40, y: y, width: 620, height: 330)
+                cg.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 150).cgPath)
+                cg.fillPath()
+                cg.setStrokeColor(UIColor.white.withAlphaComponent(0.55).cgColor)
+                cg.setLineWidth(3)
+                cg.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 150).cgPath)
+                cg.strokePath()
+            }
+        }
     }
 
     /// 在一串图片里挑最像锁屏底图的那张：先按像素筛出最大那批（不小于最大的一半），
