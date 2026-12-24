@@ -2331,6 +2331,18 @@ enum RestoreTest {
             log("按回执删除：删除后仍然能看到这个目录，没有确认删除。")
             return ("删除后仍然能看到这个目录，没有确认删除。回执先保留，下次再删。", false)
         }
+        // 原生双写时另一扩展目录还有一份同 UUID，一并删，免得图库还读到残份。
+        for ext in [PosterBoard.mercuryExtension, "com.apple.Posters.MercuryPosterApp"] {
+            let sibling = receipt.targetPath
+                .replacingOccurrences(of: "/Extensions/\(PosterBoard.mercuryExtension)/",
+                                      with: "/Extensions/\(ext)/")
+                .replacingOccurrences(of: "/Extensions/com.apple.Posters.MercuryPosterApp/",
+                                      with: "/Extensions/\(ext)/")
+            if sibling != receipt.targetPath, fm.fileExists(atPath: sibling) {
+                try? fm.removeItem(atPath: sibling)
+                log("按回执删除：补充目录同 UUID 残份一并删除（\(ext)）。")
+            }
+        }
         InstallReceiptStore.removeAll(descriptorUUID: receipt.descriptorUUID)
         log("按回执删除：已删除并在本机核验，\(receipt.descriptorUUID) 的描述符已不在商店里。")
         return ("已删除并在本机核验：这张壁纸已不在商店里。上滑关掉海报应用（或刷新桌面）后生效。"
