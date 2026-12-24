@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>3.1.8</string>
 	<key>CFBundleVersion</key>
-	<string>39</string>
+	<string>40</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>把锁屏预览截图存到你的相册</string>
 	<key>LSRequiresIPhoneOS</key>

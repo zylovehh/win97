@@ -561,25 +561,13 @@ enum RestoreTest {
         let uuid: String
         let numericId: Int
         /// 原生 Mercury 包：身份是文本查找键（如 v6x.colorB），
-        /// 不改号、不删身份文件、原样双写 Mercury 两目录。
+        /// 不改号、不删身份文件、原样只写 Mercury 目录。
         var isNativeMercury: Bool = false
     }
 
     /// 认原生 Mercury 包：建议元数据里写着 Mercury 扩展，
     /// 或描述符身份文件是非数字文本（普通包是纯数字编号）。
     private static func isNativeMercuryDescriptor(_ dir: URL) -> Bool {
-        // 系统动态壁纸（天文这类）只有描述符配置、没有 .wallpaper 目录：
-        // V3.0.9 起走普通路（改号写 Collections）真机能装，双写 Mercury
-        // 反而让图库打不开（2026-12-25 build 37 实测），这类不算原生双写。
-        let fm = FileManager.default
-        var hasWallpaperDir = false
-        if let walker = fm.enumerator(atPath: dir.path) {
-            for case let rel as String in walker where rel.hasSuffix(".wallpaper/Wallpaper.plist") {
-                hasWallpaperDir = true
-                break
-            }
-        }
-        guard hasWallpaperDir else { return false }
         let meta = dir.appendingPathComponent(
             "com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist")
         if let data = try? Data(contentsOf: meta),
@@ -1066,19 +1054,19 @@ enum RestoreTest {
         let genList = storeGenerations(container: container).map(String.init).joined(separator: "、")
         InstallLog.shared.append("商店代际目录：\(genList.isEmpty ? "（没列到）" : genList)；写入代际：\(writeGeneration)。")
         let storeBase = container + PosterBoard.storePath(writeGeneration)
-        // 原生 Mercury：文件夹名用包里原 UUID、双写 Mercury 两目录，
+        // 原生 Mercury：文件夹名用包里原 UUID、只写 Mercury 目录，
         // 系统按原身份找颜色；普通包照旧随机映射 UUID 只写 Collections。
         let installUUID = nativeMercury ? descriptorUUID
                                         : installedUUID(forOriginal: descriptorUUID)
         let targetExtensions = nativeMercury
-            ? [PosterBoard.mercuryExtension, "com.apple.Posters.MercuryPosterApp"]
+            ? [PosterBoard.mercuryExtension]
             : [PosterBoard.collectionsExtension]
         let targetDirs = targetExtensions.map {
             storeBase + "/Extensions/\($0)/descriptors/\(installUUID)"
         }
         let targetDir = targetDirs[0]
         InstallLog.shared.append(nativeMercury
-            ? "原生 Mercury 直刷：原 UUID \(installUUID) 双写 Mercury 两目录，不改号。"
+            ? "原生 Mercury 直刷：原 UUID \(installUUID) 只写 Mercury 目录，不改号。"
             : "安装文件夹 UUID：\(installUUID)（包里原 UUID \(descriptorUUID) 只当映射键，不直接落盘）。")
         // 旧目录不清在前面：直写已改成「暂存校验+原子改名」（参照做法），
         // 校验过了才整体换新——写失败时老版本原地不动，不会装没装成还把旧的毁了。

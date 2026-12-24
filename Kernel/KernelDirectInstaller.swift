@@ -151,7 +151,7 @@ enum KernelDirectInstaller {
         let storeBase = container + PosterBoard.storePath(writeGeneration)
         // 原生 Mercury 双写 Mercury 两目录、原 UUID；普通包只写 Collections。
         let targetExtensions = prepared.isNativeMercury
-            ? [PosterBoard.mercuryExtension, "com.apple.Posters.MercuryPosterApp"]
+            ? [PosterBoard.mercuryExtension]
             : [PosterBoard.collectionsExtension]
         let targetDirs = targetExtensions.map {
             storeBase + "/Extensions/\($0)/descriptors/\(prepared.uuid)"
