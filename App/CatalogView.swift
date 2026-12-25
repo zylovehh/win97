@@ -356,20 +356,24 @@ struct CachedCoverImage: View {
                     ThumbnailMemoryCache.shared.store(decoded, for: urlString)
                     return decoded
                 }
-                if let raw = await Self.load(urlString, cacheKey: urlString) {
-                    let decoded = raw.preparingForDisplay() ?? raw
-                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
-                    return decoded
-                }
-                for fallback in fallbacks {
-                    if Task.isCancelled { return nil }
-                    if let raw = await Self.load(fallback, cacheKey: urlString) {
-                        let decoded = raw.preparingForDisplay() ?? raw
-                        ThumbnailMemoryCache.shared.store(decoded, for: urlString)
-                        return decoded
+                // 四条线同时拉，谁先到用谁，慢线不再堵住快线。
+                let urls = fallbacks + [urlString]
+                let raw = await withTaskGroup(of: UIImage?.self) { group -> UIImage? in
+                    for u in urls {
+                        group.addTask { await Self.load(u, cacheKey: urlString) }
                     }
+                    for await result in group {
+                        if let result {
+                            group.cancelAll()
+                            return result
+                        }
+                    }
+                    return nil
                 }
-                return nil
+                guard let raw else { return nil }
+                let decoded = raw.preparingForDisplay() ?? raw
+                ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+                return decoded
             }.value
             image = img
         }
