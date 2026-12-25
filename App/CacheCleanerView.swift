@@ -491,6 +491,15 @@ struct CacheCleanerView: View {
                 // 展开后行照常能看能勾（受限的照样弹说明），清理只清亲手勾的。
                 // 搜索时自动展开，免得搜到了还藏着。
                 if !model.visibleSystemItems.isEmpty {
+                    // 分组上边一行提示：系统文件，清理需谨慎。
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.orange)
+                        Text("系统文件，清理需谨慎")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 4)
                     VStack(spacing: 0) {
                         Button {
                             withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
