@@ -130,6 +130,8 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
     /// 自己的 App 在引擎列表里的那一行（没扫出来就是 nil）。
     @Published var ownEngineItem: WQCacheItem?
 
+    /// 这次进页面点过「扫描」没有：没点不扫，列表和汇总先空着。
+    @Published var scanStarted = false
     @Published var showConfirm = false
     @Published var showLimitedAlert = false
     @Published var resultBanner: String?
@@ -196,12 +198,19 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
 
     // MARK: 扫描
 
-    func startIfNeeded() {
-        engine.startScanIfNeeded()
-        Task { await measureOwnItems() }
+    /// 点「扫描」才扫：第一次走 startScanIfNeeded，之后重扫走 refresh。
+    func startScan() {
+        if scanStarted {
+            refresh()
+        } else {
+            scanStarted = true
+            engine.startScanIfNeeded()
+            Task { await measureOwnItems() }
+        }
     }
 
     func refresh() {
+        scanStarted = true
         engine.refreshScan()
         Task { await measureOwnItems() }
     }
@@ -401,6 +410,29 @@ struct CacheCleanerView: View {
                 // 汇总卡。
                 summaryCard
 
+                // 扫描按钮：点了才扫，没扫之前列表是空的。
+                Button {
+                    model.startScan()
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.scanning {
+                            ProgressView().tint(.white).controlSize(.small)
+                            Text("正在扫描…")
+                        } else {
+                            Image(systemName: "magnifyingglass")
+                            Text(model.scanStarted ? "重新扫描" : "扫描")
+                        }
+                    }
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(model.scanning ? Color.gray.opacity(0.4)
+                                : ThemeManager.shared.accentColor,
+                                in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(PolishPressStyle())
+                .disabled(model.scanning || model.cleaning)
+
                 // 列表头：个数 + 全选/全不选。
                 HStack {
                     Text("\(model.totalCount) 个 App 和扩展")
@@ -492,14 +524,12 @@ struct CacheCleanerView: View {
         }
         .refreshable { model.refresh() }
         .background(AppBackgroundView())
-        .navigationTitle("缓存清理")
+        .navigationTitle("扫描")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            // V2.9.3：先注册完整扫描的确认回调 + 进度窗，再开始扫描——
-            // 没注册时完整扫描永远启动不了（V2.9.2 扫描日志定下的根因）。
-            // wq_full_scan_ui_install 里 dispatch_once，只注册一次。
+            // 只注册完整扫描的确认回调 + 进度窗（dispatch_once，只注册一次），
+            // 不自动扫描：点了「扫描」按钮才扫。
             wq_full_scan_ui_install()
-            model.startIfNeeded()
         }
         .alert("清理缓存？", isPresented: $model.showConfirm) {
             Button("取消", role: .cancel) {}

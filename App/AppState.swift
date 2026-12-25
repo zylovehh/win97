@@ -326,6 +326,19 @@ final class AppState: ObservableObject {
         saveImportedPackages()
     }
 
+    /// 给已在导入库的包补封面图（旧记录没封面时用，记录顺序和日期不动）。
+    func updateImportedThumbnail(id: String, thumbnail: Data) {
+        guard let index = importedPackages.firstIndex(where: { $0.id == id }) else { return }
+        let thumbName = "\(id)-thumb.jpg"
+        guard (try? thumbnail.write(
+            to: importedPackagesURL.appendingPathComponent(thumbName))) != nil else { return }
+        let old = importedPackages[index]
+        importedPackages[index] = ImportedPackage(
+            id: old.id, displayName: old.displayName, fileName: old.fileName,
+            thumbFileName: thumbName, size: old.size, importedAt: old.importedAt)
+        saveImportedPackages()
+    }
+
     /// 分享进来的一个包（.tendies / .tendiesx / .tendiex）：
     /// 先按老路设为当前包（加密、检查、后台备料），再等一等看有没有同批的视频。
     /// 查看器分享时包在前、视频在后，包到了等 2.5 秒：视频到了就凑成一套发上传请求，

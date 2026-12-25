@@ -12,8 +12,9 @@ import Foundation
 /// 再加管理员置顶（pinned）和下载数（downloads）。
 /// 排序规则（见 fetch）：置顶先排，置顶里按目录表顺序；不置顶的按下载数从多到少；
 /// 下载数相同按目录表顺序。新上传的壁纸管理员置顶后就排最上边。
-/// 下载数目前是目录表里的数字，由管理员改；App 里点下载不会自动加总，
-/// 因为没有服务器记账，以后接了服务器再改成自动计数。
+/// 下载数 = 目录表里的数字 + 本机下载计数；下载成功向后台报数
+/// （POST /download-count），后台汇总接通后拉 /download-counts 合并显示。
+/// 后台还没这个接口时上报静默失败、本机计数照样显示和排序，不影响下载。
 struct CatalogItem: Identifiable, Decodable, Equatable {
     let id: String
     let title: String
@@ -427,6 +428,11 @@ final class CatalogStore: ObservableObject {
 
     @Published private(set) var items: [CatalogItem] = []
     @Published private(set) var downloaded: [DownloadedItem] = []
+    /// 本机下载计数（id → 次数）：下载成功就加一，存 UserDefaults，
+    /// 卡片左上显示和目录排序都按 effectiveDownloads 算。
+    @Published private(set) var localDownloadCounts: [String: Int] = [:]
+    /// 后台汇总的下载数（id → 次数）：拉到才有，拉不到保持空。
+    @Published private(set) var remoteDownloadCounts: [String: Int] = [:]
     @Published private(set) var downloadingIDs: Set<String> = []
     @Published var errorMessage = ""
     @Published private(set) var loading = false
@@ -445,6 +451,7 @@ final class CatalogStore: ObservableObject {
     }
 
     private let downloadedDefaultsKey = "win97-downloaded"
+    private let localCountsDefaultsKey = "win97-local-download-counts"
 
     /// 目录表本地缓存文件：上次拉到的整表存这里，下次打开先显示它、后台再拉新表换上，
     /// 不用每次打开都等网络转圈（2026-12-16 目录加速）。
@@ -455,7 +462,81 @@ final class CatalogStore: ObservableObject {
 
     init() {
         loadDownloaded()
+        loadLocalDownloadCounts()
         loadCachedCatalog()
+    }
+
+    /// 一张壁纸显示用的下载次数：目录表数字和后台汇总取大者，再加本机计数。
+    /// 后台确认收到上报后本机计数清零（见 reportDownload），不会重复加。
+    func effectiveDownloads(_ item: CatalogItem) -> Int {
+        max(item.downloads, remoteDownloadCounts[item.id] ?? 0)
+            + (localDownloadCounts[item.id] ?? 0)
+    }
+
+    private func loadLocalDownloadCounts() {
+        localDownloadCounts = UserDefaults.standard
+            .dictionary(forKey: localCountsDefaultsKey) as? [String: Int] ?? [:]
+    }
+
+    private func saveLocalDownloadCounts() {
+        UserDefaults.standard.set(localDownloadCounts, forKey: localCountsDefaultsKey)
+    }
+
+    /// 下载成功记一笔：本机计数先加（卡片立刻涨数、排序立刻生效），
+    /// 再向后台报数；后台没这个接口或连不上都静默，本机计数保留。
+    private func recordDownloadCount(_ item: CatalogItem) {
+        localDownloadCounts[item.id, default: 0] += 1
+        saveLocalDownloadCounts()
+        Task { await reportDownload(item) }
+    }
+
+    /// 向后台报一次下载：逐个接口地址试，后台回 ok=1 才算收到，
+    /// 收到就把本机这张的待报计数清掉（后台汇总里已经含了这次）。
+    private func reportDownload(_ item: CatalogItem) async {
+        for host in MirrorConfig.api {
+            guard let url = URL(string: host + "/download-count") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 10
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "id": item.id, "title": item.title, "device": item.device])
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (obj["ok"] as? Int) == 1 else { continue }
+            if let pending = localDownloadCounts[item.id], pending > 0 {
+                localDownloadCounts[item.id] = pending - 1
+                if localDownloadCounts[item.id] == 0 { localDownloadCounts[item.id] = nil }
+                saveLocalDownloadCounts()
+            }
+            if let total = obj["downloads"] as? Int {
+                remoteDownloadCounts[item.id] = total
+            }
+            return
+        }
+    }
+
+    /// 拉后台汇总下载数：GET /download-counts，认 {"counts": {"id": 次数}}。
+    /// 后台还没接口时回的不是这个格式，静默跳过，显示照旧。
+    func fetchRemoteDownloadCounts() async {
+        for host in MirrorConfig.api {
+            guard let url = URL(string: host + "/download-counts") else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 10
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let counts = obj["counts"] as? [String: Any] else { continue }
+            var parsed: [String: Int] = [:]
+            for (id, value) in counts {
+                if let n = value as? Int { parsed[id] = n }
+            }
+            if !parsed.isEmpty {
+                remoteDownloadCounts = parsed
+                return
+            }
+        }
     }
 
     /// 先把缓存的旧目录表显示出来（有的话）；新表拉到后 fetch 会换上。
@@ -555,6 +636,7 @@ final class CatalogStore: ObservableObject {
             items = Self.sortedItems(bestDoc.items)
             errorMessage = ""
             try? bestData.write(to: catalogCacheURL, options: .atomic)
+            Task { await fetchRemoteDownloadCounts() }
             return
         }
         // 全线路失败：有缓存旧表就继续显示旧表，不清空；没缓存才报错。
@@ -639,6 +721,7 @@ final class CatalogStore: ObservableObject {
             downloaded.removeAll { $0.id == item.id }
             downloaded.insert(record, at: 0)
             saveDownloaded()
+            recordDownloadCount(item)
             errorMessage = ""
             return data
         } catch {

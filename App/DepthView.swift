@@ -111,6 +111,21 @@ struct DepthView: View {
                         .polishCard()
                     }
                     .buttonStyle(PolishPressStyle())
+                    // 下载排行看板（管理员）：按下载次数看哪张最受欢迎。
+                    NavigationLink(destination: DownloadRankingView()) {
+                        HStack {
+                            PolishIconBadge(systemName: "chart.bar")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("下载排行").font(.headline)
+                                Text("按下载次数排行，置顶的标出来").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                        }
+                        .padding(12)
+                        .polishCard()
+                    }
+                    .buttonStyle(PolishPressStyle())
                 } else {
                     Button {
                         showAdminLogin = true
@@ -134,13 +149,14 @@ struct DepthView: View {
                         }
                     }
                 }
-                // 清理缓存（V2.9）：所有人可见，不走管理员门控。
+                // 扫描（原清理缓存）：所有人可见，不走管理员门控；
+                // 进页面不自动扫，点了「扫描」才扫。
                 NavigationLink(destination: CacheCleanerView()) {
                     HStack {
-                        PolishIconBadge(systemName: "trash")
+                        PolishIconBadge(systemName: "magnifyingglass")
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("清理缓存").font(.headline)
-                            Text("清理各 App 的缓存和临时文件").font(.caption).foregroundStyle(.secondary)
+                            Text("扫描").font(.headline)
+                            Text("扫描各 App 的缓存和临时文件，点了才扫").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -557,7 +573,9 @@ private struct ReceiptManageView: View {
             }.value
             if let direct {
                 let allReceipts = InstallReceiptStore.receipts()
-                let entries = direct.map { d in
+                // 系统智能海报不进管理列表（入口不显示，删也删不到它）。
+                let visible = direct.filter { !$0.extensionID.contains("ImagePlayground") }
+                let entries = visible.map { d in
                     let receipt = allReceipts.first { $0.descriptorUUID == d.uuid && $0.targetPath == d.fullPath }
                         ?? allReceipts.first { $0.descriptorUUID == d.uuid }
                     return LiveDescriptor(uuid: d.uuid, extensionID: d.extensionID,
@@ -820,5 +838,76 @@ private struct ReceiptManageView: View {
             receipts = Array(InstallReceiptStore.receipts().reversed())
             deleteBusy = false
         }
+    }
+}
+
+
+/// 下载排行看板（管理员）：目录全部壁纸按下载次数从多到少排，
+/// 置顶的标「置顶」。次数口径跟卡片一致（目录表 + 后台汇总 + 本机计数）；
+/// 后台汇总还没接通时就是目录表 + 本机数，接通后自动合并，不用改这里。
+private struct DownloadRankingView: View {
+    @StateObject private var store = CatalogStore()
+
+    private var ranked: [CatalogItem] {
+        store.items.enumerated().sorted { a, b in
+            let aCount = store.effectiveDownloads(a.element)
+            let bCount = store.effectiveDownloads(b.element)
+            if aCount != bCount { return aCount > bCount }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                let total = ranked.reduce(0) { $0 + store.effectiveDownloads($1) }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("总下载").font(.headline)
+                    Text("\(total)").font(.system(size: 34, weight: .bold))
+                    Text("次 · 共 \(ranked.count) 张").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .polishCard()
+                if store.loading && ranked.isEmpty {
+                    ProgressView("拉目录中…")
+                }
+                ForEach(Array(ranked.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 10) {
+                        Text("\(index + 1)")
+                            .font(.headline)
+                            .foregroundStyle(index < 3 ? ThemeManager.shared.accentColor : .secondary)
+                            .frame(width: 36, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                if item.pinned {
+                                    Text("置顶").font(.caption2).bold().foregroundStyle(.white)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(.red).clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                            }
+                            Text(item.device == "ipad" ? "iPad" : "iPhone")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(store.effectiveDownloads(item) > 0
+                             ? "↓ \(store.effectiveDownloads(item))" : "新上架")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .polishCard(cornerRadius: 12)
+                }
+                Text("次数为目录表数字加本机计数，后台汇总接通后自动合并。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding()
+        }
+        .background(AppBackgroundView())
+        .navigationTitle("下载排行")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await store.fetch() }
+        .refreshable { await store.fetch() }
     }
 }

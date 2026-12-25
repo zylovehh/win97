@@ -486,9 +486,9 @@ struct CatalogView: View {
         return result
     }
 
-    /// 搜标题或标签 + 分类筛选后的卡片，收藏的排前面（只影响本机显示，目录表不动）。
+    /// 搜标题或标签 + 分类筛选后的卡片：置顶最前，其余按下载次数从多到少
+    /// （只影响本机显示顺序，目录表不动）。
     private var filteredItems: [CatalogItem] {
-        let _ = favorites.version // 订阅收藏变化：点红心就重排，不用切页才生效。
         let filtered = store.items.filter { item in
             // iPhone 页只显示 iPhone 壁纸（没 device 字段的老条目默认就是 iPhone）。
             guard item.device == "iphone" else { return false }
@@ -499,18 +499,23 @@ struct CatalogView: View {
                 || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
             return categoryOK && queryOK
         }
-        // 收藏的在前，其余保持目录原顺序（enumerated 保证排序稳定）。
-        return filtered.enumerated().sorted { a, b in
-            let aFav = favorites.isFavorite(a.element.id)
-            let bFav = favorites.isFavorite(b.element.id)
-            if aFav != bFav { return aFav }
+        return sortedByDownloads(filtered)
+    }
+
+    /// 置顶最前（置顶内按下载次数），其余按下载次数从多到少，
+    /// 次数一样保持目录原顺序（enumerated 保证排序稳定）。
+    private func sortedByDownloads(_ items: [CatalogItem]) -> [CatalogItem] {
+        items.enumerated().sorted { a, b in
+            if a.element.pinned != b.element.pinned { return a.element.pinned }
+            let aCount = store.effectiveDownloads(a.element)
+            let bCount = store.effectiveDownloads(b.element)
+            if aCount != bCount { return aCount > bCount }
             return a.offset < b.offset
         }.map(\.element)
     }
 
-    /// iPad 页的壁纸：目录里 device 是 ipad 的条目，同样按分类/搜索过滤、收藏排前面。
+    /// iPad 页的壁纸：目录里 device 是 ipad 的条目，同样按分类/搜索过滤、下载次数排序。
     private var ipadItems: [CatalogItem] {
-        let _ = favorites.version
         let filtered = store.items.filter { item in
             guard item.device == "ipad" else { return false }
             let categoryOK = selectedCategory == "全部"
@@ -520,12 +525,7 @@ struct CatalogView: View {
                 || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
             return categoryOK && queryOK
         }
-        return filtered.enumerated().sorted { a, b in
-            let aFav = favorites.isFavorite(a.element.id)
-            let bFav = favorites.isFavorite(b.element.id)
-            if aFav != bFav { return aFav }
-            return a.offset < b.offset
-        }.map(\.element)
+        return sortedByDownloads(filtered)
     }
 
     var body: some View {
@@ -820,6 +820,7 @@ struct CatalogView: View {
                     isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
+                    downloadCount: { store.effectiveDownloads($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
                     onTogglePin: { item in Task { await adminTogglePin(item) } },
@@ -1026,7 +1027,7 @@ struct CatalogView: View {
             case .account: return "用户登入"
             case .software: return "软件下载"
             case .submit: return "上传壁纸"
-            case .cache: return "清理缓存"
+            case .cache: return "扫描"
             case .pairing: return "配对记录"
             case .addWallpaper: return "添加壁纸"
             }
@@ -1409,6 +1410,7 @@ struct CatalogView: View {
                     } label: {
                         CatalogCard(
                             item: item,
+                            downloadCount: store.effectiveDownloads(item),
                             downloaded: store.isDownloaded(item),
                             downloading: store.downloadingIDs.contains(item.id),
                             favorites: favorites,
@@ -1475,7 +1477,15 @@ struct CatalogView: View {
     /// 同一个名字已经在库里就不重复加（目录里一个标题只对应一张包）。
     private func addToLibrary(displayName: String) {
         guard let stored = state.packageData else { return }
-        if state.importedPackages.contains(where: { $0.displayName == displayName }) { return }
+        if let existing = state.importedPackages.first(where: { $0.displayName == displayName }) {
+            // 已在库就不重复加；但旧记录没封面（原生包以前抠不出图）就补一张，
+            // 导入列表里不再是空白占位。
+            if existing.thumbFileName == nil,
+               let thumb = ImportThumbnailMaker.make(from: stored) {
+                state.updateImportedThumbnail(id: existing.id, thumbnail: thumb)
+            }
+            return
+        }
         let thumb = ImportThumbnailMaker.make(from: stored)
         state.addImportedPackage(data: stored, displayName: displayName, thumbnail: thumb)
     }
@@ -1568,6 +1578,7 @@ struct CatalogView: View {
                     isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
                     isDownloaded: { store.isDownloaded($0) },
+                    downloadCount: { store.effectiveDownloads($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
                     onTogglePin: { item in Task { await adminTogglePin(item) } },
@@ -1717,6 +1728,8 @@ struct HeartBurstView: View {
 
 private struct CatalogCard: View {
     let item: CatalogItem
+    /// 显示用的下载次数（目录表 + 后台汇总 + 本机计数），左上药丸显示。
+    var downloadCount: Int = 0
     let downloaded: Bool
     let downloading: Bool
     @ObservedObject var favorites: FavoritesStore
@@ -1733,8 +1746,6 @@ private struct CatalogCard: View {
     var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
-    /// 点爱心收藏那一下爆开的小粒子（只在加收藏时播，取消不播）。
-    @State private var heartBurst = false
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
     @ObservedObject private var theme = ThemeManager.shared
 
@@ -1778,10 +1789,10 @@ private struct CatalogCard: View {
     }
 
     var body: some View {
-        // 统一规格：所有封面（图、视频）都按同一个 9:19.5 框铺满裁切，
-        // 卡片高度一致、两列对齐，圆角统一。
+        // 封面框比例：iPhone 壁纸 9:19.5，iPad 页壁纸按 iPad 比例 3:4，
+        // 同页卡片高度一致、列列对齐，圆角统一。
         Color.clear
-            .aspectRatio(9 / 19.5, contentMode: .fit)
+            .aspectRatio(item.device == "ipad" ? 3 / 4 : 9 / 19.5, contentMode: .fit)
             .overlay {
                 heroCover
             }
@@ -1796,35 +1807,15 @@ private struct CatalogCard: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                // 收藏心在左上角，播放键仍在右上角。
-                Button {
-                    let wasFavorite = favorites.isFavorite(item.id)
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
-                        favorites.toggle(item.id)
-                    }
-                    PolishHaptic.tap()
-                    if !wasFavorite {
-                        heartBurst = true
-                        Task {
-                            try? await Task.sleep(nanoseconds: 650_000_000)
-                            heartBurst = false
-                        }
-                    }
-                } label: {
-                    Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
-                        .font(.system(size: compact ? 10 : 14))
-                        .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
-                        .contentTransition(.symbolEffect(.replace))
-                        .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1.0)
-                }
-                .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 26 : 36))
-                .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏" : "收藏")
-                .overlay {
-                    if heartBurst {
-                        HeartBurstView()
-                            .allowsHitTesting(false)
-                    }
-                }
+                // 左上下载次数药丸：有次数显示「↓ 次数」，0 次显示「新上架」。
+                Text(downloadCount > 0 ? "↓ \(downloadCount)" : "新上架")
+                    .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, compact ? 7 : 9)
+                    .padding(.vertical, compact ? 4 : 5)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                    .accessibilityLabel(downloadCount > 0 ? "下载 \(downloadCount) 次" : "新上架")
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
@@ -1870,8 +1861,7 @@ private struct CatalogCard: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
-                Text(item.tags.map { "#\($0)" }.joined(separator: " ")
-                    + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
+                Text(item.tags.map { "#\($0)" }.joined(separator: " "))
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                     .shadow(color: .black.opacity(0.5), radius: 3, y: 1)

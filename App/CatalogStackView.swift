@@ -21,6 +21,8 @@ struct CatalogStackView: View {
     let isAdmin: Bool
     let adminBusy: Bool
     let isDownloaded: (CatalogItem) -> Bool
+    /// 显示用的下载次数（左上药丸），外面按目录表+后台+本机算好传进来。
+    var downloadCount: (CatalogItem) -> Int = { $0.downloads }
     let isDownloading: (CatalogItem) -> Bool
     let onDownload: (CatalogItem) async -> Void
     let onTogglePin: (CatalogItem) -> Void
@@ -51,7 +53,9 @@ struct CatalogStackView: View {
     @State private var scrollID: Int? = nil
 
     init(items: [CatalogItem], favorites: FavoritesStore, isAdmin: Bool, adminBusy: Bool,
-         isDownloaded: @escaping (CatalogItem) -> Bool, isDownloading: @escaping (CatalogItem) -> Bool,
+         isDownloaded: @escaping (CatalogItem) -> Bool,
+         downloadCount: @escaping (CatalogItem) -> Int = { $0.downloads },
+         isDownloading: @escaping (CatalogItem) -> Bool,
          onDownload: @escaping (CatalogItem) async -> Void, onTogglePin: @escaping (CatalogItem) -> Void,
          heroNamespace: Namespace.ID? = nil, expandedSourceID: String = "",
          onExpand: @escaping (CatalogItem, String) -> Void = { _, _ in }) {
@@ -60,6 +64,7 @@ struct CatalogStackView: View {
         self.isAdmin = isAdmin
         self.adminBusy = adminBusy
         self.isDownloaded = isDownloaded
+        self.downloadCount = downloadCount
         self.isDownloading = isDownloading
         self.onDownload = onDownload
         self.onTogglePin = onTogglePin
@@ -279,8 +284,14 @@ struct CatalogStackView: View {
     }
 
     /// 滚动换算用的名义 pitch（点/卡）：中间卡与邻卡中心距，滚动时 1:1。
+    /// 大卡高宽比：iPad 页壁纸按 iPad 比例 3:4（高 = 宽 × 4/3），
+    /// iPhone 页照旧 1.55。
+    private var bigHeightRatio: CGFloat {
+        (!items.isEmpty && items.allSatisfy { $0.device == "ipad" }) ? 4.0 / 3.0 : 1.55
+    }
+
     private func nominalPitch(colW: CGFloat) -> CGFloat {
-        let bigH = colW * 1.55
+        let bigH = colW * bigHeightRatio
         let minH: CGFloat = 44
         let h1 = minH + (bigH - minH) * CGFloat(exp(-0.85))
         return (bigH + h1) / 2 + 8
@@ -292,7 +303,7 @@ struct CatalogStackView: View {
     private func layout(for column: Int, width colW: CGFloat, height H: CGFloat) -> [StackCardLayout] {
         let n = items.count
         guard n > 0 else { return [] }
-        let bigH = colW * 1.55
+        let bigH = colW * bigHeightRatio
         let minH: CGFloat = 44
         let minW = colW * 0.78
         let gap: CGFloat = 8
@@ -357,6 +368,7 @@ struct CatalogStackView: View {
                     distance: card.distance,
                     isCenter: card.item.id == centerID,
                     downloaded: isDownloaded(card.item),
+                    downloadCount: downloadCount(card.item),
                     downloading: isDownloading(card.item),
                     favorites: favorites,
                     isAdmin: isAdmin,
@@ -418,6 +430,7 @@ private struct StackCard: View {
     let distance: Double
     let isCenter: Bool
     let downloaded: Bool
+    var downloadCount: Int = 0
     let downloading: Bool
     @ObservedObject var favorites: FavoritesStore
     let isAdmin: Bool
@@ -431,7 +444,6 @@ private struct StackCard: View {
     var onExpand: () -> Void = {}
 
     @State private var playingVideo = false
-    @State private var heartBurst = false
 
     /// 有图片封面：缩略图是图片（不是视频）时，每张卡都直接显示图。
     private var hasImageCover: Bool {
@@ -488,29 +500,15 @@ private struct StackCard: View {
             if contentOpacity > 0.02 {
                 VStack {
                     HStack {
-                        // 收藏心在左上角，播放键仍在右上角。
-                        Button {
-                            let adding = !favorites.isFavorite(item.id)
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
-                                favorites.toggle(item.id)
-                            }
-                            PolishHaptic.tap()
-                            if adding {
-                                heartBurst = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-                                    heartBurst = false
-                                }
-                            }
-                        } label: {
-                            Image(systemName: favorites.isFavorite(item.id) ? "heart.fill" : "heart")
-                                .font(.system(size: 14))
-                                .foregroundStyle(favorites.isFavorite(item.id) ? .red : .white)
-                                .contentTransition(.symbolEffect(.replace))
-                                .scaleEffect(favorites.isFavorite(item.id) ? 1.15 : 1)
-                                .overlay { if heartBurst { HeartBurstView() } }
-                        }
-                        .buttonStyle(StaticCardRoundButtonStyle(size: 36))
-                        .accessibilityLabel(favorites.isFavorite(item.id) ? "取消收藏 \(item.title)" : "收藏 \(item.title)")
+                        // 左上下载次数药丸：有次数显示「↓ 次数」，0 次显示「新上架」。
+                        Text(downloadCount > 0 ? "↓ \(downloadCount)" : "新上架")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(.black.opacity(0.45), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                            .accessibilityLabel(downloadCount > 0 ? "下载 \(downloadCount) 次" : "新上架")
                         Spacer()
                         if isAdmin {
                             Button(action: onTogglePin) {
@@ -553,8 +551,7 @@ private struct StackCard: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                             }
                         }
-                        Text(item.tags.map { "#\($0)" }.joined(separator: " ")
-                            + (item.downloads > 0 ? " · 下载 \(item.downloads) 次" : ""))
+                        Text(item.tags.map { "#\($0)" }.joined(separator: " "))
                             .font(.caption).foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                         // 下载药丸只跟正中间那张大卡走，老位置（卡片下部居中）不变，

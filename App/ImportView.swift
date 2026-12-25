@@ -587,10 +587,16 @@ enum ImportThumbnailMaker {
         } else {
             plain = packageData
         }
+        guard let entries = try? zip.listEntries(in: plain) else { return nil }
+        // 系统原生包没有图片、画面由系统引擎按颜色标识现渲染：先认原生，
+        // 直接按标识配色画封面。不先认的话合成器会拿纯色层画出一张黑图，
+        // 导入列表里就是黑块/空白，看着像没显示。
+        if isNativePackage(entries: entries, zip: zip, plain: plain) {
+            return compress(nativeCover(entries: entries, zip: zip, plain: plain))
+        }
         if let composite = LockScreenCompositor.make(from: plain) {
             return compress(composite)
         }
-        guard let entries = try? zip.listEntries(in: plain) else { return nil }
         let imageExts = ["jpeg", "jpg", "png", "heic", "heif", "webp", "tiff", "bmp", "gif"]
         let isImageEntry = { (path: String) -> Bool in
             imageExts.contains((path as NSString).pathExtension.lowercased())
@@ -610,11 +616,47 @@ enum ImportThumbnailMaker {
         return compress(nativeCover(entries: entries, zip: zip, plain: plain))
     }
 
+    /// 认系统原生包（跟安装备料同一口径）：建议元数据里写着系统环境扩展，
+    /// 或描述符身份是非数字文本（普通包是纯数字编号）。
+    static func isNativePackage(entries: [String], zip: ZipFoundationAdapter, plain: Data) -> Bool {
+        for path in entries where path.hasSuffix("identifierURL.suggestionMetadata.plist") {
+            if let data = try? zip.readEntry(path, in: plain),
+               let text = String(data: data, encoding: .isoLatin1),
+               text.contains("MercuryPoster") { return true }
+        }
+        for path in entries where path.hasSuffix("descriptor.identifier") {
+            if let data = try? zip.readEntry(path, in: plain),
+               let text = String(data: data, encoding: .utf8) {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, Int(trimmed) == nil { return true }
+            }
+        }
+        return false
+    }
+
+    /// 当前包（可能是加密版）是不是系统原生包：详情页深景入口先问它，
+    /// 原生包跳过深景、不误报「找不到壁纸清单」。
+    static func isNativePackage(packageData: Data) -> Bool {
+        let plain: Data
+        if ZyLoveCrypto.isZyLove(packageData) {
+            guard let decrypted = try? ZyLoveCrypto.decrypt(packageData) else { return false }
+            plain = decrypted
+        } else {
+            plain = packageData
+        }
+        let zip = ZipFoundationAdapter()
+        guard let entries = try? zip.listEntries(in: plain) else { return false }
+        return isNativePackage(entries: entries, zip: zip, plain: plain)
+    }
+
     private static func nativeCover(entries: [String], zip: ZipFoundationAdapter, plain: Data) -> UIImage {
         var identity = ""
         for path in entries where path.hasSuffix("descriptor.identifier") {
             if let data = try? zip.readEntry(path, in: plain),
-               let text = String(data: data, encoding: .utf8) { identity = text; break }
+               let text = String(data: data, encoding: .utf8) {
+                identity = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
         }
         let palette: [(CGFloat, CGFloat, CGFloat)]
         switch identity {
@@ -1318,7 +1360,7 @@ private struct ImportDetailView: View {
                     }
                     if !depthMessage.isEmpty {
                         Text(depthMessage)
-                            .font(.caption).foregroundStyle(depthMessage.hasPrefix("深景已开启") ? .green : .red)
+                            .font(.caption).foregroundStyle(depthMessage.hasPrefix("开启失败") ? .red : .green)
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
                     VStack(alignment: .leading, spacing: 8) {
@@ -1671,6 +1713,11 @@ private struct ImportDetailView: View {
     /// 不跳深景页；成功/失败都在本页提示一句。
     private func runEnableDepth() async {
         guard let data = state.packageData else { return }
+        // 系统原生包没有壁纸清单、也不用深景：直接跳过说明，不误报结构不对。
+        if ImportThumbnailMaker.isNativePackage(packageData: data) {
+            depthMessage = "系统原生壁纸不用开启深景，可以直接点“安装壁纸”了。"
+            return
+        }
         depthBusy = true
         defer { depthBusy = false }
         do {
