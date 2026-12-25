@@ -898,10 +898,9 @@ struct RouteStatusPage: View {
     let routes: [(String,String,String)] = [
         ("自动（默认）","","按默认优先级"),
         ("腾讯加速","cdn.zytendies.cc.cd","https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("镜像一","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("镜像二","gcore.jsdelivr.net","https://gcore.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("镜像三","cdn.jsdmirror.com","https://cdn.jsdmirror.com/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("镜像四","gh-proxy.com","https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
+        ("国内","jsd.onmicrosoft.cn","https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/catalog.json"),
+        ("jsDelivr","cdn.jsdelivr.net","https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
+        ("Fastly","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
         ("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"),
         ("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
     ]
