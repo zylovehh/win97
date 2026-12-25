@@ -25,6 +25,12 @@
       "https://jsd.onmicrosoft.cn/gh/",
       "https://cdn.jsdelivr.net/gh/",
       "https://fastly.jsdelivr.net/gh/"
+    ],
+    "names":[
+      "腾讯加速",
+      "国内",
+      "jsDelivr",
+      "Fastly"
     ]
   },
   "number": 3.108,
