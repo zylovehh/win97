@@ -316,10 +316,14 @@ enum DirectStoreExporter {
         // 描述符目录和同名 .wallpaper 文件夹都在它下面，都盖得住。
         let extDir = ((entry.fullPath as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
         let escape = DirectWriteEscape.consume(target: extDir, requireWrite: false, log: log)
-        guard let handle = escape.handle else {
-            throw BackupError("直读导出没拿到通行证（\(escape.failReason ?? "原因见日志")）。")
+        // 两条路都用：逃逸被拒就走通用令牌领权，通了照样导出。
+        if escape.handle == nil {
+            log("直读导出：逃逸没成（\(escape.failReason ?? "原因见日志")），改走通用令牌路。")
+            guard UniversalChannel.establishAccess(log: log) else {
+                throw BackupError("直读导出没拿到通行证（\(escape.failReason ?? "原因见日志")）。")
+            }
         }
-        defer { DirectWriteEscape.release(handle) }
+        defer { if let handle = escape.handle { DirectWriteEscape.release(handle) } }
 
         guard let enumerator = fm.enumerator(atPath: entry.fullPath) else {
             throw BackupError("直读导出：打不开这个描述符目录。")
@@ -380,8 +384,8 @@ enum DirectStoreExporter {
         // 扩展目录：…/Extensions/<ext>（描述符目录往上两级），通行证吃这里。
         let extDir = ((entry.fullPath as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
         let escape = DirectWriteEscape.consume(target: extDir, requireWrite: false, log: log)
-        guard let handle = escape.handle else { return nil }
-        defer { DirectWriteEscape.release(handle) }
+        if escape.handle == nil, !UniversalChannel.establishAccess(log: log) { return nil }
+        defer { if let handle = escape.handle { DirectWriteEscape.release(handle) } }
 
         // 收集图片：优先路径里带 background 的背景图，没有就挑文件最大的。
         let imageExts = ["png", "jpg", "jpeg", "heic", "heif", "webp"]
