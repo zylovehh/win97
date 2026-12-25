@@ -190,7 +190,7 @@ enum UniversalChannel {
     /// 签发并存档：访问权到手后，用系统接口给目标路径现造一张全新的
     /// 可转交令牌（不绑包名，重签/重装后仍可用），消费验过真能用才存档。
     /// 失败不拦路：领权已经通了，签发只是给以后留条后路。
-    private static func mintAndArchive(_ path: String, key: String, label: String, log: (String) -> Void) {
+    private static func mintAndArchive(_ path: String, key: String, label: String, log: @escaping (String) -> Void) {
         let r = call(hd0_issue_token(path))
         drainLogs(into: log)
         guard r["ok"] as? Bool == true,
