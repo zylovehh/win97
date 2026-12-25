@@ -171,7 +171,7 @@ enum InstallReceiptStore {
     static func receipts() -> [InstallReceipt] {
         if let data = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([InstallReceipt].self, from: data) {
-            return list
+            return deduped(list)
         }
         if let data = UserDefaults.standard.data(forKey: legacyKey),
            let list = try? JSONDecoder().decode([InstallReceipt].self, from: data) {
@@ -183,9 +183,21 @@ enum InstallReceiptStore {
     }
 
     /// 记一张回执（追加到末尾；超限把最旧的挤掉）。返回记完后的总张数。
+    /// 同一描述符同一落地路径只留最新一张，防重复记账在管理页刷屏。
+    private static func deduped(_ list: [InstallReceipt]) -> [InstallReceipt] {
+        var seen = Set<String>()
+        var out: [InstallReceipt] = []
+        for r in list.reversed() {
+            let k = r.descriptorUUID + "|" + r.targetPath
+            if seen.insert(k).inserted { out.append(r) }
+        }
+        return out.reversed()
+    }
+
     @discardableResult
     static func record(_ receipt: InstallReceipt) -> Int {
         var list = receipts()
+        list.removeAll { $0.descriptorUUID == receipt.descriptorUUID && $0.targetPath == receipt.targetPath }
         list.append(receipt)
         if list.count > limit {
             list.removeFirst(list.count - limit)
