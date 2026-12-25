@@ -22,6 +22,7 @@
     "proxy": [],
     "cdn": [
       "https://cdn.zytendies.cc.cd/gh/",
+      "https://jsd.onmicrosoft.cn/gh/",
       "https://cdn.jsdelivr.net/gh/",
       "https://fastly.jsdelivr.net/gh/"
     ]
