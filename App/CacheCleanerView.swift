@@ -176,7 +176,10 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
     /// 是不是系统 App：包名以 com.apple. 开头（引擎没给系统标记，
     /// 这是系统 App 的统一包名前缀）。崩溃日志没包名，不算系统 App。
     static func isSystemApp(_ item: WQCacheItem) -> Bool {
-        item.bundleID?.hasPrefix("com.apple.") ?? false
+        // 包名大小写/空白不齐也认（引擎真实字段就是 bundleID，
+        // Safari 是 com.apple.mobilesafari）。
+        let bid = item.bundleID?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        return bid.hasPrefix("com.apple.")
     }
 
     /// 普通 App 行（搜索过滤后）：照常列在主列表。
@@ -441,38 +444,40 @@ struct CacheCleanerView: View {
     @State private var systemExpanded = false
 
     var body: some View {
-        // 扫描/清理两按钮并排固定在顶部吸顶，不跟着列表滑；
-        // 下面才是滚动区，列表在按钮下边滚，不被按钮遮挡。
+        // 顶部固定区：扫描/清理双钮 + 搜索框 + 可释放汇总卡 + 列表头，
+        // 全部在滚动区之外排版，汇总卡完整可见、永不被吸顶按钮盖住；
+        // 下面只有列表滚动，滚动内容从固定区下边开始，不重叠。
         VStack(spacing: 10) {
             actionButtonRow
                 .padding(.horizontal)
                 .padding(.top, 10)
+            // 搜索框。
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索 App", text: $model.query)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .padding(10)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal)
+            // 汇总卡。
+            summaryCard
+                .padding(.horizontal)
+            // 列表头：个数 + 全选/全不选。
+            HStack {
+                Text("\(model.totalCount) 个 App 和扩展")
+                    .font(.headline)
+                Spacer()
+                Button("全选") { model.setAllSelected(true) }
+                Text("·").foregroundStyle(.secondary)
+                Button("全不选") { model.setAllSelected(false) }
+            }
+            .font(.subheadline)
+            .foregroundStyle(ThemeManager.shared.accentColor)
+            .padding(.horizontal)
             ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                // 搜索框。
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索 App", text: $model.query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                .padding(10)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-
-                // 汇总卡。
-                summaryCard
-
-                // 列表头：个数 + 全选/全不选。
-                HStack {
-                    Text("\(model.totalCount) 个 App 和扩展")
-                        .font(.headline)
-                    Spacer()
-                    Button("全选") { model.setAllSelected(true) }
-                    Text("·").foregroundStyle(.secondary)
-                    Button("全不选") { model.setAllSelected(false) }
-                }
-                .font(.subheadline)
-                .foregroundStyle(ThemeManager.shared.accentColor)
 
                 // 列表。
                 VStack(spacing: 0) {
@@ -489,8 +494,9 @@ struct CacheCleanerView: View {
 
                 // 系统 App 单独折叠分组：默认折起，不和普通 App 混一列；
                 // 展开后行照常能看能勾（受限的照样弹说明），清理只清亲手勾的。
-                // 搜索时自动展开，免得搜到了还藏着。
-                if !model.visibleSystemItems.isEmpty {
+                // 搜索时自动展开，免得搜到了还藏着。扫过之后分组头恒显示
+                //（哪怕这次没扫到系统 App，也看得见分组、点得开，不再整组不见）。
+                if model.scanStarted {
                     // 分组上边一行提示：系统文件，清理需谨慎。
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -519,6 +525,15 @@ struct CacheCleanerView: View {
                         }
                         .buttonStyle(PolishPressStyle())
                         if systemGroupExpanded {
+                            if model.visibleSystemItems.isEmpty {
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
+                                Text(model.query.isEmpty
+                                     ? "这次没扫到系统 App，重新扫描再看。"
+                                     : "没搜到系统 App。")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                            }
                             ForEach(model.visibleSystemItems, id: \.self) { item in
                                 Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
                                 appRow(item)

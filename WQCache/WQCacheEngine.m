@@ -773,7 +773,14 @@ static BOOL WQCacheValidateItem(WQCacheItem *item, NSString **reason)
                 }
                 if (cacheKnown && tempKnown && cacheBytes + tempBytes < 64 * 1024) continue;
                 WQCacheItem *item = [WQCacheItem new];
-                NSString *bid = granted ? wq_container_label(c) : nil;
+                // Identity must not depend on the measurement grant: system
+                // containers (Safari etc.) often refuse the token, and
+                // gating the label on `granted` dropped their bundle id,
+                // leaving a UUID-named row the UI could neither group as a
+                // system app nor find by search, and forced limited=YES
+                // below so it could not be selected either. The label
+                // lookup has its own grant/LS-API/metadata fallbacks.
+                NSString *bid = wq_container_label(c) ?: wq_bundle_id_for_container(c);
                 item.bundleID = bid;
                 item.name = wq_display_name(bid) ?: bid ?: c.lastPathComponent;
                 item.targets = @[caches, tmp];
