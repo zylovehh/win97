@@ -267,11 +267,14 @@ enum DirectStoreExporter {
         }
         // 对容器整体吃只读扩展：进得去商店目录，才能翻 descriptors。
         let escape = DirectWriteEscape.consume(target: container, requireWrite: false, log: log)
-        guard let handle = escape.handle else {
-            log("直读导出：\(escape.failReason ?? "拿不到只读通行证")。")
-            return (nil, escape.failReason ?? "拿不到只读通行证")
+        // 两条路都用：逃逸被拒就走通用令牌领权，通了照样扫。
+        if escape.handle == nil {
+            log("直读扫商店：逃逸没成（\(escape.failReason ?? "原因见日志")），改走通用令牌路。")
+            guard UniversalChannel.establishAccess(log: log) else {
+                return (nil, escape.failReason ?? "拿不到只读通行证")
+            }
         }
-        defer { DirectWriteEscape.release(handle) }
+        defer { if let handle = escape.handle { DirectWriteEscape.release(handle) } }
         let storeRoot = container + PosterBoard.storeRoot
         var results: [DirectDescriptor] = []
         // 版本目录（61、62……）挨个翻；每个版本下再翻 Extensions。

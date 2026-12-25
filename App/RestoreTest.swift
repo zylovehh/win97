@@ -2310,10 +2310,14 @@ enum RestoreTest {
         // 保险二：逃逸拿写通行证。
         let parent = (receipt.targetPath as NSString).deletingLastPathComponent
         let escape = DirectWriteEscape.consume(target: parent, log: { log($0) })
-        guard let escapeHandle = escape.handle else {
-            return ("删除没成：沙箱逃逸没成（\(escape.failReason ?? "原因见日志")）。", false)
+        // 两条路都用：逃逸被拒就走通用令牌领权，通了照样删。
+        if escape.handle == nil {
+            log("删除：逃逸没成（\(escape.failReason ?? "原因见日志")），改走通用令牌路。")
+            guard UniversalChannel.establishAccess(log: log) else {
+                return ("删除没成：沙箱逃逸没成（\(escape.failReason ?? "原因见日志")）。", false)
+            }
         }
-        defer { DirectWriteEscape.release(escapeHandle) }
+        defer { if let escapeHandle = escape.handle { DirectWriteEscape.release(escapeHandle) } }
         // 目录本来就不在了：清掉回执，如实记账。
         guard fm.fileExists(atPath: receipt.targetPath) else {
             InstallReceiptStore.removeAll(descriptorUUID: receipt.descriptorUUID)
