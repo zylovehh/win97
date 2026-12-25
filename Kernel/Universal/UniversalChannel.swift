@@ -29,6 +29,7 @@ import Intents
 @_silgen_name("hd0_signing_info") func hd0_signing_info() -> UnsafePointer<CChar>?
 @_silgen_name("hd0_import_token") func hd0_import_token(_ path: UnsafePointer<CChar>?, _ token: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 @_silgen_name("hd0_export_token_route") func hd0_export_token_route(_ path: UnsafePointer<CChar>?, _ route: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
+@_silgen_name("hd0_issue_token") func hd0_issue_token(_ path: UnsafePointer<CChar>?) -> UnsafePointer<CChar>?
 
 /// 桥接层直写安装日志的入口：桥接层的日志行不经缓冲直接落盘，
 /// 进程崩在领权里时已打的行也还在文件里，能定位崩在哪一句。
@@ -186,6 +187,21 @@ enum UniversalChannel {
 
     // MARK: - 打通访问
 
+    /// 签发并存档：访问权到手后，用系统接口给目标路径现造一张全新的
+    /// 可转交令牌（不绑包名，重签/重装后仍可用），消费验过真能用才存档。
+    /// 失败不拦路：领权已经通了，签发只是给以后留条后路。
+    private static func mintAndArchive(_ path: String, key: String, label: String, log: (String) -> Void) {
+        let r = call(hd0_issue_token(path))
+        drainLogs(into: log)
+        guard r["ok"] as? Bool == true,
+              let tok = r["token"] as? String, !tok.isEmpty else {
+            log("\(label)签发没成（\(whyOf(r))），不影响这次使用。")
+            return
+        }
+        UserDefaults.standard.set(tok, forKey: key)
+        log("\(label)已现造一张新令牌存档，重签/重装后可复用。")
+    }
+
     /// 根令牌路（照参考实现）：先吃本机存档，没存或失效就现领一张——
     /// 走 LocalStorage 的 fid 路（载体书签 + 目标 inode），daemon 不核
     /// 客户端身份，签名怎么签都能领；一张覆盖整个 /var/mobile，容器、
@@ -230,6 +246,8 @@ enum UniversalChannel {
         }
         UserDefaults.standard.set(tok, forKey: rootTokenKey)
         log("根令牌到手并存好，整个 mobile 目录可读写。")
+        // 现造一张自己的令牌换掉存档：签发的令牌不绑包名，比领来的更耐用。
+        mintAndArchive(rootPath, key: rootTokenKey, label: "根令牌", log: log)
         return true
     }
 
@@ -422,6 +440,9 @@ enum UniversalChannel {
             return false
         }
         log("验读写通过，容器目录可列可写。")
+        // 顺手现造一张容器路令牌存进导入档：下次启动先吃它，
+        // 领权服务抽风或重签后也有现成的后路。
+        mintAndArchive(containersRoot, key: importedTokenKey, label: "容器路令牌", log: log)
         return true
     }
 }

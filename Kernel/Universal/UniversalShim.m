@@ -38,6 +38,7 @@
 
 extern int64_t sandbox_extension_consume(const char *token);
 extern int sandbox_extension_release(int64_t handle);
+extern char *sandbox_extension_issue_file(const char *extension_class, const char *path, uint32_t flags);
 extern ssize_t fsgetpath(char *buf, size_t buflen, fsid_t *fsid, uint64_t objid);
 
 @class FPSandboxingURLWrapper;
@@ -1295,6 +1296,44 @@ NSDictionary *hd_import_token(NSString *path, NSString *token) {
     BOOL ok = (handle > 0) && ([after[@"listable"] boolValue] || [after[@"readable"] boolValue]);
     return @{ @"ok": @(ok), @"stage": @"done", @"handle": @(handle), @"after": after,
               @"error": ok ? @"" : @"令牌没吃进去，或目录仍然不可读写" };
+}
+
+NSDictionary *hd_issue_token(NSString *path) {
+    // 本仓新增：令牌自签发（照参考实现的 helper 同款做法）。访问权已在手时，
+    // 用系统接口给目标路径现造一张全新的可转交读写令牌——令牌本身不绑包名，
+    // 存档后重签、重装都能复用。签发后消费验一遍读写，验过才算数。
+    L(@"issue_token -> %@", path);
+    @try {
+        if (path.length == 0) {
+            L(@"  path is empty");
+            return @{ @"ok": @NO, @"stage": @"empty", @"error": @"路径是空的" };
+        }
+        char *raw = sandbox_extension_issue_file("com.apple.app-sandbox.read-write",
+                                                 path.fileSystemRepresentation, 0);
+        if (!raw || !strlen(raw)) {
+            L(@"  issue -> nil");
+            return @{ @"ok": @NO, @"stage": @"issue", @"error": @"系统签发接口没返回令牌" };
+        }
+        NSString *tok = [NSString stringWithUTF8String:raw];
+        free(raw);
+        if (!tok.length) {
+            L(@"  issue -> empty string");
+            return @{ @"ok": @NO, @"stage": @"issue", @"error": @"签发返回了空令牌" };
+        }
+        L(@"  issued token (%lu B)，消费验一遍…", (unsigned long)tok.length);
+        int64_t handle = ConsumeScope([tok dataUsingEncoding:NSASCIIStringEncoding]);
+        NSDictionary *st = hd_status(path);
+        BOOL rw = [st[@"listable"] boolValue] || [st[@"readable"] boolValue];
+        L(@"  sandbox_extension_consume -> %lld，读写校验 %@", handle, rw ? @"通" : @"未通");
+        BOOL ok = handle > 0 && rw;
+        return @{ @"ok": @(ok), @"stage": @"done", @"token": ok ? tok : @"",
+                  @"tokenBytes": @(tok.length), @"handle": @(handle),
+                  @"error": ok ? @"" : @"签发的令牌消费或验读没过" };
+    } @catch (NSException *ex) {
+        L(@"  issue_token 异常：%@", ex.reason ?: ex.name);
+        return @{ @"ok": @NO, @"stage": @"exception",
+                  @"error": [NSString stringWithFormat:@"内部异常：%@", ex.reason ?: ex.name] };
+    }
 }
 
 #pragma mark - bookmark blob structure

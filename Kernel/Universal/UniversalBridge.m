@@ -197,3 +197,9 @@ const char *hd0_import_token(const char *path, const char *token) {
         return HDJSONOut(@{ @"ok": @NO, @"error": [NSString stringWithFormat:@"bridge exception: %@", e.reason] });
     }
 }
+
+__attribute__((visibility("default"), used))
+const char *hd0_issue_token(const char *path) {
+    HDLogEnsure();
+    return HDJSONPath(hd_issue_token, path);
+}
