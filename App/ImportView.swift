@@ -345,7 +345,7 @@ struct ImportView: View {
                 // 按包换身份：返回再点另一个包，详情页状态（安装结果/日志等）
                 // 跟着换新，不串上一个包的；包信息本身走 AppState 当前包。
                 ImportDetailView()
-                    .id(state.packageInfo?.descriptorUUID ?? state.packageDisplayName ?? "none")
+                    .id("\(state.packageInfo?.descriptorUUID ?? "none")|\(state.packageDisplayName ?? "")|\(state.packageData?.count ?? 0)")
             }
             .onChange(of: state.showImportDetail) { _, newValue in
                 // 深景页“设为当前包并去安装”置的旗：跳到壁纸详情页（安装页）去装，消费后清旗，免得回来看又跳一次。
