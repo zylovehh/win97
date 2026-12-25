@@ -53,6 +53,51 @@ public struct DescriptorInstaller {
             )
             try data.write(to: dest)
         }
+        normalizeContainerPrefix(stage: stage, descriptorUUID: info.descriptorUUID)
         return (stage, info.descriptorUUID)
+    }
+
+    /// 目录下载的原生包是整容器拷贝形态：条目挂着
+    /// 「<机型>/Container/Library/Application Support/PRBPosterExtensionDataStore/<代际>/Extensions/com.apple.MercuryPoster/descriptors/<UUID>/…」
+    /// 前缀，描述符不在包根。手动导入的原生包是 descriptors/<UUID> 在根，
+    /// 备料/隧道都按根形态找。根形态没有时，把容器前缀里 descriptors
+    /// 下的全部描述符目录（18pro 有 colorA–D 四个）原样拷到暂存根
+    /// descriptors/ 下，归一成手动导入形态，后面走同一条原样直写路：
+    /// 不改 UUID、不改身份文件。找不到就什么都不做，照旧报错（真坏包）。
+    private func normalizeContainerPrefix(stage: URL, descriptorUUID: String) {
+        let fm = FileManager.default
+        let rootDescriptors = stage.appendingPathComponent("descriptors")
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: rootDescriptors.appendingPathComponent(descriptorUUID).path,
+                         isDirectory: &isDir), isDir.boolValue {
+            return
+        }
+        // 在暂存树里找 descriptors/<descriptorUUID> 目录（跳过 __MACOSX 影子）。
+        guard let enumerator = fm.enumerator(
+            at: stage, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        var nestedParent: URL?
+        for case let url as URL in enumerator {
+            let parts = url.pathComponents
+            if parts.contains("__MACOSX") { continue }
+            guard url.lastPathComponent == descriptorUUID,
+                  parts.count >= 2, parts[parts.count - 2] == "descriptors",
+                  (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            else { continue }
+            nestedParent = url.deletingLastPathComponent()
+            break
+        }
+        guard let nestedParent,
+              let siblings = try? fm.contentsOfDirectory(
+                at: nestedParent, includingPropertiesForKeys: [.isDirectoryKey])
+        else { return }
+        try? fm.createDirectory(at: rootDescriptors, withIntermediateDirectories: true)
+        for sibling in siblings
+        where UUID(uuidString: sibling.lastPathComponent) != nil
+            && (try? sibling.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            let dest = rootDescriptors.appendingPathComponent(sibling.lastPathComponent)
+            if !fm.fileExists(atPath: dest.path) {
+                try? fm.copyItem(at: sibling, to: dest)
+            }
+        }
     }
 }

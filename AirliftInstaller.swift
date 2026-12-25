@@ -418,6 +418,14 @@ public enum AirliftInstaller {
             atPath: descriptorFolder
                 .appendingPathComponent("com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist").path)
         let ext = extensionForDescriptor(descriptorFolder)
+        // 原生判定与备料/导入检查同一口径：建议元数据写着 Mercury 扩展，
+        // 或身份是非数字文本（普通包纯数字编号）。
+        let identityText = (try? String(
+            contentsOf: descriptorFolder.appendingPathComponent(
+                "com.apple.posterkit.provider.descriptor.identifier"),
+            encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let nativeMercury = ext.contains("MercuryPoster")
+            || (!identityText.isEmpty && Int(identityText) == nil)
         let destUUID: String
         if hasSuggestionMetadata || ext.contains("MercuryPoster") {
             // 原生 Mercury 身份是文本查找键，隧道也原样保留、不改号。
@@ -427,28 +435,48 @@ public enum AirliftInstaller {
             randomizeIdentifiers(in: descriptorFolder)
         }
 
-        // 5. 双写：清单第一项就是原来的主目录，失败仍抛错（保持原行为）；
-        // 其余目标逐个收集结果，失败进报告、不抛错、不吞掉。
-        // 原第 6 步、第 8 步那种“现代目录再写一次”的重复写法，已被本双写取代，
-        // 每个目标只写一次，不再重复写同一目录。
-        let targets = dualExtensions(for: ext).map {
+        // 5. 写盘：原生只写 com.apple.MercuryPoster 一个目录（定版，
+        // 不双写）、原 UUID、身份原样；容器包同批多个描述符
+        // （18pro colorA–D，stage 已归一到 descriptors 根）全部写。
+        // 普通包照旧双写：清单第一项主目录失败仍抛错，其余逐个收集。
+        let targetExtensions = nativeMercury
+            ? ["com.apple.MercuryPoster"] : dualExtensions(for: ext)
+        let targets = targetExtensions.map {
             "\(container)/Library/Application Support/PRBPosterExtensionDataStore/\(structVersion)/Extensions/\($0)/descriptors"
+        }
+        var writeJobs: [(folder: URL, uuid: String)] = [(descriptorFolder, destUUID)]
+        if nativeMercury {
+            let descriptorsRoot = stagedDirectory.appendingPathComponent("descriptors")
+            let siblings = (try? FileManager.default.contentsOfDirectory(
+                at: descriptorsRoot, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            for sibling in siblings.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+            where sibling.lastPathComponent != descriptorUUID
+                && UUID(uuidString: sibling.lastPathComponent) != nil
+                && (try? sibling.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                writeJobs.append((sibling, sibling.lastPathComponent))
+            }
+            InstallLog.shared.append(
+                "原生 Mercury 隧道：同批共 \(writeJobs.count) 个描述符，全部原 UUID 只写 Mercury 目录。")
         }
         var injectResults: [InjectResult] = []
         onProgress?("正在写入描述符…", 0.15)
-        for (index, targetParent) in targets.enumerated() {
-            do {
-                try await injectFolder(
-                    folderURL: descriptorFolder, targetParentDir: targetParent,
-                    destName: destUUID, pairingPath: pairingPath)
-                injectResults.append(InjectResult(targetParentDir: targetParent, ok: true, error: nil))
-            } catch {
-                if index == 0 {
-                    throw error
+        var writeIndex = 0
+        for job in writeJobs {
+            for targetParent in targets {
+                do {
+                    try await injectFolder(
+                        folderURL: job.folder, targetParentDir: targetParent,
+                        destName: job.uuid, pairingPath: pairingPath)
+                    injectResults.append(InjectResult(targetParentDir: targetParent, ok: true, error: nil))
+                } catch {
+                    if writeIndex == 0 {
+                        throw error
+                    }
+                    injectResults.append(InjectResult(targetParentDir: targetParent, ok: false, error: "\(error)"))
                 }
-                injectResults.append(InjectResult(targetParentDir: targetParent, ok: false, error: "\(error)"))
+                writeIndex += 1
+                onProgress?("正在写入描述符…", 0.15 + 0.175 * Double(writeIndex))
             }
-            onProgress?("正在写入描述符…", 0.15 + 0.175 * Double(index + 1))
         }
 
         // 6. 写偏好，让 PosterBoard 重载描述符、重置文件保护（键与路径均不动）。
@@ -466,10 +494,14 @@ public enum AirliftInstaller {
         //    通道不可用时结果里 channel 记 unavailable，页面不得写成“描述符缺失”。
         var verifyResults: [VerifyResult] = []
         onProgress?("正在读回核对…", 0.65)
-        for (index, targetParent) in targets.enumerated() {
-            verifyResults.append(await verifyDescriptor(
-                targetParentDir: targetParent, destName: destUUID, pairingPath: pairingPath))
-            onProgress?("正在读回核对…", 0.65 + 0.05 * Double(index + 1))
+        var verifyIndex = 0
+        for job in writeJobs {
+            for targetParent in targets {
+                verifyResults.append(await verifyDescriptor(
+                    targetParentDir: targetParent, destName: job.uuid, pairingPath: pairingPath))
+                verifyIndex += 1
+                onProgress?("正在读回核对…", 0.65 + 0.05 * Double(verifyIndex))
+            }
         }
 
         // 9. 登记（阶段 C）：把这次安装记进 App 自己的 ManagedPosterBoard 账本。
@@ -477,7 +509,7 @@ public enum AirliftInstaller {
         //    显示名从暂存的 contents 目录里找 <名>.wallpaper，找不到就用描述符 UUID。
         //    paths 记两个目标目录的完整落地路径（目标父目录 + 描述符 UUID）。
         let wallpaperName = discoverWallpaperName(in: descriptorFolder) ?? destUUID
-        let installedPaths = targets.map { "\($0)/\(destUUID)" }
+        let installedPaths = writeJobs.flatMap { job in targets.map { "\($0)/\(job.uuid)" } }
         let registration = ManagedPosterBoard.recordInstallation(
             descriptorUUID: destUUID,
             installedPaths: installedPaths,

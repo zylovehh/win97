@@ -184,7 +184,12 @@ final class AppState: ObservableObject {
         let stale = preparedRecord
         preparedRecord = nil
         preparedLock.unlock()
-        if let stale { try? FileManager.default.removeItem(at: stale.stage.dir) }
+        if let stale {
+            try? FileManager.default.removeItem(at: stale.stage.dir)
+            for extra in stale.stage.extraNativeDirs {
+                try? FileManager.default.removeItem(at: extra)
+            }
+        }
         var stored = data
         if !ZyLoveCrypto.isZyLove(data) {
             do {
@@ -251,6 +256,9 @@ final class AppState: ObservableObject {
             // 只在包没被换掉时记账：用户中途换了包，这份备料作废。
             guard self.packageData == working else {
                 try? FileManager.default.removeItem(at: stage.dir)
+                for extra in stage.extraNativeDirs {
+                    try? FileManager.default.removeItem(at: extra)
+                }
                 return
             }
             preparedLock.lock()

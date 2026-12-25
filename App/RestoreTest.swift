@@ -563,6 +563,10 @@ enum RestoreTest {
         /// 原生 Mercury 包：身份是文本查找键（如 v6x.colorB），
         /// 不改号、不删身份文件、原样只写 Mercury 目录。
         var isNativeMercury: Bool = false
+        /// 原生容器包里同批的其余描述符（目录下载 18pro 有 colorA–D
+        /// 四个，主描述符之外三个在这）：原 UUID、原样、只写 Mercury。
+        var extraNativeDirs: [URL] = []
+        var extraNativeUUIDs: [String] = []
     }
 
     /// 认原生 Mercury 包：建议元数据里写着 Mercury 扩展，
@@ -618,9 +622,37 @@ enum RestoreTest {
         if nativeMercury {
             // 原生包整套原样：不挪 userInfo、不改号改名、不补深景配置、
             // 不删建议元数据、不做 Collections 规范化，颜色标识全保留。
+            // 容器形态归一后 descriptors 下可能同批多个原生描述符
+            // （18pro colorA–D）：其余的也逐个拷副本备好，安装时
+            // 全部原 UUID 原样只写 Mercury 目录，一个不落。
+            var extraDirs: [URL] = []
+            var extraUUIDs: [String] = []
+            let descriptorsRoot = stage.appendingPathComponent("descriptors")
+            let siblings = (try? fm.contentsOfDirectory(
+                at: descriptorsRoot, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            for sibling in siblings.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+            where sibling.lastPathComponent != descriptorUUID
+                && UUID(uuidString: sibling.lastPathComponent) != nil
+                && (try? sibling.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                && isNativeMercuryDescriptor(sibling) {
+                let extraCopy = fm.temporaryDirectory
+                    .appendingPathComponent("win97-desc-\(UUID().uuidString)")
+                do {
+                    try fm.copyItem(at: sibling, to: extraCopy)
+                    extraDirs.append(extraCopy)
+                    extraUUIDs.append(sibling.lastPathComponent)
+                } catch {
+                    log("备料：同批原生描述符 \(sibling.lastPathComponent) 拷副本失败：\(error.localizedDescription)")
+                }
+            }
+            if !extraUUIDs.isEmpty {
+                log("备料：同批原生描述符共 \(extraUUIDs.count + 1) 个，全部原样直写。")
+            }
             log("备料完成（原生原样）。")
             return PreparedStage(dir: copyDir, uuid: descriptorUUID,
-                                 numericId: numericId, isNativeMercury: true)
+                                 numericId: numericId, isNativeMercury: true,
+                                 extraNativeDirs: extraDirs,
+                                 extraNativeUUIDs: extraUUIDs)
         }
         // V1.12：userInfo 必须在 versions/1/contents 根层（系统标准位置，
         // 朋友可用包和参照树都是；一部分 -static 包塞在壁纸目录里，系统
@@ -1012,10 +1044,14 @@ enum RestoreTest {
         let descriptorUUID: String
         var ownsCopyDir = true
         var nativeMercury = false
+        var extraNativeDirs: [URL] = []
+        var extraNativeUUIDs: [String] = []
         if let prep = preparedStage {
             copyDir = prep.dir
             descriptorUUID = prep.uuid
             nativeMercury = prep.isNativeMercury
+            extraNativeDirs = prep.extraNativeDirs
+            extraNativeUUIDs = prep.extraNativeUUIDs
             ownsCopyDir = false
             InstallLog.shared.append("备料直接用（\(elapsed())）：导入时已解包改号补配置，安装只差写盘。")
         } else {
@@ -1025,6 +1061,8 @@ enum RestoreTest {
                 copyDir = prepared.dir
                 descriptorUUID = prepared.uuid
                 nativeMercury = prepared.isNativeMercury
+                extraNativeDirs = prepared.extraNativeDirs
+                extraNativeUUIDs = prepared.extraNativeUUIDs
             } catch let error as TendiesPackage.Error {
                 switch error {
                 case .notATendiesPackage:
@@ -1038,7 +1076,12 @@ enum RestoreTest {
                 }
             }
         }
-        defer { if ownsCopyDir { try? fm.removeItem(at: copyDir) } }
+        defer {
+            if ownsCopyDir {
+                try? fm.removeItem(at: copyDir)
+                for extra in extraNativeDirs { try? fm.removeItem(at: extra) }
+            }
+        }
 
         // 3. 只写一个目录：主扩展 descriptors/<全新随机UUID>（V2.7，Camlo/
         //    Placard 同款：每次装都起全新随机大写 UUID 当文件夹名，不用包里
@@ -1061,32 +1104,56 @@ enum RestoreTest {
         let targetExtensions = nativeMercury
             ? [PosterBoard.mercuryExtension]
             : [PosterBoard.collectionsExtension]
-        let targetDirs = targetExtensions.map {
-            storeBase + "/Extensions/\($0)/descriptors/\(installUUID)"
+        // 写盘清单：普通包一个描述符；原生容器包同批多个（18pro
+        // colorA–D）全部原 UUID 原样只写 Mercury 目录。
+        var writeJobs: [(source: URL, uuid: String)] = [(copyDir, installUUID)]
+        if nativeMercury {
+            for (dir, uuid) in zip(extraNativeDirs, extraNativeUUIDs) {
+                writeJobs.append((dir, uuid))
+            }
+        }
+        let targetDirs = writeJobs.flatMap { job in
+            targetExtensions.map {
+                storeBase + "/Extensions/\($0)/descriptors/\(job.uuid)"
+            }
         }
         let targetDir = targetDirs[0]
         InstallLog.shared.append(nativeMercury
-            ? "原生 Mercury 直刷：原 UUID \(installUUID) 只写 Mercury 目录，不改号。"
+            ? "原生 Mercury 直刷：原 UUID \(installUUID) 只写 Mercury 目录，不改号（同批共 \(writeJobs.count) 个描述符）。"
             : "安装文件夹 UUID：\(installUUID)（包里原 UUID \(descriptorUUID) 只当映射键，不直接落盘）。")
         // 旧目录不清在前面：直写已改成「暂存校验+原子改名」（参照做法），
         // 校验过了才整体换新——写失败时老版本原地不动，不会装没装成还把旧的毁了。
-        for (index, dir) in targetDirs.enumerated() {
-            do {
-                try directWriteDir(sourceDir: copyDir.path, targetDir: dir,
-                                   log: { InstallLog.shared.append("\($0)") })
-            } catch {
-                if index == 0 {
-                    throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+        var writeIndex = 0
+        for job in writeJobs {
+            for ext in targetExtensions {
+                let dir = storeBase + "/Extensions/\(ext)/descriptors/\(job.uuid)"
+                do {
+                    try directWriteDir(sourceDir: job.source.path, targetDir: dir,
+                                       log: { InstallLog.shared.append("\($0)") })
+                } catch {
+                    if writeIndex == 0 {
+                        throw StepError(step: "写描述符", detail: "描述符直写没成：\(error.localizedDescription)")
+                    }
+                    InstallLog.shared.append("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
                 }
-                InstallLog.shared.append("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
+                writeIndex += 1
             }
         }
         report["descriptors"] = targetDirs.map { ["target": $0, "ok": true] }
 
         // 写后核验（既定规矩）：重新枚举落地的目录，数对上了才报「已核验」；
         // 对不上只说「已写入、未确认显示」，不把话说满。
-        let sourceStats = Self.directoryStats(at: copyDir)
-        let landedStats = Self.directoryStats(at: URL(fileURLWithPath: targetDir))
+        var sourceStats = (fileCount: 0, totalBytes: 0)
+        var landedStats = (fileCount: 0, totalBytes: 0)
+        for job in writeJobs {
+            let s = Self.directoryStats(at: job.source)
+            sourceStats.fileCount += s.fileCount
+            sourceStats.totalBytes += s.totalBytes
+            let l = Self.directoryStats(at: URL(fileURLWithPath:
+                storeBase + "/Extensions/\(targetExtensions[0])/descriptors/\(job.uuid)"))
+            landedStats.fileCount += l.fileCount
+            landedStats.totalBytes += l.totalBytes
+        }
         let verified = landedStats == sourceStats && landedStats.fileCount > 0
         if verified {
             InstallLog.shared.append(
@@ -1110,6 +1177,19 @@ enum RestoreTest {
             storeVersion: writeGeneration, method: "no-pairing",
             verified: verified, date: Date(),
             packageName: displayName, buildNumber: systemBuildNumber()))
+        // 同批原生描述符逐个记回执，管理页能按路径删干净。
+        if nativeMercury {
+            for (dir, uuid) in zip(extraNativeDirs, extraNativeUUIDs) {
+                let stats = Self.directoryStats(at: dir)
+                InstallReceiptStore.record(InstallReceipt(
+                    descriptorUUID: uuid,
+                    targetPath: storeBase + "/Extensions/\(PosterBoard.mercuryExtension)/descriptors/\(uuid)",
+                    fileCount: stats.fileCount, totalBytes: Int64(stats.totalBytes),
+                    storeVersion: writeGeneration, method: "no-pairing",
+                    verified: verified, date: Date(),
+                    packageName: displayName, buildNumber: systemBuildNumber()))
+            }
+        }
 
         // 4. 刷新组合拳（V2.7，Camlo refreshGalleryCacheNonDestructive 同款，
         //    逃逸还开着的时候做）：①清 GalleryCache 内容（只清缓存、不动

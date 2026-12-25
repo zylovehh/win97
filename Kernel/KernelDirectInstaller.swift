@@ -143,38 +143,66 @@ enum KernelDirectInstaller {
         // 5. 备料（复用 RestoreTest 的备料：解包→拷副本→改号→补配置）
         progress("正在准备壁纸…", 0.55)
         let prepared = try RestoreTest.prepareDescriptorCopy(packageData: packageData)
-        defer { try? fm.removeItem(at: prepared.dir) }
+        defer {
+            try? fm.removeItem(at: prepared.dir)
+            for extra in prepared.extraNativeDirs { try? fm.removeItem(at: extra) }
+        }
 
         // 6. 直写（暂存校验 + 原子改名，写失败老版本原地不动）
         progress("正在写描述符…", 0.70)
         let writeGeneration = RestoreTest.chooseWriteGeneration(container: container)
         let storeBase = container + PosterBoard.storePath(writeGeneration)
-        // 原生 Mercury 双写 Mercury 两目录、原 UUID；普通包只写 Collections。
+        // 原生 Mercury 只写 Mercury 一个目录、原 UUID、身份原样；
+        // 容器包同批多个描述符（18pro colorA–D）全部原样写；
+        // 普通包只写 Collections。
         let targetExtensions = prepared.isNativeMercury
             ? [PosterBoard.mercuryExtension]
             : [PosterBoard.collectionsExtension]
-        let targetDirs = targetExtensions.map {
-            storeBase + "/Extensions/\($0)/descriptors/\(prepared.uuid)"
+        var writeJobs: [(source: URL, uuid: String)] = [(prepared.dir, prepared.uuid)]
+        if prepared.isNativeMercury {
+            for (dir, uuid) in zip(prepared.extraNativeDirs, prepared.extraNativeUUIDs) {
+                writeJobs.append((dir, uuid))
+            }
+            log("原生 Mercury 通用/内核：同批共 \(writeJobs.count) 个描述符，全部原 UUID 只写 Mercury 目录。")
+        }
+        let targetDirs = writeJobs.flatMap { job in
+            targetExtensions.map {
+                storeBase + "/Extensions/\($0)/descriptors/\(job.uuid)"
+            }
         }
         let targetDir = targetDirs[0]
-        for (index, dir) in targetDirs.enumerated() {
-            do {
-                try RestoreTest.directWriteDir(sourceDir: prepared.dir.path, targetDir: dir,
-                                               log: { log($0) })
-            } catch {
-                if index == 0 {
-                    rollbackDescriptor(targetDir: dir, backupURL: backupURL, log: log)
-                    throw RestoreTest.StepError(step: "写盘",
-                                    detail: "\(tag)：描述符直写没成：\(error.localizedDescription)")
+        var writeIndex = 0
+        for job in writeJobs {
+            for ext in targetExtensions {
+                let dir = storeBase + "/Extensions/\(ext)/descriptors/\(job.uuid)"
+                do {
+                    try RestoreTest.directWriteDir(sourceDir: job.source.path, targetDir: dir,
+                                                   log: { log($0) })
+                } catch {
+                    if writeIndex == 0 {
+                        rollbackDescriptor(targetDir: dir, backupURL: backupURL, log: log)
+                        throw RestoreTest.StepError(step: "写盘",
+                                        detail: "\(tag)：描述符直写没成：\(error.localizedDescription)")
+                    }
+                    log("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
                 }
-                log("补充目录没写成（\(dir)）：\(error.localizedDescription)，主目录已写好。")
+                writeIndex += 1
             }
         }
         report["descriptors"] = targetDirs.map { ["target": $0, "ok": true] }
 
         // 7. 写后核验 + 回执
-        let sourceStats = RestoreTest.directoryStats(at: prepared.dir)
-        let landedStats = RestoreTest.directoryStats(at: URL(fileURLWithPath: targetDir))
+        var sourceStats = (fileCount: 0, totalBytes: 0)
+        var landedStats = (fileCount: 0, totalBytes: 0)
+        for job in writeJobs {
+            let s = RestoreTest.directoryStats(at: job.source)
+            sourceStats.fileCount += s.fileCount
+            sourceStats.totalBytes += s.totalBytes
+            let l = RestoreTest.directoryStats(at: URL(fileURLWithPath:
+                storeBase + "/Extensions/\(targetExtensions[0])/descriptors/\(job.uuid)"))
+            landedStats.fileCount += l.fileCount
+            landedStats.totalBytes += l.totalBytes
+        }
         let verified = landedStats == sourceStats && landedStats.fileCount > 0
         report["verified"] = verified
         if verified {
