@@ -173,6 +173,26 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
         }
     }
 
+    /// 是不是系统 App：包名以 com.apple. 开头（引擎没给系统标记，
+    /// 这是系统 App 的统一包名前缀）。崩溃日志没包名，不算系统 App。
+    static func isSystemApp(_ item: WQCacheItem) -> Bool {
+        item.bundleID?.hasPrefix("com.apple.") ?? false
+    }
+
+    /// 普通 App 行（搜索过滤后）：照常列在主列表。
+    var visibleNormalItems: [WQCacheItem] {
+        visibleOtherItems.filter { !Self.isSystemApp($0) }
+    }
+
+    /// 系统 App 行（搜索过滤后）：单独折叠分组，默认折起，不混主列表。
+    var visibleSystemItems: [WQCacheItem] {
+        visibleOtherItems.filter { Self.isSystemApp($0) }
+    }
+
+    /// 用户在展开的系统分组里亲手勾上的系统 App（包名记账）：
+    /// 引擎自动勾的、或全选带上的，都不算，清理不误伤系统 App。
+    private var manualSystemSelection: Set<String> = []
+
     var ownRowVisible: Bool {
         query.isEmpty || "壁纸匣".localizedCaseInsensitiveContains(query.lowercased())
     }
@@ -246,6 +266,15 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
         scanBytes = engine.scanBytes
         lastScanned = engine.lastScanned
         persistenceFailed = engine.persistenceFailed
+        // 系统 App 不自动勾：引擎扫完默认勾上的系统行先摘掉，
+        // 只有用户展开系统分组亲手勾的才留，清理口径不误伤系统 App。
+        for item in items where Self.isSystemApp(item) {
+            if let id = item.bundleID, manualSystemSelection.contains(id) {
+                item.selected = true
+            } else {
+                item.selected = false
+            }
+        }
         ownEngineItem = items.first { $0.bundleID == ownBundleID }
         // 自己那行的勾选跟四项走（四项有勾就当整行勾了，确认框和页脚才算得对）。
         ownEngineItem?.selected = ownAnySelected
@@ -259,7 +288,9 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
     // MARK: 选择
 
     func setAllSelected(_ selected: Bool) {
-        for item in visibleOtherItems where !item.limited {
+        // 全选只管普通 App：系统 App 在折叠分组里，全选不带上它，
+        // 免得没看见就清了系统 App；系统 App 要清，展开后逐个勾。
+        for item in visibleNormalItems where !item.limited {
             item.selected = selected
         }
         // 自己那行被搜索藏起来时不跟着动（只对看得见的行全选/全不选）。
@@ -267,6 +298,19 @@ final class CacheCleanerModel: NSObject, ObservableObject, WQCacheEngineDelegate
             for i in ownItems.indices { ownItems[i].selected = selected }
         }
         ownEngineItem?.selected = ownAnySelected
+    }
+
+    /// 点一行勾选/取消：系统 App 记账亲手勾的，引擎刷新时不被摘掉，
+    /// 取消勾选也记账摘除。普通 App 直接翻转，跟原来一样。
+    func toggleItem(_ item: WQCacheItem) {
+        item.selected.toggle()
+        if Self.isSystemApp(item), let id = item.bundleID {
+            if item.selected {
+                manualSystemSelection.insert(id)
+            } else {
+                manualSystemSelection.remove(id)
+            }
+        }
     }
 
     func toggleOwnItem(_ id: String) {
@@ -393,9 +437,17 @@ struct CacheCleanerView: View {
     @StateObject private var model = CacheCleanerModel()
     /// 扫描日志展开状态（V2.9.2，默认收起）。
     @State private var showScanLog = false
+    /// 系统 App 分组展开状态：默认折起，点分组头展开。
+    @State private var systemExpanded = false
 
     var body: some View {
-        ScrollView {
+        // 扫描/清理两按钮并排固定在顶部吸顶，不跟着列表滑；
+        // 下面才是滚动区，列表在按钮下边滚，不被按钮遮挡。
+        VStack(spacing: 10) {
+            actionButtonRow
+                .padding(.horizontal)
+                .padding(.top, 10)
+            ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 // 搜索框。
                 HStack(spacing: 8) {
@@ -409,29 +461,6 @@ struct CacheCleanerView: View {
 
                 // 汇总卡。
                 summaryCard
-
-                // 扫描按钮：点了才扫，没扫之前列表是空的。
-                Button {
-                    model.startScan()
-                } label: {
-                    HStack(spacing: 8) {
-                        if model.scanning {
-                            ProgressView().tint(.white).controlSize(.small)
-                            Text("正在扫描…")
-                        } else {
-                            Image(systemName: "magnifyingglass")
-                            Text(model.scanStarted ? "重新扫描" : "扫描")
-                        }
-                    }
-                    .font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(model.scanning ? Color.gray.opacity(0.4)
-                                : ThemeManager.shared.accentColor,
-                                in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(PolishPressStyle())
-                .disabled(model.scanning || model.cleaning)
 
                 // 列表头：个数 + 全选/全不选。
                 HStack {
@@ -450,13 +479,46 @@ struct CacheCleanerView: View {
                     if model.ownRowVisible {
                         ownRow
                     }
-                    ForEach(model.visibleOtherItems, id: \.self) { item in
+                    ForEach(model.visibleNormalItems, id: \.self) { item in
                         Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
                         appRow(item)
                     }
                 }
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+
+                // 系统 App 单独折叠分组：默认折起，不和普通 App 混一列；
+                // 展开后行照常能看能勾（受限的照样弹说明），清理只清亲手勾的。
+                // 搜索时自动展开，免得搜到了还藏着。
+                if !model.visibleSystemItems.isEmpty {
+                    VStack(spacing: 0) {
+                        Button {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                                systemExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("系统 App").font(.headline)
+                                Text("\(model.visibleSystemItems.count) 个 · \(wqSizeText(model.visibleSystemItems.reduce(0) { $0 + $1.bytes }))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Image(systemName: systemGroupExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PolishPressStyle())
+                        if systemGroupExpanded {
+                            ForEach(model.visibleSystemItems, id: \.self) { item in
+                                Divider().background(Color.white.opacity(0.08)).padding(.leading, 14)
+                                appRow(item)
+                            }
+                        }
+                    }
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1), lineWidth: 1))
+                }
 
                 // 页脚说明（WQ 原话，按当前勾选算）。
                 if !model.footerText.isEmpty {
@@ -475,20 +537,6 @@ struct CacheCleanerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 }
-
-                // 清理按钮。
-                Button {
-                    model.showConfirm = true
-                } label: {
-                    Text("清理选中（\(model.selectedCount) 项，\(wqSizeText(model.selectedBytes))）")
-                        .font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(model.cleanDisabled ? Color.gray.opacity(0.4) : Color.red,
-                                    in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(PolishPressStyle())
-                .disabled(model.cleanDisabled)
 
                 if model.persistenceFailed {
                     Text("扫描结果未能保存，重新扫描即可恢复。")
@@ -521,8 +569,9 @@ struct CacheCleanerView: View {
                 }
             }
             .padding()
+            }
+            .refreshable { model.refresh() }
         }
-        .refreshable { model.refresh() }
         .background(AppBackgroundView())
         .navigationTitle("扫描")
         .navigationBarTitleDisplayMode(.inline)
@@ -546,6 +595,53 @@ struct CacheCleanerView: View {
             if model.cleaning {
                 cleaningOverlay
             }
+        }
+    }
+
+    /// 系统分组实际展开没：手动展开，或正在搜索（搜到系统 App 别藏着）。
+    private var systemGroupExpanded: Bool {
+        systemExpanded || !model.query.isEmpty
+    }
+
+    /// 顶部吸顶双按钮：扫描和清理并排一行，各占一半，固定不随列表滑。
+    private var actionButtonRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                model.startScan()
+            } label: {
+                HStack(spacing: 6) {
+                    if model.scanning {
+                        ProgressView().tint(.white).controlSize(.small)
+                        Text("正在扫描…")
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                        Text(model.scanStarted ? "重新扫描" : "扫描")
+                    }
+                }
+                .font(.headline).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(model.scanning ? Color.gray.opacity(0.4)
+                            : ThemeManager.shared.accentColor,
+                            in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(PolishPressStyle())
+            .disabled(model.scanning || model.cleaning)
+
+            Button {
+                model.showConfirm = true
+            } label: {
+                Text("清理选中（\(model.selectedCount) 项，\(wqSizeText(model.selectedBytes))）")
+                    .font(.headline).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(model.cleanDisabled ? Color.gray.opacity(0.4) : Color.red,
+                                in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(PolishPressStyle())
+            .disabled(model.cleanDisabled)
         }
     }
 
@@ -663,7 +759,7 @@ struct CacheCleanerView: View {
             if item.limited {
                 model.showLimitedAlert = true
             } else {
-                item.selected.toggle()
+                model.toggleItem(item)
             }
         } label: {
             HStack(spacing: 12) {
