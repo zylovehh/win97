@@ -1507,7 +1507,7 @@ struct CatalogView: View {
         let toggled = CatalogItem(
             id: live.id, title: live.title, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device)
+            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
         let newItems = store.items.map { $0.id == item.id ? toggled : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -1807,7 +1807,9 @@ private struct CatalogCard: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                // 左上下载次数药丸：有次数显示「↓ 次数」，0 次显示「新上架」。
+                // 左上药丸：有次数显示「↓ 次数」；0 次且最近 7 天上架才显示
+                // 「新上架」；旧的 0 次左上空白，不显药丸。
+                if downloadCount > 0 || item.isNewArrival {
                 Text(downloadCount > 0 ? "↓ \(downloadCount)" : "新上架")
                     .font(.system(size: compact ? 10 : 12, weight: .semibold))
                     .foregroundStyle(.white)
@@ -1816,6 +1818,7 @@ private struct CatalogCard: View {
                     .background(.black.opacity(0.45), in: Capsule())
                     .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
                     .accessibilityLabel(downloadCount > 0 ? "下载 \(downloadCount) 次" : "新上架")
+                }
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
@@ -2801,7 +2804,8 @@ private struct AddWallpaperView: View {
                 thumbnailURL: thumbnailURL,
                 previewURL: previewURL,
                 packageURL: CatalogStore.wallpapersRawBase + "\(id).tendies",
-                pinned: false, downloads: 0, device: device, uuid: descriptorUUID)
+                pinned: false, downloads: 0, device: device, uuid: descriptorUUID,
+                createdAt: Date().timeIntervalSince1970)
             // 新传的放第一个非置顶位置（置顶后面、其他旧条目前面），不再追加到最后。
             var updatedItems = store.items
             let insertAt = updatedItems.firstIndex(where: { !$0.pinned }) ?? updatedItems.endIndex
@@ -3062,7 +3066,7 @@ private struct ReplaceVideoView: View {
             let updated = CatalogItem(
                 id: live.id, title: live.title, tags: live.tags,
                 thumbnailURL: videoURL, previewURL: videoURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             // 新文件已传上去、目录表已指向新名，再删旧的预览文件（只删这张的
@@ -3930,7 +3934,7 @@ private struct RenameView: View {
         let updated = CatalogItem(
             id: live.id, title: newTitle, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -4036,7 +4040,7 @@ private struct RetagView: View {
         let updated = CatalogItem(
             id: live.id, title: live.title, tags: parsedTags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -4383,7 +4387,8 @@ struct BatchImportView: View {
                     id: id, title: title.isEmpty ? item.fileName : title, tags: finalTags,
                     thumbnailURL: thumbnailURL, previewURL: previewURL,
                     packageURL: CatalogStore.wallpapersRawBase + "\(id).tendies",
-                    pinned: false, downloads: 0, device: device, uuid: item.descriptorUUID))
+                    pinned: false, downloads: 0, device: device, uuid: item.descriptorUUID,
+                    createdAt: Date().timeIntervalSince1970))
                 items[index].status = .done
                 doneCount += 1
             } catch {
@@ -4930,7 +4935,7 @@ private struct EditWallpaperView: View {
             let updated = CatalogItem(
                 id: live.id, title: title.trimmingCharacters(in: .whitespaces), tags: parsedTags,
                 thumbnailURL: thumbnailURL, previewURL: previewURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             if let newVideoName {

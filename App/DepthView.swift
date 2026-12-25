@@ -891,9 +891,13 @@ private struct DownloadRankingView: View {
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(store.effectiveDownloads(item) > 0
-                             ? "↓ \(store.effectiveDownloads(item))" : "新上架")
-                            .font(.subheadline.weight(.semibold))
+                        // 口径同卡片：有次数显次数，0 次且最近 7 天上架才显
+                        // 「新上架」，旧的 0 次空白。
+                        if store.effectiveDownloads(item) > 0 || item.isNewArrival {
+                            Text(store.effectiveDownloads(item) > 0
+                                 ? "↓ \(store.effectiveDownloads(item))" : "新上架")
+                                .font(.subheadline.weight(.semibold))
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)

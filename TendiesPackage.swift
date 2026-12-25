@@ -1045,10 +1045,62 @@ public enum TendiesPackage {
         return (openTag as NSString).replacingCharacters(in: m.range, with: "name=\"\(newName)\"")
     }
 
+    /// 系统原生容器包的包信息：没有壁纸清单，靠原生标记认。
+    /// 标记三选一：条目路径带系统环境扩展名、建议元数据里写着
+    /// 系统环境扩展、描述符身份是非数字文本（普通包纯数字编号）。
+    /// 都没有就返回 nil，调用方按真坏包报错，普通包检查不放松。
+    /// 描述符 UUID 从路径 descriptors/<UUID>/ 那段取（容器前缀多长都行），
+    /// 取不到就用身份文本兜底，详情页名称/描述符都有得显示。
+    private static func nativePackageInfo(entries: [String], zipData: Data, zip: ZipEditing) -> TendiesPackageInfo? {
+        var identity = ""
+        for path in entries where path.hasSuffix("descriptor.identifier") {
+            if let data = try? zip.readEntry(path, in: zipData),
+               let text = String(data: data, encoding: .utf8) {
+                identity = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        var isNative = entries.contains { $0.contains("MercuryPoster") }
+        if !isNative, !identity.isEmpty, Int(identity) == nil { isNative = true }
+        if !isNative {
+            for path in entries where path.hasSuffix("identifierURL.suggestionMetadata.plist") {
+                if let data = try? zip.readEntry(path, in: zipData),
+                   let text = String(data: data, encoding: .isoLatin1),
+                   text.contains("MercuryPoster") { isNative = true; break }
+            }
+        }
+        guard isNative else { return nil }
+        var descriptorUUID = identity
+        for path in entries {
+            let parts = path.split(separator: "/").map(String.init)
+            if let index = parts.firstIndex(of: "descriptors"), index + 1 < parts.count,
+               parts[index + 1].count == 36 {
+                descriptorUUID = parts[index + 1]
+                break
+            }
+        }
+        return TendiesPackageInfo(
+            descriptorUUID: descriptorUUID.isEmpty ? "系统原生壁纸" : descriptorUUID,
+            wallpaperDirectory: "系统原生壁纸",
+            backgroundFile: nil, floatingFile: nil, foregroundFile: nil,
+            layerFiles: [], hasRenderingConfiguration: false,
+            floatingHasClownfishPrefix: false)
+    }
+
     /// 检查已解密的标准 zip 包。
     public static func inspectPlaintextZip(_ zipData: Data, zip: ZipEditing) throws -> TendiesPackageInfo {
         let entries = try zip.listEntries(in: zipData)
         guard let plistPath = entries.first(where: { $0.hasSuffix(".wallpaper/Wallpaper.plist") }) else {
+            // 系统原生容器包（16/17pro/18pro 那种）：没有壁纸清单
+            // （Wallpaper.plist），画面由系统引擎按颜色标识现渲染，
+            // 本来就不该走清单检查。认出原生标记就直接给包信息，
+            // 不再报「找不到壁纸清单」、详情页也不再误显「还没选包」。
+            // 原生标记（跟封面/深景入口同一口径）：路径或建议元数据里
+            // 有系统环境扩展名，或描述符身份是非数字文本
+            // （普通包是纯数字编号）。没有原生标记的真坏包照样报错。
+            if let native = nativePackageInfo(entries: entries, zipData: zipData, zip: zip) {
+                return native
+            }
             // 系统动态壁纸包：descriptors/<UUID>/versions/1/contents/ 下只有配置，没有 .wallpaper。
             if let any = entries.first(where: { $0.hasPrefix("descriptors/") && $0.contains("/versions/") && $0.contains("/contents/") }) {
                 let parts = any.split(separator: "/").map(String.init)
@@ -1064,11 +1116,15 @@ public enum TendiesPackage {
             throw Error.missingWallpaperPlist
         }
         // 路径形如 descriptors/<UUID>/versions/1/contents/<名>.wallpaper/Wallpaper.plist
+        // 容器格式（原机整包拷贝）前面还挂着 Container/… 前缀：描述符段
+        // 不在开头也认，按 descriptors 后面那段取 UUID，不再误报找不到目录。
         let parts = plistPath.split(separator: "/")
-        guard parts.count >= 6, parts[0] == "descriptors" else {
+        guard parts.count >= 6,
+              let descriptorIndex = parts.firstIndex(of: "descriptors"),
+              descriptorIndex + 1 < parts.count else {
             throw Error.missingWallpaperDirectory
         }
-        let uuid = String(parts[1])
+        let uuid = String(parts[descriptorIndex + 1])
         // V1.46 修回归（构建 #381 后用户报「图层全是无/空壳」）：原来
         // wallpaperDir 取 parts[3..<count-1]，把 "1/contents" 又带了一遍，
         // 拼出的前缀变成 …/1/contents/1/contents/<名>.wallpaper/，按它找层

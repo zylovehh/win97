@@ -30,9 +30,20 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
     /// 同名可能是不同包、不同名可能是同一个包，只比名字会认错。
     /// 老目录表没有这字段时为 nil，比不上就跳过，不拦着用。
     let uuid: String?
+    /// 上架时间（秒级时间戳）：管理员在 App 内上传时自动写入。
+    /// 老目录表没有这字段时为 nil——不知道上架时间就不标「新上架」，
+    /// 不拿下载数 0 冒充新（build54 全目录 0 次、全标新上架就是这么来的）。
+    let createdAt: Double?
+
+    /// 最近 7 天内上架才算新：没上架时间、或上架超过 7 天，都不算。
+    var isNewArrival: Bool {
+        guard let createdAt, createdAt > 0 else { return false }
+        let age = Date().timeIntervalSince1970 - createdAt
+        return age >= -86_400 && age <= 7 * 86_400
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, tags, pinned, downloads, device, uuid
+        case id, title, tags, pinned, downloads, device, uuid, createdAt, addedAt, created, date
         case thumbnailURL = "thumbnail"
         case previewURL = "preview"
         case packageURL = "package"
@@ -52,6 +63,26 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
         downloads = try c.decodeIfPresent(Int.self, forKey: .downloads) ?? 0
         device = try c.decodeIfPresent(String.self, forKey: .device) ?? "iphone"
         uuid = try c.decodeIfPresent(String.self, forKey: .uuid)
+        // 上架时间认几种写法：createdAt/addedAt/created/date，数字（秒或毫秒
+        // 时间戳）或 ISO8601 字符串都行；都没有就是 nil，不编造日期。
+        createdAt = Self.decodeCreatedAt(c)
+    }
+
+    private static func decodeCreatedAt(_ c: KeyedDecodingContainer<CodingKeys>) -> Double? {
+        for key in [CodingKeys.createdAt, .addedAt, .created, .date] {
+            if let value = try? c.decodeIfPresent(Double.self, forKey: key), value > 0 {
+                // 毫秒时间戳（13 位）换算成秒。
+                return value > 10_000_000_000 ? value / 1000 : value
+            }
+            if let text = try? c.decodeIfPresent(String.self, forKey: key), !text.isEmpty {
+                if let value = Double(text), value > 0 {
+                    return value > 10_000_000_000 ? value / 1000 : value
+                }
+                let iso = ISO8601DateFormatter()
+                if let date = iso.date(from: text) { return date.timeIntervalSince1970 }
+            }
+        }
+        return nil
     }
 
     /// 链接编码：中文等非英文字符转成百分号编码，已编码的不重复编。
@@ -62,7 +93,7 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
     }
 
     /// 管理员改目录时直接拼一张新卡（改置顶、增加都用这个，不走解码）。
-    init(id: String, title: String, tags: [String], thumbnailURL: String, previewURL: String, packageURL: String, pinned: Bool, downloads: Int, device: String = "iphone", uuid: String? = nil) {
+    init(id: String, title: String, tags: [String], thumbnailURL: String, previewURL: String, packageURL: String, pinned: Bool, downloads: Int, device: String = "iphone", uuid: String? = nil, createdAt: Double? = nil) {
         self.id = id
         self.title = title
         self.tags = tags
@@ -73,6 +104,7 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
         self.downloads = downloads
         self.device = device
         self.uuid = uuid
+        self.createdAt = createdAt
     }
 }
 
@@ -802,6 +834,8 @@ final class CatalogStore: ObservableObject {
                  "device": item.device]
             // 有描述符 UUID 才写进表：老条目没这字段就留空，不硬塞。
             if let uuid = item.uuid { dict["uuid"] = uuid }
+            // 上架时间同理：有才写，推表时不把已有的上架时间弄丢。
+            if let createdAt = item.createdAt { dict["createdAt"] = createdAt }
             return dict
         }
         // 最低版本跟着一起推（没有就不写，绝不因为这个字段丢了整表）。
