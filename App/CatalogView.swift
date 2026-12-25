@@ -318,6 +318,7 @@ struct CachedCoverImage: View {
         guard let range = urlString.range(of: marker) else { return [] }
         let tail = String(urlString[range.upperBound...])
         return [
+            "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail,
             "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/" + tail,
             "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
             "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail
