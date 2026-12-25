@@ -769,6 +769,18 @@ final class CatalogStore: ObservableObject {
         saveDownloaded()
     }
 
+    /// 同步已下载状态：文件没了的记录摘掉（目录里回到未下载），
+    /// 文件还在的保持已下载。清理缓存后、回目录页时调：
+    /// downloaded 是 @Published，重新赋值目录卡片就会跟着刷新，
+    /// 不再文件已清还显「已下载」。
+    func refreshDownloadedState() {
+        let kept = downloaded.filter {
+            FileManager.default.fileExists(atPath: localURL(for: $0).path)
+        }
+        downloaded = kept
+        saveDownloaded()
+    }
+
     /// 读已下载记录，并把文件已不在的记录清掉。
     private func loadDownloaded() {
         guard let data = UserDefaults.standard.data(forKey: downloadedDefaultsKey),
