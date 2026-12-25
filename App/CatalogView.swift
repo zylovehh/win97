@@ -313,11 +313,15 @@ struct CachedCoverImage: View {
     @State private var image: UIImage?
 
     /// jsDelivr 地址换成同一文件的 raw 直链（目录表和安装包同款地址）。
-    private var fallbackURLString: String? {
+    private var fallbackURLStrings: [String] {
         let marker = "jsdelivr.net/gh/zylovehh/win97-catalog@main/"
-        guard let range = urlString.range(of: marker) else { return nil }
-        return "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/"
-            + String(urlString[range.upperBound...])
+        guard let range = urlString.range(of: marker) else { return [] }
+        let tail = String(urlString[range.upperBound...])
+        return [
+            "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/" + tail,
+            "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
+            "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail
+        ].filter { $0 != urlString }
     }
 
     var body: some View {
@@ -343,7 +347,7 @@ struct CachedCoverImage: View {
                 image = mem
                 return
             }
-            let fallback = fallbackURLString
+            let fallbacks = fallbackURLStrings
             let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let data = ThumbnailDiskCache.shared.data(for: urlString),
                    let raw = UIImage(data: data) {
@@ -356,11 +360,13 @@ struct CachedCoverImage: View {
                     ThumbnailMemoryCache.shared.store(decoded, for: urlString)
                     return decoded
                 }
-                if let fallback,
-                   let raw = await Self.load(fallback, cacheKey: urlString) {
-                    let decoded = raw.preparingForDisplay() ?? raw
-                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
-                    return decoded
+                for fallback in fallbacks {
+                    if Task.isCancelled { return nil }
+                    if let raw = await Self.load(fallback, cacheKey: urlString) {
+                        let decoded = raw.preparingForDisplay() ?? raw
+                        ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+                        return decoded
+                    }
                 }
                 return nil
             }.value
@@ -371,8 +377,10 @@ struct CachedCoverImage: View {
     /// 拉一幅封面：200 才算拉到，图能解开才存缓存、才显示；不成返回 nil。
     /// cacheKey 固定用主链地址，备用链拉到的图也存在主链名下，下次直接命中缓存。
     private static func load(_ urlString: String, cacheKey: String) async -> UIImage? {
-        guard let url = URL(string: urlString),
-              let (data, response) = try? await URLSession.shared.data(from: url),
+        guard let url = URL(string: urlString) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let img = UIImage(data: data) else { return nil }
         ThumbnailDiskCache.shared.store(data, for: cacheKey)
