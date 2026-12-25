@@ -511,6 +511,7 @@ private struct ImportedPackageCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(PolishPressStyle())
+            .contentShape(Rectangle())
             .accessibilityLabel("应用 \(pkg.displayName)")
             .overlay(alignment: .topTrailing) {
                 Button(action: onDelete) {
@@ -536,6 +537,8 @@ private struct ImportedPackageCard: View {
             // 点封面就是应用，不再单独放应用按钮行，卡片更矮；
             // 删除钮悬浮在封面右上角（见封面 overlay），确认弹窗兜底防误触。
         }
+        .frame(width: cardWidth, alignment: .leading)
+        .contentShape(Rectangle())
         .task(id: pkg.id) {
             if let thumbURL, let data = try? Data(contentsOf: thumbURL),
                let image = UIImage(data: data) {
