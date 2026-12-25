@@ -1740,12 +1740,11 @@ private struct CatalogCard: View {
 
     /// 封面视频：封面地址本身是视频就用它；否则预览是视频的也直接拿预览当封面播。
     private var coverVideoURL: URL? {
-        if Self.isVideoPath(item.thumbnailURL), let url = URL(string: item.thumbnailURL) {
-            return url
+        if Self.isVideoPath(item.thumbnailURL) {
+            return MirrorRoutes.mirrorURLs(for: item.thumbnailURL).first
         }
-        if !item.previewURL.isEmpty, Self.isVideoPath(item.previewURL),
-           let url = URL(string: item.previewURL) {
-            return url
+        if !item.previewURL.isEmpty, Self.isVideoPath(item.previewURL) {
+            return MirrorRoutes.mirrorURLs(for: item.previewURL).first
         }
         return nil
     }
@@ -3470,12 +3469,11 @@ private struct CatalogDetailView: View {
 
     /// 封面视频：封面地址本身是视频就用它；否则预览是视频的也直接拿预览当封面播。
     private var coverVideoURL: URL? {
-        if Self.isVideoPath(live.thumbnailURL), let url = URL(string: live.thumbnailURL) {
-            return url
+        if Self.isVideoPath(live.thumbnailURL) {
+            return MirrorRoutes.mirrorURLs(for: live.thumbnailURL).first
         }
-        if !live.previewURL.isEmpty, Self.isVideoPath(live.previewURL),
-           let url = URL(string: live.previewURL) {
-            return url
+        if !live.previewURL.isEmpty, Self.isVideoPath(live.previewURL) {
+            return MirrorRoutes.mirrorURLs(for: live.previewURL).first
         }
         return nil
     }
