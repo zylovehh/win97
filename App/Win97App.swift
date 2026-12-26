@@ -409,9 +409,12 @@ enum UpdateChecker {
         return urls
     }
 
-    /// 从 BuildInfo.tag（比如 "V1.5 正式版"、"V2.9.1"）里抠出版本号数字。
-    /// 三段按段解析：主 + 次/10 + 补丁/1000（"V2.9"→2.9、"V2.9.1"→2.901），
+    /// 从 BuildInfo.tag（比如 "V1.5 正式版"、"V2.9.1"、"V3.1.9.2"）里抠出版本号数字。
+    /// 按段解析：主 + 次/10 + 补丁/1000 + 第四段/10000
+    /// （"V2.9"→2.9、"V2.9.1"→2.901、"V3.1.9.2"→3.1092），
     /// Double("2.9.1") 是 nil，不能直接转。
+    /// 第四段不能丢：丢了 V3.1.9.1 本地只算 3.109，和远端 3.1092
+    /// 转整数码同码，查更新会误判已是最新（2026-12-26 实锤）。
     static func localVersionNumber() -> Double {
         let tag = BuildInfo.tag
         // 找 "V" 后面的数字，一直读到空格或非数字/点为止。
@@ -428,45 +431,63 @@ enum UpdateChecker {
         guard let major = parts.first else { return 0 }
         let minor = parts.count > 1 ? parts[1] : 0
         let patch = parts.count > 2 ? parts[2] : 0
-        return major + minor / 10 + patch / 1000
+        let sub = parts.count > 3 ? parts[3] : 0
+        return major + minor / 10 + patch / 1000 + sub / 10000
     }
 
-    /// 版本号转整数码：2.902→2902。Double 直接比会出浮点误差
+    /// 版本号转整数码：2.902→29020，3.1092→31092。Double 直接比会出浮点误差
     /// （本地 2 + 9/10 + 2/1000 算出来是 2.9019999999999997，比表里的
     /// 2.902 小一个最小单位，目录门会把 V2.9.2 自己拦在外面），先 round
-    /// 再比整数码就没这个毛病。
-    static func versionCode(_ number: Double) -> Int { Int(round(number * 1000)) }
+    /// 再比整数码就没这个毛病。乘 10000 是为了第四段不丢：
+    /// 乘 1000 时 3.1091 和 3.1092 同码 3109，四段版查不到更新。
+    static func versionCode(_ number: Double) -> Int { Int(round(number * 10000)) }
 
-    /// 版本号转显示串：2.902→"2.9.2"，2.9→"2.9"。补丁一定要用 round，
-    /// 不能直接 Int 截断（2.902 - 2.9 = 0.0019999…，截断会得 1）。
+    /// 版本号转显示串：2.902→"2.9.2"，2.9→"2.9"，3.1092→"3.1.9.2"。
+    /// 走整数码拆段，不用浮点减法（2.902 - 2.9 = 0.0019999…，截断会得 1）。
     static func versionString(_ number: Double) -> String {
-        let major = Int(number)
-        let minor = Int(round((number - Double(major)) * 10))
-        let patch = Int(round((number - Double(major) - Double(minor) / 10) * 1000))
+        let code = versionCode(number)
+        let major = code / 10000
+        let minor = (code % 10000) / 1000
+        let patch = (code % 1000) / 10
+        let sub = code % 10
+        if sub != 0 { return "\(major).\(minor).\(patch).\(sub)" }
         if patch == 0 { return "\(major).\(minor)" }
         return "\(major).\(minor).\(patch)"
     }
 
     /// 拉 version.json，比版本号。几条线路都拉不到就报 failed（调用方决定要不要提示）。
-    /// 每条线路 15 秒超时 + 时间戳破缓存（目录拉取早有了，查更新这次也补上，
-    /// 不然 CDN 缓存的旧 version.json 会让新版查不出来）。
+    /// 多线并行拉、按 number 取最高那份：CDN 缓存刷新有先有后，串行
+    /// 第一条成功就认会拿到旧缓存判已是最新（jsDelivr 对 ?ts= 查询串
+    /// 不敏感、仍回旧文件，2026-12-26 实锤）。单线 5 秒超时，死线
+    /// 快速放弃不拖住；时间戳破缓存照旧带。取最高那份存服务器配置。
     static func fetchRemoteVersion() async -> RemoteVersion? {
-        for urlString in versionURLs {
-            guard var components = URLComponents(string: urlString) else { continue }
+        let urls: [URL] = versionURLs.compactMap { urlString in
+            guard var components = URLComponents(string: urlString) else { return nil }
             components.queryItems = [URLQueryItem(name: "ts", value: String(Int(Date().timeIntervalSince1970)))]
-            guard let url = components.url else { continue }
-            do {
-                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-                request.timeoutInterval = 15
-                let (data, _) = try await URLSession.shared.data(for: request)
-                let remote = try JSONDecoder().decode(RemoteVersion.self, from: data)
-                MirrorConfig.save(proxy: remote.mirrors?.proxy, cdn: remote.mirrors?.cdn, api: remote.api, music: remote.music, downloadPage: remote.downloadPage, support: remote.support, tutorial: remote.tutorial)
-                return remote
-            } catch {
-                continue
-            }
+            return components.url
         }
-        return nil
+        let best = await withTaskGroup(of: RemoteVersion?.self) { group in
+            for url in urls {
+                group.addTask {
+                    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+                    request.timeoutInterval = 5
+                    guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+                    return try? JSONDecoder().decode(RemoteVersion.self, from: data)
+                }
+            }
+            var best: RemoteVersion?
+            for await remote in group {
+                guard let remote else { continue }
+                if best == nil || versionCode(remote.number) > versionCode(best!.number) {
+                    best = remote
+                }
+            }
+            return best
+        }
+        if let best {
+            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial)
+        }
+        return best
     }
 
     static func checkForUpdate() async -> UpdateCheckResult {
