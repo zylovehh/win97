@@ -10,8 +10,8 @@ import Foundation
 
 /// 目录里的一张壁纸：标题、标签、缩略图、预览视频、壁纸包地址，
 /// 再加管理员置顶（pinned）和下载数（downloads）。
-/// 排序规则（见 fetch）：置顶先排，置顶里按目录表顺序；不置顶的按下载数从多到少；
-/// 下载数相同按目录表顺序。新上传的壁纸管理员置顶后就排最上边。
+/// 排序规则（见 sortedItems）：置顶最前；新上架（7 天内）在置顶后按
+/// 上架时间新→旧；7 天后/旧条目按下载数从多到少；同值按目录表顺序。
 /// 下载数 = 目录表里的数字 + 本机下载计数；下载成功向后台报数
 /// （POST /download-count），后台汇总接通后拉 /download-counts 合并显示。
 /// 后台还没这个接口时上报静默失败、本机计数照样显示和排序，不影响下载。
@@ -36,10 +36,20 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
     let createdAt: Double?
 
     /// 最近 7 天内上架才算新：没上架时间、或上架超过 7 天，都不算。
+    /// 恰好 7 天仍算新，刚过 7 天落回按下载排。
     var isNewArrival: Bool {
         guard let createdAt, createdAt > 0 else { return false }
         let age = Date().timeIntervalSince1970 - createdAt
         return age >= -86_400 && age <= 7 * 86_400
+    }
+
+    /// 卡片左上药丸文案（网格/堆叠/排行同口径）：7 天内只显「新」
+    /// （哪怕已有下载次数也不显次数）；7 天后/旧条目有次数显「↓ 次数」；
+    /// 0 次空白不显药丸。
+    func badgeText(downloadCount: Int) -> String? {
+        if isNewArrival { return "新" }
+        if downloadCount > 0 { return "↓ \(downloadCount)" }
+        return nil
     }
 
     enum CodingKeys: String, CodingKey {
@@ -807,18 +817,33 @@ final class CatalogStore: ObservableObject {
         }
     }
 
-    /// 排序：置顶在前（置顶内保持目录表顺序），其余按下载数从多到少，
-    /// 下载数相同保持目录表顺序（序号 tiebreak 保证稳定）。
-    static func sortedItems(_ input: [CatalogItem]) -> [CatalogItem] {
-        input.enumerated().sorted { a, b in
-            if a.element.pinned != b.element.pinned {
-                return a.element.pinned
-            }
-            if a.element.downloads != b.element.downloads {
-                return a.element.downloads > b.element.downloads
+    /// 目录排序口径：置顶最前（组内按下载数）；新上架（createdAt 7 天内，
+    /// 没置顶的）紧跟置顶后、按上架时间新→旧；7 天后和旧条目（无时间）
+    /// 按下载数从多到少；同值保持目录表顺序（序号 tiebreak 保证稳定）。
+    /// downloads 传有效次数（目录表+后台+本机）时显示层用同一口径。
+    static func sortedItems(_ input: [CatalogItem],
+                            downloads: (CatalogItem) -> Int) -> [CatalogItem] {
+        func group(_ item: CatalogItem) -> Int {
+            if item.pinned { return 0 }
+            if item.isNewArrival { return 1 }
+            return 2
+        }
+        return input.enumerated().sorted { a, b in
+            let ga = group(a.element), gb = group(b.element)
+            if ga != gb { return ga < gb }
+            if ga == 1 {
+                let ta = a.element.createdAt ?? 0, tb = b.element.createdAt ?? 0
+                if ta != tb { return ta > tb }
+            } else {
+                let ca = downloads(a.element), cb = downloads(b.element)
+                if ca != cb { return ca > cb }
             }
             return a.offset < b.offset
         }.map { $0.element }
+    }
+
+    static func sortedItems(_ input: [CatalogItem]) -> [CatalogItem] {
+        sortedItems(input) { $0.downloads }
     }
 
     // MARK: - 管理员改目录（推到 GitHub 仓库）

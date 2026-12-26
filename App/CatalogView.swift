@@ -642,16 +642,10 @@ struct CatalogView: View {
         return sortedByDownloads(filtered)
     }
 
-    /// 置顶最前（置顶内按下载次数），其余按下载次数从多到少，
-    /// 次数一样保持目录原顺序（enumerated 保证排序稳定）。
+    /// 目录排序：置顶最前，新上架（7 天内）在置顶后按上架时间新→旧，
+    /// 7 天后/旧条目按有效下载次数从多到少（口径见 CatalogStore.sortedItems）。
     private func sortedByDownloads(_ items: [CatalogItem]) -> [CatalogItem] {
-        items.enumerated().sorted { a, b in
-            if a.element.pinned != b.element.pinned { return a.element.pinned }
-            let aCount = store.effectiveDownloads(a.element)
-            let bCount = store.effectiveDownloads(b.element)
-            if aCount != bCount { return aCount > bCount }
-            return a.offset < b.offset
-        }.map(\.element)
+        CatalogStore.sortedItems(items) { store.effectiveDownloads($0) }
     }
 
     /// iPad 页的壁纸：目录里 device 是 ipad 的条目，同样按分类/搜索过滤、下载次数排序。
@@ -1958,17 +1952,17 @@ private struct CatalogCard: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                // 左上药丸：有次数显示「↓ 次数」；0 次且最近 7 天上架才显示
-                // 「新上架」；旧的 0 次左上空白，不显药丸。
-                if downloadCount > 0 || item.isNewArrival {
-                Text(downloadCount > 0 ? "↓ \(downloadCount)" : "新上架")
+                // 左上药丸：7 天内只显红色「新」（有次数也不显次数），
+                // 高度跟播放钮一致；7 天后/旧条目有次数显「↓ 次数」，0 次空白。
+                if let badge = item.badgeText(downloadCount: downloadCount) {
+                Text(badge)
                     .font(.system(size: compact ? 10 : 12, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, compact ? 7 : 9)
-                    .padding(.vertical, compact ? 4 : 5)
-                    .background(.black.opacity(0.45), in: Capsule())
+                    .frame(height: compact ? 26 : 36)
+                    .background(item.isNewArrival ? Color.red : Color.black.opacity(0.45), in: Capsule())
                     .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
-                    .accessibilityLabel(downloadCount > 0 ? "下载 \(downloadCount) 次" : "新上架")
+                    .accessibilityLabel(item.isNewArrival ? "新上架" : "下载 \(downloadCount) 次")
                 }
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。

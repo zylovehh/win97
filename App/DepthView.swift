@@ -94,6 +94,22 @@ struct DepthView: View {
                 .sheet(isPresented: $showSubmit) {
                     SubmitWallpaperView()
                 }
+                // 下载排行公开入口：不用登入也能看；管理员区原入口保留，
+                // 两处进的是同一看板、同一数据。
+                NavigationLink(destination: DownloadRankingView()) {
+                    HStack {
+                        PolishIconBadge(systemName: "chart.bar")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("下载排行").font(.headline)
+                            Text("按下载次数排行，不用登入也能看").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                    }
+                    .padding(12)
+                    .polishCard()
+                }
+                .buttonStyle(PolishPressStyle())
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
                 // 登入状态读共用 store：在导航栏登过，这里直接认；登入一成功入口立刻换成导出。
                 if accountStore.currentUser != nil {
@@ -111,7 +127,7 @@ struct DepthView: View {
                         .polishCard()
                     }
                     .buttonStyle(PolishPressStyle())
-                    // 下载排行看板（管理员）：按下载次数看哪张最受欢迎。
+                    // 下载排行看板（公开入口+管理员区同一看板）：按下载次数看哪张最受欢迎。
                     NavigationLink(destination: DownloadRankingView()) {
                         HStack {
                             PolishIconBadge(systemName: "chart.bar")
@@ -842,7 +858,7 @@ private struct ReceiptManageView: View {
 }
 
 
-/// 下载排行看板（管理员）：目录全部壁纸按下载次数从多到少排，
+/// 下载排行看板（公开入口+管理员区同一看板）：目录全部壁纸按下载次数从多到少排，
 /// 置顶的标「置顶」。次数口径跟卡片一致（目录表 + 后台汇总 + 本机计数）；
 /// 后台汇总还没接通时就是目录表 + 本机数，接通后自动合并，不用改这里。
 private struct DownloadRankingView: View {
@@ -891,12 +907,12 @@ private struct DownloadRankingView: View {
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        // 口径同卡片：有次数显次数，0 次且最近 7 天上架才显
-                        // 「新上架」，旧的 0 次空白。
-                        if store.effectiveDownloads(item) > 0 || item.isNewArrival {
-                            Text(store.effectiveDownloads(item) > 0
-                                 ? "↓ \(store.effectiveDownloads(item))" : "新上架")
+                        // 口径同卡片：7 天内只显红色「新」，其余有次数显次数，
+                        // 旧的 0 次空白。
+                        if let badge = item.badgeText(downloadCount: store.effectiveDownloads(item)) {
+                            Text(badge)
                                 .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(item.isNewArrival ? Color.red : Color.primary)
                         }
                     }
                     .padding(.horizontal, 12)

@@ -1831,6 +1831,9 @@ private struct ImportDetailView: View {
             }
             InstallLog.shared.append("\(modeName)：错误域 \(nsError.domain)，错误码 \(nsError.code)：\(error.localizedDescription)")
             var resultText = "\(modeName)通道没成：\(detail ?? error.localizedDescription)（详情看下面日志）"
+            if !resultText.contains("应用失败异常诊断日志") {
+                resultText += "\n\(KernelDirectInstaller.logLocationHint)"
+            }
             if mode == .universal, Self.siriEntitlementMismatch() {
                 resultText += "\n签名带 Siri 权限且包名跟证书对不上，个别系统会拒；重新签名时在「证书权限配置」里关掉 Siri 权限再试。"
             }

@@ -34,6 +34,43 @@ enum KernelDirectInstaller {
     private static let backupKeepCount = 3
     private static let backupDirName = "kernel-backups"
 
+    /// 通用档拿写权限超时（秒）：正常几秒回来，30 秒没回判卡住。
+    private static let universalAccessTimeout: TimeInterval = 30
+
+    /// 失败/卡住提示统一带日志位置（状态页诊断日志入口）。
+    static let logLocationHint =
+        "日志在状态页「应用失败异常诊断日志」里，可查看导出、上传日志。"
+
+    /// 拿写权限带超时：true=拿到，false=明确失败，nil=超时没回来。
+    /// establishAccess 是同步阻塞调用、取消不掉，超时后它可能还在后台跑，
+    /// 但安装流程不再等它、不写盘；迟到结果直接丢弃（once 守卫）。
+    private static func establishAccessWithTimeout(
+        seconds: TimeInterval,
+        log: @escaping (String) -> Void
+    ) async -> Bool? {
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            func claim() -> Bool {
+                lock.lock(); defer { lock.unlock() }
+                if done { return false }
+                done = true
+                return true
+            }
+        }
+        let once = Once()
+        return await withCheckedContinuation { continuation in
+            Task.detached(priority: .userInitiated) {
+                let ok = UniversalChannel.establishAccess(log: log)
+                if once.claim() { continuation.resume(returning: ok) }
+            }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if once.claim() { continuation.resume(returning: nil) }
+            }
+        }
+    }
+
     /// 通用通道支持判定（给 UI 版本门用）：上游声明 iOS 15.0–27.3，
     /// 本 App 部署目标 17.0，实际生效 17.0–27.3。
     static func isUniversalSupported() -> Bool {
@@ -104,28 +141,46 @@ enum KernelDirectInstaller {
             switch channel {
             case .universal:
                 progress("正在拿写权限（用户态，几秒钟）…", 0.15)
-                let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                    UniversalChannel.establishAccess(log: log)
-                }.value
-                guard ok else {
+                log("开始拿写权限（用户态，超时 \(Int(Self.universalAccessTimeout)) 秒）。")
+                // 拿权限是同步阻塞调用，迟迟不回会把进度卡死在 15%：
+                // 30 秒没回来就判超时报错、不再往下写，引导令牌助手兜底。
+                let result = await Self.establishAccessWithTimeout(
+                    seconds: Self.universalAccessTimeout, log: log)
+                switch result {
+                case .some(true):
+                    log("拿写权限成功。")
+                case .some(false):
+                    log("拿写权限失败。")
                     throw RestoreTest.StepError(step: "拿权限",
-                                    detail: "\(tag)：权限没拿到。把日志发回来排查；"
+                                    detail: "\(tag)：权限没拿到。改用令牌助手兜底：状态页下载令牌助手、拿令牌导入后再装；"
+                                        + "\(Self.logLocationHint)"
                                         + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他档位。")
+                case .none:
+                    log("拿写权限超时（\(Int(Self.universalAccessTimeout)) 秒没回来），停止安装、不写盘。")
+                    throw RestoreTest.StepError(step: "拿权限超时",
+                                    detail: "\(tag)：拿写权限超时（\(Int(Self.universalAccessTimeout)) 秒没回来），已停止、没写盘。"
+                                        + "改用令牌助手兜底：状态页下载令牌助手、拿令牌导入后再装；"
+                                        + "\(Self.logLocationHint)"
+                                        + "备份在 \(backupURL.path)，设备没动过。")
                 }
                 report["exploit"] = "universal"
                 log("权限到手，可以直写了。")
             case .kernelOnly:
                 progress("正在跑内核链（10–30 秒，手机可能卡一下）…", 0.15)
+                log("开始跑内核链拿权限。")
                 let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
                     if KernelExploit.run(log: log) { return true }
                     log("第一遍没成，再试一次（内核链是竞态漏洞，抢空正常）。")
                     return KernelExploit.run(log: log)
                 }.value
                 guard ok else {
+                    log("内核链拿权限失败。")
                     throw RestoreTest.StepError(step: "拿权限",
                                     detail: "\(tag)：内核链没跑通。常见原因：系统构建不在白名单、芯片偏移没对上、竞态没抢到。"
+                                        + "\(Self.logLocationHint)"
                                         + "备份在 \(backupURL.path)，设备没动过，可放心重试或改走其他档位。")
                 }
+                log("内核链拿权限成功。")
                 report["exploit"] = "kernel"
             }
         }

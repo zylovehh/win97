@@ -500,17 +500,17 @@ private struct StackCard: View {
             if contentOpacity > 0.02 {
                 VStack {
                     HStack {
-                        // 左上药丸：口径同网格卡——有次数显「↓ 次数」，0 次且
-                        // 最近 7 天上架才显「新上架」，旧的 0 次空白不显药丸。
-                        if downloadCount > 0 || item.isNewArrival {
-                        Text(downloadCount > 0 ? "↓ \(downloadCount)" : "新上架")
+                        // 左上药丸：口径同网格卡——7 天内只显红色「新」，
+                        // 高度跟播放钮一致（36）；其余有次数显「↓ 次数」，0 次空白。
+                        if let badge = item.badgeText(downloadCount: downloadCount) {
+                        Text(badge)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(.black.opacity(0.45), in: Capsule())
+                            .frame(height: 36)
+                            .background(item.isNewArrival ? Color.red : Color.black.opacity(0.45), in: Capsule())
                             .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
-                            .accessibilityLabel(downloadCount > 0 ? "下载 \(downloadCount) 次" : "新上架")
+                            .accessibilityLabel(item.isNewArrival ? "新上架" : "下载 \(downloadCount) 次")
                         }
                         Spacer()
                         if isAdmin {
