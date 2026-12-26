@@ -443,6 +443,7 @@ struct CachedCoverImage: View {
         // 卡片会先露一张错位的旧图、等新图到了才回正。地址一变就先把旧图清掉，
         // 只露占位，等新图到了再显示，就不闪错位的图了。
         .onChange(of: urlString) { _, _ in image = nil }
+        .animation(nil, value: image != nil)
         .task(id: urlString) {
             // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
             if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
@@ -1585,6 +1586,9 @@ struct CatalogView: View {
                         }
                     }
                 }
+                // 顺序变化不带动画：下载总数一刷新就按次数重排，
+                // 带同位匹配的卡片若跟着动画飞位置，滚动时就是重影重复。
+                .animation(nil, value: items.map(\.id))
             }
         }
         // 拖着网格滑的时候顺手收键盘：搜索栏都滑走了，键盘别还占着屏。
