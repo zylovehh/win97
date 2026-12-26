@@ -301,10 +301,93 @@ final class ThumbnailDiskCache {
     }
 }
 
+/// 封面线路健康记录：哪条线刚超时/连不上，就先记它“死”5 分钟，
+/// 后面的封面直接跳过它，不再每张卡都去撞一遍死线、白等超时。
+/// 拉通一次立刻摘掉死记号；404 是文件问题不算线死，不记。
+final class CoverLineHealth: @unchecked Sendable {
+    static let shared = CoverLineHealth()
+    private let lock = NSLock()
+    private var deadUntil: [String: Date] = [:]
+    private init() {}
+
+    func isDead(_ host: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let until = deadUntil[host] else { return false }
+        if until > Date() { return true }
+        deadUntil[host] = nil
+        return false
+    }
+
+    func markDead(_ host: String) {
+        lock.lock(); defer { lock.unlock() }
+        deadUntil[host] = Date().addingTimeInterval(300)
+    }
+
+    func markAlive(_ host: String) {
+        lock.lock(); defer { lock.unlock() }
+        deadUntil[host] = nil
+    }
+}
+
+/// 封面下载限流：一屏十几张卡、每张又多线竞速，不限流就是近百个请求
+/// 一起挤，排队等到超时、好线也跟着失败（连国内节点封面全拉不出就是这么来的）。
+/// 同时最多 6 张封面在拉，其余排队；卡滑出屏幕任务取消，排队名额自动让出。
+final class CoverLoadGate: @unchecked Sendable {
+    static let shared = CoverLoadGate()
+    private let lock = NSLock()
+    private let limit = 6
+    private var running = 0
+    private var waiters: [(UUID, CheckedContinuation<Bool, Never>)] = []
+    private init() {}
+
+    /// 拿到名额返回 true；排队中被取消返回 false。
+    func acquire() async -> Bool {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                lock.lock()
+                if Task.isCancelled {
+                    lock.unlock()
+                    cont.resume(returning: false)
+                } else if running < limit {
+                    running += 1
+                    lock.unlock()
+                    cont.resume(returning: true)
+                } else {
+                    waiters.append((id, cont))
+                    lock.unlock()
+                }
+            }
+        } onCancel: {
+            lock.lock()
+            if let i = waiters.firstIndex(where: { $0.0 == id }) {
+                let waiter = waiters.remove(at: i)
+                lock.unlock()
+                waiter.1.resume(returning: false)
+            } else {
+                lock.unlock()
+            }
+        }
+    }
+
+    func release() {
+        lock.lock()
+        if waiters.isEmpty {
+            running = max(0, running - 1)
+            lock.unlock()
+        } else {
+            // 名额直接转交队首，running 不变。
+            let waiter = waiters.removeFirst()
+            lock.unlock()
+            waiter.1.resume(returning: true)
+        }
+    }
+}
+
 /// 封面图：先读本地磁盘缓存，命中直接显示；没命中下载后存缓存再显示。
 /// 只给 JPG 静态封面用，视频封面不走这里。
-/// 主链（目录表里的 jsDelivr 地址）拉不到时，换同一文件的 raw 直链再试一次：
-/// 有的手机网络到不了 jsDelivr，但目录表和安装包走的 raw 直链是通的。
+/// 目录封面多线竞速：七牛/国内/Fastly 先上，慢了再逐条加 jsDelivr/腾讯/原站，
+/// 谁先拉到用谁；刚死过的线 5 分钟内跳过，用户在测速页选的优先线排最前。
 /// 导出页的行封面也共用这里（所以不标 private）。
 struct CachedCoverImage: View {
     let urlString: String
@@ -312,17 +395,38 @@ struct CachedCoverImage: View {
     var contentMode: ContentMode = .fill
     @State private var image: UIImage?
 
-    /// jsDelivr 地址换成同一文件的 raw 直链（目录表和安装包同款地址）。
-    private var fallbackURLStrings: [String] {
+    /// 同一封面文件的全部线路（按快慢排好、去重、死线剔除）：
+    /// 目录表里是 jsDelivr 系地址，拆出尾巴路径换各线前缀；
+    /// 拆不出的地址（导出页本地封面等）原样一条，不拦着拉。
+    private static func candidateURLStrings(for urlString: String) -> [String] {
         let marker = "jsdelivr.net/gh/zylovehh/win97-catalog@main/"
-        guard let range = urlString.range(of: marker) else { return [] }
+        guard let range = urlString.range(of: marker) else { return [urlString] }
         let tail = String(urlString[range.upperBound...])
-        return [
-            "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail,
+        // 七牛空间里文件在根目录：wallpapers/ 前缀要剥掉（跟目录表拉取同口径）。
+        let qiniuTail = tail.hasPrefix("wallpapers/")
+            ? String(tail.dropFirst("wallpapers/".count)) : tail
+        var lines = [
+            "http://tpgz89ph6.hd-bkt.clouddn.com/" + qiniuTail,
             "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/" + tail,
+            "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
             "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail
-        ].filter { $0 != urlString }
+            "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail,
+            "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail,
+            urlString
+        ]
+        var seen = Set<String>()
+        lines = lines.filter { seen.insert($0).inserted }
+        // 用户在测速页选了优先线就排最前（封面以前不看这个选择）。
+        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
+           let i = lines.firstIndex(where: { $0.contains(pref) }) {
+            lines.insert(lines.remove(at: i), at: 0)
+        }
+        // 刚死过的线跳过；全被记死就全留着试（记号可能已经过期不准）。
+        let alive = lines.filter { line in
+            guard let host = URL(string: line)?.host else { return true }
+            return !CoverLineHealth.shared.isDead(host)
+        }
+        return alive.isEmpty ? lines : alive
     }
 
     var body: some View {
@@ -340,56 +444,91 @@ struct CachedCoverImage: View {
         // 只露占位，等新图到了再显示，就不闪错位的图了。
         .onChange(of: urlString) { _, _ in image = nil }
         .task(id: urlString) {
-            // 读缓存、下载、解码全在后台线程做，主线程只负责显示：
-            // 滑起来新卡片的图再多也不会卡主线程、不会一顿一顿。
-            // 解完才显示（preparingForDisplay 把像素解好，显示那一下不卡）。
             // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
             if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
                 image = mem
                 return
             }
-            let fallbacks = fallbackURLStrings
-            let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                if let data = ThumbnailDiskCache.shared.data(for: urlString),
-                   let raw = UIImage(data: data) {
-                    let decoded = raw.preparingForDisplay() ?? raw
-                    ThumbnailMemoryCache.shared.store(decoded, for: urlString)
-                    return decoded
-                }
-                // 四条线同时拉，谁先到用谁，慢线不再堵住快线。
-                let urls = fallbacks + [urlString]
-                let raw = await withTaskGroup(of: UIImage?.self) { group -> UIImage? in
-                    for u in urls {
-                        group.addTask { await Self.load(u, cacheKey: urlString) }
-                    }
-                    for await result in group {
-                        if let result {
-                            group.cancelAll()
-                            return result
-                        }
-                    }
-                    return nil
-                }
-                guard let raw else { return nil }
+            // 读盘、下载、解码在后台做，主线程只负责显示；
+            // 卡滑出屏幕任务取消，下载和排队名额跟着让出来，不占着线。
+            let img = await Self.loadCover(urlString)
+            if !Task.isCancelled {
+                image = img
+            }
+        }
+    }
+
+    /// 拉一张封面：磁盘缓存命中直接用；没命中限流后多线竞速，
+    /// 全失败隔 1.2 秒再试一轮（第二轮死线已被剔除，只撞通的线）。
+    private nonisolated static func loadCover(_ urlString: String) async -> UIImage? {
+        if let data = ThumbnailDiskCache.shared.data(for: urlString),
+           let raw = UIImage(data: data) {
+            let decoded = raw.preparingForDisplay() ?? raw
+            ThumbnailMemoryCache.shared.store(decoded, for: urlString)
+            return decoded
+        }
+        for attempt in 0..<2 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            if Task.isCancelled { return nil }
+            guard await CoverLoadGate.shared.acquire() else { return nil }
+            let raw = await race(candidateURLStrings(for: urlString), cacheKey: urlString)
+            CoverLoadGate.shared.release()
+            if let raw {
                 let decoded = raw.preparingForDisplay() ?? raw
                 ThumbnailMemoryCache.shared.store(decoded, for: urlString)
                 return decoded
-            }.value
-            image = img
+            }
+        }
+        return nil
+    }
+
+    /// 多线竞速：前三条同时上，还没出图就每隔 0.8 秒加一条，
+    /// 谁先拉到用谁、其余立刻取消。慢线不堵快线，死线也不用等它超时才换。
+    private nonisolated static func race(_ urls: [String], cacheKey: String) async -> UIImage? {
+        await withTaskGroup(of: UIImage?.self) { group in
+            for (index, u) in urls.enumerated() {
+                group.addTask {
+                    if index >= 3 {
+                        try? await Task.sleep(nanoseconds: UInt64(index - 2) * 800_000_000)
+                    }
+                    if Task.isCancelled { return nil }
+                    return await load(u, cacheKey: cacheKey)
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
         }
     }
 
     /// 拉一幅封面：200 才算拉到，图能解开才存缓存、才显示；不成返回 nil。
+    /// 单线 5 秒没动静就放弃并记死线（以前 8 秒、还每张卡重复撞）。
     /// cacheKey 固定用主链地址，备用链拉到的图也存在主链名下，下次直接命中缓存。
-    private static func load(_ urlString: String, cacheKey: String) async -> UIImage? {
+    private nonisolated static func load(_ urlString: String, cacheKey: String) async -> UIImage? {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let img = UIImage(data: data) else { return nil }
-        ThumbnailDiskCache.shared.store(data, for: cacheKey)
-        return img
+        request.timeoutInterval = 5
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let img = UIImage(data: data) else { return nil }
+            if let host = url.host { CoverLineHealth.shared.markAlive(host) }
+            ThumbnailDiskCache.shared.store(data, for: cacheKey)
+            return img
+        } catch {
+            // 超时/连不上/域名解析不了才记死线；自己取消的、404 的不记。
+            if let host = url.host, let urlError = error as? URLError,
+               urlError.code != .cancelled {
+                CoverLineHealth.shared.markDead(host)
+            }
+            return nil
+        }
     }
 }
 
