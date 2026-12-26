@@ -722,6 +722,8 @@ struct CatalogView: View {
                 // 回目录页同步已下载状态：别处清了缓存/文件没了，
                 // 这里别再显「已下载」；文件还在的保持已下载。
                 store.refreshDownloadedState()
+                // 进 App / 回目录页拉最新下载总数，卡片次数和排行跟着新。
+                Task { await store.fetchRemoteDownloadCounts() }
                 // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
                 musicPlayer.autoplayIfNeeded()
             }

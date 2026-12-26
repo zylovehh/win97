@@ -549,9 +549,16 @@ final class CatalogStore: ObservableObject {
         }
     }
 
+    /// 正在拉汇总的标记：进 App、回目录页、下拉刷新可能同时触发，
+    /// 同一时刻只拉一次，拉完下一次刷新照常拉最新总数。
+    private var fetchingRemoteCounts = false
+
     /// 拉后台汇总下载数：GET /download-counts，认 {"counts": {"id": 次数}}。
     /// 后台还没接口时回的不是这个格式，静默跳过，显示照旧。
     func fetchRemoteDownloadCounts() async {
+        guard !fetchingRemoteCounts else { return }
+        fetchingRemoteCounts = true
+        defer { fetchingRemoteCounts = false }
         for host in MirrorConfig.api {
             guard let url = URL(string: host + "/download-counts") else { continue }
             var req = URLRequest(url: url)
@@ -564,10 +571,10 @@ final class CatalogStore: ObservableObject {
             for (id, value) in counts {
                 if let n = value as? Int { parsed[id] = n }
             }
-            if !parsed.isEmpty {
-                remoteDownloadCounts = parsed
-                return
-            }
+            // 后台回了合法格式就认（空表也认，清掉旧汇总），
+            // 回的不是这个格式（还没接口时的兜底页）才换下一条地址。
+            remoteDownloadCounts = parsed
+            return
         }
     }
 
@@ -608,6 +615,9 @@ final class CatalogStore: ObservableObject {
     /// 拉目录表：按线路顺序尝试（仓库直链 → Fastly → Gcore），
     /// 第一条通的生效；全失败就留空 + 报错文案，绝不崩。
     func fetch() async {
+        // 每次刷新目录都拉最新下载总数，和目录表并行拉；
+        // 目录表全线路失败也不耽误计数刷新。
+        Task { await fetchRemoteDownloadCounts() }
         // 有缓存旧表先显示着，后台拉新表，不转圈挡画面。
         loading = items.isEmpty
         defer { loading = false }
@@ -668,7 +678,6 @@ final class CatalogStore: ObservableObject {
             items = Self.sortedItems(bestDoc.items)
             errorMessage = ""
             try? bestData.write(to: catalogCacheURL, options: .atomic)
-            Task { await fetchRemoteDownloadCounts() }
             return
         }
         // 全线路失败：有缓存旧表就继续显示旧表，不清空；没缓存才报错。
