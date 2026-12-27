@@ -444,6 +444,7 @@ private struct StackCard: View {
     var onExpand: () -> Void = {}
 
     @State private var playingVideo = false
+    @State private var edgeColor = Color(hex: "#8B7CFF")
 
     /// 有图片封面：缩略图是图片（不是视频）时，每张卡都直接显示图。
     private var hasImageCover: Bool {
@@ -502,16 +503,8 @@ private struct StackCard: View {
                     HStack {
                         // 左上药丸：口径同网格卡——7 天内只显红色「新」，
                         // 高度跟播放钮一致（36）；其余有次数显「↓ 次数」，0 次空白。
-                        if let badge = item.badgeText(downloadCount: downloadCount) {
-                        Text(badge)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .frame(height: 36)
-                            .background(item.isNewArrival ? Color.red : Color.black.opacity(0.45), in: Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
-                            .accessibilityLabel(item.isNewArrival ? "新上架" : "下载 \(downloadCount) 次")
-                        }
+                        DownloadCountCapsule(count: downloadCount, isNew: item.isNewArrival)
+                            .padding(.top, item.isNewArrival ? 6 : 0)
                         Spacer()
                         if isAdmin {
                             Button(action: onTogglePin) {
@@ -580,8 +573,7 @@ private struct StackCard: View {
                                     }
                                 }
                                 .contentTransition(.symbolEffect(.replace))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
+                                .frame(width: 96, height: 40)
                                 .modifier(StaticDownloadPill())
                             }
                             .buttonStyle(.plain)
@@ -608,6 +600,7 @@ private struct StackCard: View {
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .coverRefractionEdge(color: edgeColor, cornerRadius: radius)
         .onChange(of: isCenter) { _, center in
             if !center { playingVideo = false }
         }
@@ -645,12 +638,12 @@ private struct StackCard: View {
         if playingVideo, let url = coverVideoURL {
             ZStack {
                 if hasImageCover {
-                    CachedCoverImage(urlString: item.thumbnailURL)
+                    CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
                 }
                 InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
             }
         } else if hasImageCover {
-            CachedCoverImage(urlString: item.thumbnailURL)
+            CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
         } else if let url = coverVideoURL {
             InlineVideoCover(url: url, autoPlay: false)
         } else {

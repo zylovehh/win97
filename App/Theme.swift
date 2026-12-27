@@ -91,9 +91,9 @@ enum BuiltinThemes {
     static let midnight = ThemeDefinition(
         id: "midnight", name: "墨海夜幕",
         dark: ThemeVariant(
-            backgroundTop: Color(hex: "#081426"), backgroundBottom: Color(hex: "#123058"),
-            glows: [Color(hex: "#2F7BFFC2"), Color(hex: "#00D4FF94"), Color(hex: "#7A5CFF85"), Color(hex: "#E05CFF5C")],
-            accent: Color(hex: "#63B3FF"), card: Color(hex: "#12294D33"), plain: Color(hex: "#081426")),
+            backgroundTop: Color(hex: "#0B1026"), backgroundBottom: Color(hex: "#1D1245"),
+            glows: [Color(hex: "#7A5CFFC2"), Color(hex: "#00D4FF94"), Color(hex: "#E05CFF85"), Color(hex: "#FF5C9E5C")],
+            accent: Color(hex: "#8FB7FF"), card: Color(hex: "#1B1B4D33"), plain: Color(hex: "#0B1026")),
         light: ThemeVariant(
             backgroundTop: Color(hex: "#EAF2FF"), backgroundBottom: Color(hex: "#D6E6FF"),
             glows: [Color(hex: "#7FA8FF80"), Color(hex: "#7FE0FF60"), Color(hex: "#B9A8FF55"), Color(hex: "#FFA8E860")],
@@ -552,7 +552,8 @@ struct PolishCardModifier: ViewModifier {
             .background(theme.cardBackground(for: .dark),
                         in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(.white.opacity(0.1), lineWidth: 1))
+                        .stroke(LinearGradient(colors: [.white.opacity(0.55), Color(hex:"#8B7CFF").opacity(0.65), Color(hex:"#38D6FF").opacity(0.5), Color(hex:"#FF7AC8").opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .shadow(color: Color(hex:"#6E5CFF").opacity(0.18), radius: 10, y: 4)
     }
 }
 
@@ -599,7 +600,7 @@ struct PolishIconBadge: View {
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(color)
             .frame(width: 34, height: 34)
-            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+            .background(LinearGradient(colors:[color.opacity(0.32), Color(hex:"#7A5CFF").opacity(0.22)], startPoint:.topLeading, endPoint:.bottomTrailing), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
                 .stroke(color.opacity(0.28), lineWidth: 1))
     }
@@ -843,5 +844,64 @@ extension View {
                                      wandering: Bool = false) -> some View {
         modifier(LiquidGlassButtonModifier(shape: shape, interactive: interactive,
                                            wandering: wandering))
+    }
+}
+
+
+// MARK: - A版轻盈液态玻璃组件（V3.2.2）
+
+/// 固定尺寸下载胶囊：宽高固定，数字等宽、超999显999+，数字变胶囊不撑大。
+/// 「新」是独立悬浮徽标，压在胶囊右上，不参与布局、不随数字移动。
+struct DownloadCountCapsule: View {
+    let count: Int
+    let isNew: Bool
+    var compact: Bool = false
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: compact ? 3 : 5) {
+                Image(systemName: "arrow.down").font(.system(size: compact ? 9 : 12, weight: .bold))
+                Text(count > 999 ? "999+" : "\(count)")
+                    .font(.system(size: compact ? 11 : 15, weight: .bold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .frame(width: compact ? 52 : 72, height: compact ? 26 : 36)
+            .background(LinearGradient(colors: [Color(hex:"#3B2E8F").opacity(0.72), Color(hex:"#7A3FF2").opacity(0.55), Color(hex:"#1E9BFF").opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
+            .overlay(Capsule().stroke(LinearGradient(colors:[.white.opacity(0.85), Color(hex:"#C99CFF"), Color(hex:"#4DD8FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.2))
+            .shadow(color: Color(hex:"#7A5CFF").opacity(0.45), radius: 6, y: 2)
+            if isNew {
+                Text("新")
+                    .font(.system(size: compact ? 9 : 11, weight: .heavy)).foregroundStyle(.white)
+                    .padding(.horizontal, compact ? 5 : 7).padding(.vertical, compact ? 2 : 3)
+                    .background(LinearGradient(colors:[Color(hex:"#FF5C7A"), Color(hex:"#FF3FA4")], startPoint:.topLeading, endPoint:.bottomTrailing), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 0.8))
+                    .offset(x: compact ? 8 : 10, y: compact ? -7 : -9)
+                    .shadow(color: Color(hex:"#FF3FA4").opacity(0.55), radius: 5, y: 2)
+            }
+        }
+        .accessibilityLabel(isNew ? "新上架，下载 \(count) 次" : "下载 \(count) 次")
+    }
+}
+
+/// 卡片边缘折射：颜色按封面主色走（粉图粉光、蓝图蓝光），
+/// 只描边+柔光，不做实时扭曲，滚动不卡不费电。
+struct CoverRefractionEdge: ViewModifier {
+    var color: Color
+    var cornerRadius: CGFloat = 20
+    func body(content: Content) -> some View {
+        content
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(LinearGradient(colors:[.white.opacity(0.9), color, Color(hex:"#8B7CFF"), Color(hex:"#38D6FF"), color.opacity(0.85)], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.6)
+                .allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(.white.opacity(0.28), lineWidth: 4).blur(radius: 4)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .allowsHitTesting(false))
+            .shadow(color: color.opacity(0.38), radius: 9, y: 3)
+    }
+}
+extension View {
+    func coverRefractionEdge(color: Color, cornerRadius: CGFloat = 20) -> some View {
+        modifier(CoverRefractionEdge(color: color, cornerRadius: cornerRadius))
     }
 }

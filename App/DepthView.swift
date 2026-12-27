@@ -909,11 +909,8 @@ private struct DownloadRankingView: View {
                         Spacer()
                         // 口径同卡片：7 天内只显红色「新」，其余有次数显次数，
                         // 旧的 0 次空白。
-                        if let badge = item.badgeText(downloadCount: store.effectiveDownloads(item)) {
-                            Text(badge)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(item.isNewArrival ? Color.red : Color.primary)
-                        }
+                        DownloadCountCapsule(count: store.effectiveDownloads(item), isNew: item.isNewArrival, compact: true)
+                            .padding(.top, item.isNewArrival ? 5 : 0)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)

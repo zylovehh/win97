@@ -393,6 +393,8 @@ struct CachedCoverImage: View {
     let urlString: String
     /// 显示方式：默认铺满裁切（卡片/封面用）；预览大图用 .fit，整张都看得见。
     var contentMode: ContentMode = .fill
+    /// 封面主色回调：卡片边缘按封面内容颜色折射用。
+    var onDominantColor: ((Color) -> Void)? = nil
     @State private var image: UIImage?
 
     /// 同一封面文件的全部线路（按快慢排好、去重、死线剔除）：
@@ -448,6 +450,7 @@ struct CachedCoverImage: View {
             // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
             if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
                 image = mem
+                if let onDominantColor { onDominantColor(Self.dominantColor(of: mem, key: urlString)) }
                 return
             }
             // 读盘、下载、解码在后台做，主线程只负责显示；
@@ -455,8 +458,32 @@ struct CachedCoverImage: View {
             let img = await Self.loadCover(urlString)
             if !Task.isCancelled {
                 image = img
+                if let img, let onDominantColor { onDominantColor(Self.dominantColor(of: img, key: urlString)) }
             }
         }
+    }
+
+    /// 封面主色：缩到16x16取饱和像素平均，缓存住，滑回去不重算。
+    private static var dominantCache: [String: Color] = [:]
+    static func dominantColor(of image: UIImage, key: String) -> Color {
+        if let c = dominantCache[key] { return c }
+        let fallback = Color(hex: "#8B7CFF")
+        guard let cg = image.cgImage else { return fallback }
+        let w = 16, h = 16
+        var px = [UInt8](repeating: 0, count: w*h*4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return fallback }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var r=0.0,g=0.0,b=0.0,total=0.0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let R=Double(px[i])/255, G=Double(px[i+1])/255, B=Double(px[i+2])/255
+            let mx=max(R,G,B), mn=min(R,G,B), sat=mx-mn
+            let weight=0.25+sat*2.2
+            r+=R*weight; g+=G*weight; b+=B*weight; total+=weight
+        }
+        guard total>0 else { return fallback }
+        let c = Color(.sRGB, red: min(1,r/total*1.25+0.08), green: min(1,g/total*1.25+0.08), blue: min(1,b/total*1.25+0.12), opacity: 1)
+        dominantCache[key]=c
+        return c
     }
 
     /// 拉一张封面：磁盘缓存命中直接用；没命中限流后多线竞速，
@@ -1891,6 +1918,7 @@ private struct CatalogCard: View {
     var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
+    @State private var edgeColor = Color(hex: "#8B7CFF")
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
     @ObservedObject private var theme = ThemeManager.shared
 
@@ -1914,12 +1942,12 @@ private struct CatalogCard: View {
             if playingVideo, let url = coverVideoURL {
                 ZStack {
                     if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                        CachedCoverImage(urlString: item.thumbnailURL)
+                        CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
                     }
                     InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
                 }
             } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                CachedCoverImage(urlString: item.thumbnailURL)
+                CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
             } else if let url = coverVideoURL {
                 InlineVideoCover(url: url, autoPlay: false)
             } else {
@@ -1954,16 +1982,8 @@ private struct CatalogCard: View {
             HStack {
                 // 左上药丸：7 天内只显红色「新」（有次数也不显次数），
                 // 高度跟播放钮一致；7 天后/旧条目有次数显「↓ 次数」，0 次空白。
-                if let badge = item.badgeText(downloadCount: downloadCount) {
-                Text(badge)
-                    .font(.system(size: compact ? 10 : 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, compact ? 7 : 9)
-                    .frame(height: compact ? 26 : 36)
-                    .background(item.isNewArrival ? Color.red : Color.black.opacity(0.45), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
-                    .accessibilityLabel(item.isNewArrival ? "新上架" : "下载 \(downloadCount) 次")
-                }
+                DownloadCountCapsule(count: downloadCount, isNew: item.isNewArrival, compact: compact)
+                    .padding(.top, item.isNewArrival ? 6 : 0)
                 Spacer()
                 // 管理员图钉：同排圆钮，也换高透玻璃，保持一排样式一致。
                 if isAdmin {
@@ -2031,8 +2051,7 @@ private struct CatalogCard: View {
                                     .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                             }
                         }
-                        .padding(.horizontal, compact ? 12 : 16)
-                        .padding(.vertical, compact ? 6 : 10)
+                        .frame(width: compact ? 72 : 96, height: compact ? 30 : 40)
                         .modifier(StaticDownloadPill())
                     }
                     .buttonStyle(.plain)
@@ -2048,13 +2067,7 @@ private struct CatalogCard: View {
         // 不然渐变罩底下两角是方的，卡片看着不圆。
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 彩色卡片（V2.9）：开时卡片描边用主题色轮换，固定了卡片颜色就用它。
-            if theme.colorfulCards {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(theme.cardGradient(forItemID: item.id), lineWidth: 2)
-            }
-        }
+        .coverRefractionEdge(color: theme.colorfulCards ? theme.accentColor : edgeColor, cornerRadius: 20)
         .onChange(of: heroHidden) { _, hidden in
             if hidden { playingVideo = false }
         }
@@ -2436,9 +2449,9 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .background(Color.black.opacity(0.35), in: Circle())
+            .background(LinearGradient(colors:[Color(hex:"#3B2E8F").opacity(0.55), Color.black.opacity(0.35)], startPoint:.topLeading, endPoint:.bottomTrailing), in: Circle())
             .overlay {
-                Circle().stroke(.white.opacity(0.18), lineWidth: 1)
+                Circle().stroke(LinearGradient(colors:[.white.opacity(0.8), Color(hex:"#8B7CFF"), Color(hex:"#38D6FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.1)
                     .allowsHitTesting(false)
             }
     }
@@ -2450,11 +2463,12 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(Color.black.opacity(0.35), in: Capsule())
+            .background(LinearGradient(colors:[Color(hex:"#5B3FF2").opacity(0.62), Color(hex:"#1E9BFF").opacity(0.5)], startPoint:.leading, endPoint:.trailing), in: Capsule())
             .overlay {
-                Capsule().stroke(.white.opacity(0.18), lineWidth: 1)
+                Capsule().stroke(LinearGradient(colors:[.white.opacity(0.85), Color(hex:"#C99CFF"), Color(hex:"#4DD8FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.2)
                     .allowsHitTesting(false)
             }
+            .shadow(color: Color(hex:"#7A5CFF").opacity(0.4), radius: 7, y: 2)
     }
 }
 
