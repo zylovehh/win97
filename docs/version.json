@@ -42,18 +42,20 @@
   },
   "music": [
     {
-      "title": "BMF",
-      "artist": "SZA",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/BMF-SZA.mp3",
-      "duration": 180,
-      "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/50/fa/17/50fa1760-8a36-5cef-93bf-aab5b5257b18/196871766913.jpg/600x600bb.jpg"
+      "title": "Bloom",
+      "artist": "Josh Woodward",
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261227-bloom.mp3",
+      "duration": 206,
+      "artwork": "",
+      "license": "CC BY 4.0"
     },
     {
-      "title": "793集",
-      "artist": "安琪儿如约",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/TFY793-loop.mp3",
-      "duration": 112,
-      "artwork": ""
+      "title": "Carefree",
+      "artist": "Kevin MacLeod",
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261227-carefree.mp3",
+      "duration": 205,
+      "artwork": "",
+      "license": "CC BY 4.0"
     }
   ],
   "downloadPage": "https://www.zytendies.cc.cd",
