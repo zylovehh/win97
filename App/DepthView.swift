@@ -94,8 +94,7 @@ struct DepthView: View {
                 .sheet(isPresented: $showSubmit) {
                     SubmitWallpaperView()
                 }
-                // 下载排行公开入口：不用登入也能看；管理员区原入口保留，
-                // 两处进的是同一看板、同一数据。
+                // 下载排行公开入口：不用登入也能看，只留这一处；导出区不再重复放入口（哥哥 2026-12-28 定）。
                 NavigationLink(destination: DownloadRankingView()) {
                     HStack {
                         PolishIconBadge(systemName: "chart.bar")
@@ -119,21 +118,6 @@ struct DepthView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("导出已装壁纸").font(.headline)
                                 Text("把已装壁纸导出为 .tendies").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                        }
-                        .padding(12)
-                        .polishCard()
-                    }
-                    .buttonStyle(PolishPressStyle())
-                    // 下载排行看板（公开入口+管理员区同一看板）：按下载次数看哪张最受欢迎。
-                    NavigationLink(destination: DownloadRankingView()) {
-                        HStack {
-                            PolishIconBadge(systemName: "chart.bar")
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("下载排行").font(.headline)
-                                Text("按下载次数排行，置顶的标出来").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
