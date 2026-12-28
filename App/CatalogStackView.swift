@@ -543,7 +543,7 @@ private struct StackCard: View {
                                     .font(.caption2).bold()
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .modifier(NativeClearGlass(shape: Capsule()))
+                                    .modifier(StaticFrostedGlass(shape: Capsule()))
                             }
                         }
                         Text(item.tags.map { "#\($0)" }.joined(separator: " "))

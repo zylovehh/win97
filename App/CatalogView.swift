@@ -13,6 +13,7 @@ import Photos
 import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
+import ImageIO
 
 /// 共用/占位描述符 UUID：多张老包共用一个（回填实测：09E9B685… 有 8 张、99990000… 有 2 张），
 /// 单凭它认不出是不是同一张包，不能拿它判重；判重跳过它，只留名字那道。
@@ -461,9 +462,28 @@ struct CachedCoverImage: View {
 
     /// 拉一张封面：磁盘缓存命中直接用；没命中限流后多线竞速，
     /// 全失败隔 1.2 秒再试一轮（第二轮死线已被剔除，只撞通的线）。
+    /// 封面下采样解码：卡片显示宽约 180pt，解到最长边 900 像素足够，
+    /// 不把原图全尺寸解进内存，滚动时少占内存少掉帧（build65）。
+    private nonisolated static func downsampled(_ data: Data) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 900,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cg)
+    }
+
     private nonisolated static func loadCover(_ urlString: String) async -> UIImage? {
         if let data = ThumbnailDiskCache.shared.data(for: urlString),
-           let raw = UIImage(data: data) {
+           let raw = downsampled(data) {
             let decoded = raw.preparingForDisplay() ?? raw
             ThumbnailMemoryCache.shared.store(decoded, for: urlString)
             return decoded
@@ -518,7 +538,7 @@ struct CachedCoverImage: View {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let img = UIImage(data: data) else { return nil }
+                  let img = downsampled(data) else { return nil }
             if let host = url.host { CoverLineHealth.shared.markAlive(host) }
             ThumbnailDiskCache.shared.store(data, for: cacheKey)
             return img
@@ -1994,19 +2014,17 @@ private struct CatalogCard: View {
                         .font(compact ? .caption : .subheadline).bold()
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
                     if item.pinned {
                         Text("置顶")
                             .font(.caption2).bold()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .modifier(NativeClearGlass(shape: Capsule()))
+                            .modifier(StaticFrostedGlass(shape: Capsule()))
                     }
                 }
                 Text(item.tags.map { "#\($0)" }.joined(separator: " "))
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
-                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                 // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住字，不再整条拉满。
                 HStack {
                     Spacer()
@@ -2423,7 +2441,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .modifier(NativeClearGlass(shape: Circle()))
+            .modifier(StaticFrostedGlass(shape: Circle()))
     }
 }
 
@@ -2433,7 +2451,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .modifier(NativeClearGlass(shape: Capsule()))
+            .modifier(StaticFrostedGlass(shape: Capsule()))
     }
 }
 

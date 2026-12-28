@@ -855,6 +855,19 @@ extension View {
 /// 卡片按钮深色半透明磨砂原生玻璃（照桌面文件夹质感，iOS 26 glassEffect regular 深色衬底非交互，低版本系统磨砂材质加深色衬底），透出封面颜色、白字清楚、无灰实底无白描边。
 /// 轻微磨砂原生玻璃：不填灰实底、不描白边，透出底下封面又保白字可读。
 /// 非交互版，不抢按钮点按和目录滑动；低版本回退极淡透明底。
+/// 滚动卡片内按钮/胶囊专用静态磨砂（build65 掉帧修复）：半透明深色底加细亮边，
+/// 不用原生 glassEffect 实时磨砂模糊——满屏卡片每张四处实时模糊真机掉帧。
+/// 视觉照桌面文件夹磨砂：透出封面颜色、白字清楚、无灰实底无白描边。
+/// 真原生玻璃只留顶栏/分类/搜索/底栏/详情等固定处（NativeClearGlass）。
+struct StaticFrostedGlass<S: Shape>: ViewModifier {
+    let shape: S
+    func body(content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.32), in: shape)
+            .overlay(shape.stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+    }
+}
+
 struct NativeClearGlass<S: Shape>: ViewModifier {
     let shape: S
     func body(content: Content) -> some View {
@@ -880,7 +893,7 @@ struct DownloadCountCapsule: View {
             }
             .foregroundStyle(.white)
             .frame(width: compact ? 42 : 50, height: compact ? 22 : 28)
-            .modifier(NativeClearGlass(shape: Capsule()))
+            .modifier(StaticFrostedGlass(shape: Capsule()))
             if isNew {
                 Text("新")
                     .font(.system(size: compact ? 8 : 10, weight: .bold)).foregroundStyle(.white)
@@ -898,8 +911,8 @@ struct DownloadCountCapsule: View {
 struct ClearGlassEdge: ViewModifier {
     var cornerRadius: CGFloat = 20
     func body(content: Content) -> some View {
+        // build65：整卡阴影去掉，满屏卡片逐张算阴影也是滚动成本。
         content
-            .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
     }
 }
 extension View {
