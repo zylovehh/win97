@@ -508,9 +508,10 @@ private struct StackCard: View {
                         if isAdmin {
                             Button(action: onTogglePin) {
                                 Image(systemName: item.pinned ? "pin.fill" : "pin")
+                                    .font(.system(size: 14))
                                     .foregroundStyle(.white)
                             }
-                            .buttonStyle(RoundGlassButtonStyle())
+                            .buttonStyle(StaticCardRoundButtonStyle(size: 36))
                             .disabled(adminBusy)
                         }
                         // 播放键在右上角：点一下播一遍，再点停住回到封面；
@@ -542,8 +543,7 @@ private struct StackCard: View {
                                     .font(.caption2).bold()
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(.red)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .modifier(NativeClearGlass(shape: Capsule()))
                             }
                         }
                         Text(item.tags.map { "#\($0)" }.joined(separator: " "))

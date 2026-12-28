@@ -1982,10 +1982,10 @@ private struct CatalogCard: View {
                 if isAdmin {
                     Button(action: onTogglePin) {
                         Image(systemName: item.pinned ? "pin.fill" : "pin")
-                            .font(.system(size: compact ? 12 : 17))
+                            .font(.system(size: compact ? 10 : 14))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 30 : 44))
+                    .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 26 : 36))
                     .disabled(adminBusy)
                 }
                 // 播放键在右上角：有视频才显示，点一下在卡片里播一遍，
@@ -2018,8 +2018,7 @@ private struct CatalogCard: View {
                             .font(.caption2).bold()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .modifier(NativeClearGlass(shape: Capsule()))
                     }
                 }
                 Text(item.tags.map { "#\($0)" }.joined(separator: " "))
@@ -3355,8 +3354,7 @@ private struct CatalogDetailView: View {
                             .font(.caption2).bold()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .modifier(NativeClearGlass(shape: Capsule()))
                     }
                 }
                 Text(live.tags.map { "#\($0)" }.joined(separator: " ")
