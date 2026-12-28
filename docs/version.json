@@ -115,5 +115,22 @@
     "title": "教学视频",
     "url": "https://www.zytendies.cc.cd/win97/tutorial-meimei-v5-20261219.mp4"
   },
-  "configUpdatedAt": 1798484128
+  "configUpdatedAt": 1798484950,
+  "catalog": {
+    "routes": [
+      "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
+      "https://hk.zytendies.cc.cd/catalog.json"
+    ],
+    "packageBase": "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
+    "package2Base": "https://hk.zytendies.cc.cd/wallpapers2/",
+    "enc": "BIZHIXIA2",
+    "keyVersion": 2,
+    "keyEndpoint": "/decrypt-key",
+    "adminRepo": {
+      "owner": "zylovehh",
+      "repo": "win97-catalog",
+      "branch": "main",
+      "apiBase": "https://api.github.com/repos/zylovehh/win97-catalog/contents/"
+    }
+  }
 }
