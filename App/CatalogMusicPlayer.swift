@@ -746,11 +746,21 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         if localTracks.contains(where: { $0.title == song.title && $0.artist == song.artist }) {
             return "这首已经在歌单里了。"
         }
-        guard let remote = await OnlineSongFinder.playbackURL(for: song) else {
+        var remote = await OnlineSongFinder.playbackURL(for: song)
+        if remote == nil {
+            // 一条路拿不到就换另一条路搜同名同歌手再拿，别直接判死。
+            let alt = await OnlineSongFinder.searchAlternate(title: song.title, artist: song.artist, excluding: song.id)
+            for candidate in alt {
+                if let url = await OnlineSongFinder.playbackURL(for: candidate) { remote = url; break }
+            }
+        }
+        guard let remote else {
             return "这首暂时拿不到完整版（可能要会员），换一首试试。"
         }
         var request = URLRequest(url: remote)
         request.timeoutInterval = 60
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.kugou.com/", forHTTPHeaderField: "Referer")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               data.count > 100_000 else {
@@ -872,6 +882,13 @@ enum OnlineSongFinder {
         return await searchRouteB(kw)
     }
 
+    /// 换另一条路搜同名歌（第一条路拿不到播放地址时兜底）。
+    static func searchAlternate(title: String, artist: String, excluding: String) async -> [FoundSong] {
+        let kw = artist.isEmpty ? title : "\(title) \(artist)"
+        let a = await searchRouteA(kw); let b = await searchRouteB(kw)
+        return (a + b).filter { $0.id != excluding && $0.title == title }
+    }
+
     /// 搜歌路一：公开接口，带签名（盐是协议固定值，改了就搜不到）。
     private static func searchRouteA(_ keyword: String) async -> [FoundSong] {
         let salt = "OIlwieks28dk2k092lksi2UIkp"
@@ -888,7 +905,7 @@ enum OnlineSongFinder {
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = comps.url else { return [] }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
         request.setValue("complexsearch.kugou.com", forHTTPHeaderField: "x-router")
         request.setValue("1", forHTTPHeaderField: "kg-rc")
@@ -943,7 +960,7 @@ enum OnlineSongFinder {
         guard let url = URL(string: "https://music.163.com" + urlPath) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120 Safari/537.36",
                          forHTTPHeaderField: "User-Agent")
         request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
@@ -1023,7 +1040,7 @@ enum OnlineSongFinder {
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = comps.url else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue("trackercdn.kugou.com", forHTTPHeaderField: "x-router")
         request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
         request.setValue(deviceMid, forHTTPHeaderField: "mid")
@@ -1047,7 +1064,7 @@ enum OnlineSongFinder {
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = comps.url else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.kugou.com/", forHTTPHeaderField: "Referer")
         guard let obj = await json(request) else { return nil }
@@ -1068,7 +1085,7 @@ enum OnlineSongFinder {
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = comps.url else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
@@ -1170,6 +1187,7 @@ struct CatalogPlaylistView: View {
                             } else {
                                 Button {
                                     addingID = song.id
+                                    searchMessage = "正在添加《\(song.title)》，下载到本机…"
                                     Task {
                                         searchMessage = await player.addSearchedSong(song)
                                         addingID = ""
@@ -1178,7 +1196,7 @@ struct CatalogPlaylistView: View {
                                     Label("添加", systemImage: "plus.circle.fill")
                                         .font(.subheadline.weight(.medium))
                                 }
-                                .buttonStyle(PolishPressStyle())
+                                .buttonStyle(.borderless)
                                 .disabled(!addingID.isEmpty)
                             }
                         }
