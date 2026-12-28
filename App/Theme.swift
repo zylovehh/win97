@@ -886,7 +886,14 @@ struct DownloadCountCapsule: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             HStack(spacing: compact ? 2 : 4) {
-                Image(systemName: "arrow.down").font(.system(size: compact ? 8 : 10, weight: .bold))
+                // 下载图标：白色实心圆里黑色向下箭头（哥哥 2026-12-28 定），静态绘制不加模糊。
+                ZStack {
+                    Circle().fill(.white)
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: compact ? 7 : 9, weight: .black))
+                        .foregroundStyle(.black)
+                }
+                .frame(width: compact ? 14 : 17, height: compact ? 14 : 17)
                 Text(count > 999 ? "999+" : "\(count)")
                     .font(.system(size: compact ? 10 : 12, weight: .bold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
