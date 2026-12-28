@@ -27,7 +27,7 @@
       "https://fastly.jsdelivr.net/gh/",
       "https://win97-catalog-mirror.bot-keep.xyz/gh/"
     ],
-    "names":[
+    "names": [
       "腾讯加速",
       "国内",
       "jsDelivr",
@@ -122,5 +122,14 @@
   "tutorial": {
     "title": "教学视频",
     "url": "https://www.zytendies.cc.cd/win97/tutorial-meimei-v5-20261219.mp4"
+  },
+  "musicSource": {
+    "enabled": true,
+    "name": "落雪音源",
+    "scriptUrls": [
+      "https://raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js",
+      "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js"
+    ],
+    "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   }
 }

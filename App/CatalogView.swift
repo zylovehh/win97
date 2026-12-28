@@ -550,8 +550,11 @@ struct CatalogView: View {
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
-    /// 目录页音乐播放器（内置歌单 + 本地歌，顶行右边的音乐按钮和歌单共用这一个）。
-    @StateObject private var musicPlayer = CatalogMusicPlayer()
+    /// 音乐播放器全 App 共用一个（顶行右边的音乐按钮和歌单用它）。
+    /// 不能用 @StateObject 挂本页：iPad 切到导入/管理页目录页被拆掉，
+    /// 播放器跟着销毁音乐就停；手机页面重建时自动播放标记清零，
+    /// 点目录按钮回页会自己开播。共用单例两处一起治。
+    @ObservedObject private var musicPlayer = CatalogMusicPlayer.shared
     /// 网格/列表切换：false 网格（原来的卡片网格），true 列表（多列堆叠轮播）。
     /// 存在 AppState 里（state.listMode），底下目录按钮的图标也要跟着它换，
     /// 所以不能只放本页的 @State。
@@ -679,7 +682,7 @@ struct CatalogView: View {
                 // 搜索框），不再是全黑实心；分类那排是系统 bordered 钮，iOS 26 上也是玻璃。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
-                    HStack(spacing: 12) {
+                    HStack(spacing: 16) {
                         // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
                         Button {
                             // 三档循环：2 列网格 → 3 列网格 → 堆叠列表 → 回 2 列。
@@ -689,8 +692,7 @@ struct CatalogView: View {
                             expandedItemID = nil
                             expandedSourceID = ""
                             state.cycleCatalogLayout()
-                            ClickSound.shared.play()
-                        } label: {
+                                } label: {
                             Image(systemName: state.catalogNextLayoutIcon)
                                 .foregroundStyle(.white)
                                 .contentTransition(.symbolEffect(.replace))
@@ -719,7 +721,7 @@ struct CatalogView: View {
                                         }
                                     }
                                     .buttonStyle(PressBounceButtonStyle())
-                                    .contentShape(Capsule())
+                                    .contentShape(Capsule().inset(by: 2))
                             }
                         }
                         .padding(4)
@@ -884,8 +886,9 @@ struct CatalogView: View {
                 }
                 // 进 App / 回目录页拉最新下载总数，卡片次数和排行跟着新。
                 Task { await store.fetchRemoteDownloadCounts() }
-                // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
-                musicPlayer.autoplayIfNeeded()
+                // 自动播放不在这里触发：回目录页/点目录按钮不许自己开播，
+                // 只在进软件进主界面那一次由 ContentView 调 autoplayIfNeeded。
+                // 已在播的切页不断，暂停过的切页也不开播。
             }
             // 缓存清理完了（V2.9）：先同步已下载状态（文件没了的回到
             // 未下载，文件还在的保持已下载），再重新拉目录
@@ -2500,25 +2503,25 @@ private struct MusicBounceButton: View {
     }
 
     var body: some View {
-        ZStack {
-            // 飘出来的小音符（放歌时才有）：不挡点按。
+        // 固定 44×44 命中区：律动只放大图标本身，不放大整个按钮的点按范围，
+        // 免得放歌时命中区涨到约 58pt、吃掉跟 iPhone/iPad 分段条之间
+        // 的间隔，点分段条误触音乐（手机 iPad 同一份代码，哥哥真机两边都有）。
+        // 飘音符改 overlay，不参与布局、不挡点按。
+        Button(action: action) {
+            Image(systemName: "music.note")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .scaleEffect(reduceMotion ? 1 : iconScale)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(width: 44, height: 44)
+        .overlay {
             ForEach(notes) { note in
                 FloatingNoteView(note: note) { removeNote(note.id) }
             }
             .allowsHitTesting(false)
-            .zIndex(5)
-            // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
-            Button(action: action) {
-                Image(systemName: "music.note")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // 不挂隐式动画：律动量本身已经平滑、每 0.03 秒刷新，
-            // 再套弹簧会被新值不断打断重启，幅度被吃掉看着不动。直接跟值走。
-            .scaleEffect(reduceMotion ? 1 : iconScale)
         }
         // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in

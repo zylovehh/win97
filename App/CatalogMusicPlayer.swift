@@ -7,8 +7,6 @@
 // 断点续播：切后台 / 退出时把当前那首歌 + 播到的位置存下来，进软件接着播。
 
 import AVFoundation
-import CommonCrypto
-import CryptoKit
 import Foundation
 import MediaPlayer
 import SwiftUI
@@ -37,6 +35,41 @@ struct PlaylistTrack: Identifiable, Equatable {
         guard duration > 0 else { return "–:––" }
         let total = Int(duration.rounded())
         return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, duration, fileHash, albumID, mixID, netID
+        case source, songmid, mediaMid, songId, copyrightId, albumName, img
+    }
+
+    init(id: String, title: String, artist: String, duration: TimeInterval,
+         fileHash: String = "", albumID: String = "", mixID: String = "", netID: Int64 = 0,
+         source: String = "", songmid: String = "", mediaMid: String = "",
+         songId: Int64 = 0, copyrightId: String = "", albumName: String = "", img: String = "") {
+        self.id = id; self.title = title; self.artist = artist; self.duration = duration
+        self.fileHash = fileHash; self.albumID = albumID; self.mixID = mixID; self.netID = netID
+        self.source = source; self.songmid = songmid; self.mediaMid = mediaMid
+        self.songId = songId; self.copyrightId = copyrightId
+        self.albumName = albumName; self.img = img
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decode(String.self, forKey: .artist)
+        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
+        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash) ?? ""
+        albumID = try c.decodeIfPresent(String.self, forKey: .albumID) ?? ""
+        mixID = try c.decodeIfPresent(String.self, forKey: .mixID) ?? ""
+        netID = try c.decodeIfPresent(Int64.self, forKey: .netID) ?? 0
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+        songmid = try c.decodeIfPresent(String.self, forKey: .songmid) ?? ""
+        mediaMid = try c.decodeIfPresent(String.self, forKey: .mediaMid) ?? ""
+        songId = try c.decodeIfPresent(Int64.self, forKey: .songId) ?? 0
+        copyrightId = try c.decodeIfPresent(String.self, forKey: .copyrightId) ?? ""
+        albumName = try c.decodeIfPresent(String.self, forKey: .albumName) ?? ""
+        img = try c.decodeIfPresent(String.self, forKey: .img) ?? ""
     }
 }
 
@@ -96,6 +129,13 @@ private struct LocalTrackRecord: Codable {
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
 final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    /// 全 App 共用一个播放器：不能挂在目录页里。iPad 自定义容器只渲染
+    /// 当前页，切到导入/管理页目录页就被拆掉，播放器跟着销毁、音乐就停
+    /// （哥哥真机 iPad 点导入/管理页音乐停）；手机 TabView 一般留着目录页，
+    /// 但页面被系统回收重建时同样会换新播放器、自动播放标记清零，
+    /// 点目录按钮回页就自己开播。共用一个，生命周期跟 App 一样长。
+    static let shared = CatalogMusicPlayer()
+
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
@@ -195,8 +235,11 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     override init() {
         super.init()
-        // 播歌要走播放声道：静音键拨了也能播。
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        // 播歌要走播放声道：静音键拨了也能播。光设类别不够，
+        // 还得激活会话，不然别的声音（预览视频）一进来
+        // 容易把音乐顶停；每次真正开播前 activateAudioSession 再激活一次。
+        activateAudioSession()
+        observeAudioInterruptions()
         clearLegacyDefaultSongCache()
         loadLocalTracks()
         loadOnlineTracks()
@@ -222,9 +265,67 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player?.stop()
     }
 
+    /// 激活播放音频会话（类别 .playback + setActive）。
+    /// 只设类别不激活时会话是睡着的，切页/预览视频都可能把音乐顶停。
+    private func activateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+    }
+
+    /// 被打断前是不是正在播：打断结束系统说能续时，只续这种，
+    /// 用户自己暂停过的不擅自开播。
+    private var wasPlayingBeforeInterruption = false
+
+    /// 电话/别的 App 抢音频打断：记下当时在不在播，结束能续就接着播。
+    /// 以前没接这个通知，打断后音乐就停在那儿不回来了。
+    private func observeAudioInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            Task { @MainActor in
+                guard let self,
+                      let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                switch type {
+                case .began:
+                    self.wasPlayingBeforeInterruption = self.isPlaying
+                        && !UserDefaults.standard.bool(forKey: "win97-music-user-paused")
+                    if self.isPlaying {
+                        self.player?.pause()
+                        self.streamPlayer?.pause()
+                        self.isPlaying = false
+                        self.saveResumeState()
+                    }
+                case .ended:
+                    let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                    let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                        .contains(.shouldResume)
+                    guard shouldResume, self.wasPlayingBeforeInterruption,
+                          !UserDefaults.standard.bool(forKey: "win97-music-user-paused") else { return }
+                    self.wasPlayingBeforeInterruption = false
+                    self.activateAudioSession()
+                    if let streamPlayer = self.streamPlayer {
+                        streamPlayer.play()
+                    } else {
+                        self.player?.play()
+                    }
+                    self.isPlaying = true
+                    self.startMetering()
+                    self.updateNowPlaying()
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+
     // MARK: - 播放控制
 
-    /// 进软件就自己放：只在本次启动里放一次。
+    /// 进软件就自己放：只在本次启动里放一次，由主界面进场时调，
+    /// 不挂在目录页 onAppear 上——切页/点目录按钮回页不许触发自动播
+    /// （哥哥真机手机点目录按钮就自己播放音乐）。已在播的切页只是不断，
+    /// 暂停过的切页也不开播。
     /// 先看上次有没有没播完的歌（断点续播）：有就接着从那个位置播；
     /// 上次那首播完了、或者没存下来过，就跟以前一样从第一首播。
     private var didAutoplay = false
@@ -261,6 +362,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                 UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
                 resetMeter(); stopMetering()
             } else {
+                activateAudioSession()
                 streamPlayer.play(); isPlaying = true
                 UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
                 startMetering()
@@ -276,6 +378,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             resetMeter()
             stopMetering()
         } else if let player {
+            activateAudioSession()
             player.play()
             isPlaying = true
             UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
@@ -475,6 +578,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         newPlayer.isMeteringEnabled = true
         newPlayer.volume = Float(volume)
         newPlayer.delegate = self
+        activateAudioSession()
         newPlayer.prepareToPlay()
         if startPosition > 0 {
             newPlayer.currentTime = startPosition
@@ -496,13 +600,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         currentTrack = track
         playbackPosition = startPosition
         Task { [weak self] in
-            var remote = await OnlineSongFinder.playbackURL(for: song)
-            if remote == nil {
-                let alt = await OnlineSongFinder.searchAlternate(title: song.title, artist: song.artist, excluding: song.id)
-                for candidate in alt {
-                    if let url = await OnlineSongFinder.playbackURL(for: candidate) { remote = url; break }
-                }
-            }
+            // 只播这一首：拿不到地址就停/下一首，绝不换同名别的版顶替
+            // （build68 哥哥真机：搜出来和唱的不一样，就是换歌顶替闹的）。
+            let remote = await OnlineSongFinder.playbackURL(for: song)
             guard let self, self.currentTrack?.id == track.id else { return }
             guard let remote else {
                 if self.allTracks.count > 1 { self.playNext() } else { self.stop() }
@@ -511,7 +611,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let asset = AVURLAsset(url: remote, options: [
                 "AVURLAssetHTTPHeaderFieldsKey": [
                     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-                    "Referer": "https://www.kugou.com/",
+                    "Referer": "https://music.163.com/",
                 ],
             ])
             let item = AVPlayerItem(asset: asset)
@@ -526,6 +626,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             if startPosition > 0 {
                 await stream.seek(to: CMTime(seconds: startPosition, preferredTimescale: 600))
             }
+            self.activateAudioSession()
             stream.play()
             self.isPlaying = true
             self.currentArtwork = nil
@@ -827,13 +928,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         if onlineTracks.contains(where: { $0.title == song.title && $0.artist == song.artist }) {
             return "这首已经在歌单里了。"
         }
-        var remote = await OnlineSongFinder.playbackURL(for: song)
-        if remote == nil {
-            let alt = await OnlineSongFinder.searchAlternate(title: song.title, artist: song.artist, excluding: song.id)
-            for candidate in alt {
-                if let url = await OnlineSongFinder.playbackURL(for: candidate) { remote = url; break }
-            }
-        }
+        // 只确认这一首能播才加：拿不到就明说要会员，不换别的版顶替。
+        let remote = await OnlineSongFinder.playbackURL(for: song)
         guard remote != nil else {
             return "这首暂时听不了（可能要会员），换一首试试。"
         }
@@ -883,36 +979,72 @@ struct FoundSong: Identifiable, Equatable, Codable {
     var albumID: String = ""
     var mixID: String = ""
     var netID: Int64 = 0
+    /// 平台代码：kg 酷狗 / wy 网易 / tx QQ / kw 酷我 / mg 咪咕。
+    var source: String = ""
+    /// 平台歌曲把柄：tx/kw/mg 的 songmid（kw 是 rid，mg 是歌曲 id）。
+    var songmid: String = ""
+    var mediaMid: String = ""
+    var songId: Int64 = 0
+    var copyrightId: String = ""
+    var albumName: String = ""
+    var img: String = ""
+    /// 自定义音源脚本按这个平台代码拿地址；老歌单没存平台时按把柄推。
+    var sourceCode: String {
+        if !source.isEmpty { return source }
+        if !fileHash.isEmpty { return "kg" }
+        if netID > 0 { return "wy" }
+        return ""
+    }
     var durationText: String {
         guard duration > 0 else { return "–:––" }
         let total = Int(duration.rounded())
         return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, duration, fileHash, albumID, mixID, netID
+        case source, songmid, mediaMid, songId, copyrightId, albumName, img
+    }
+
+    init(id: String, title: String, artist: String, duration: TimeInterval,
+         fileHash: String = "", albumID: String = "", mixID: String = "", netID: Int64 = 0,
+         source: String = "", songmid: String = "", mediaMid: String = "",
+         songId: Int64 = 0, copyrightId: String = "", albumName: String = "", img: String = "") {
+        self.id = id; self.title = title; self.artist = artist; self.duration = duration
+        self.fileHash = fileHash; self.albumID = albumID; self.mixID = mixID; self.netID = netID
+        self.source = source; self.songmid = songmid; self.mediaMid = mediaMid
+        self.songId = songId; self.copyrightId = copyrightId
+        self.albumName = albumName; self.img = img
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decode(String.self, forKey: .artist)
+        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
+        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash) ?? ""
+        albumID = try c.decodeIfPresent(String.self, forKey: .albumID) ?? ""
+        mixID = try c.decodeIfPresent(String.self, forKey: .mixID) ?? ""
+        netID = try c.decodeIfPresent(Int64.self, forKey: .netID) ?? 0
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+        songmid = try c.decodeIfPresent(String.self, forKey: .songmid) ?? ""
+        mediaMid = try c.decodeIfPresent(String.self, forKey: .mediaMid) ?? ""
+        songId = try c.decodeIfPresent(Int64.self, forKey: .songId) ?? 0
+        copyrightId = try c.decodeIfPresent(String.self, forKey: .copyrightId) ?? ""
+        albumName = try c.decodeIfPresent(String.self, forKey: .albumName) ?? ""
+        img = try c.decodeIfPresent(String.self, forKey: .img) ?? ""
+    }
 }
 
-/// 在线搜歌：两条免登入的搜歌路，一条没结果自动走另一条；
-/// 拿播放地址三条通道轮着试。在线收听，不下载文件、不放服务器。
-/// 要会员才能听的歌拿不到完整地址，界面会明说换一首，不装成功。
+/// 在线搜歌：五平台只搜歌曲信息（歌名/歌手/时长/平台把柄），
+/// 拿播放地址只走落雪音源脚本这一条路，官方取流通道已删
+/// （哥哥真机：基本放不了、搜出来和唱的不一样）。
+/// 在线收听，不下载文件、不放服务器；拿不到地址界面明说换一首，
+/// 绝不换同名别的版顶替。
 enum OnlineSongFinder {
-    private static let androidUA = "Android15-1070-11440-46-0-DiscoveryDRADProtocol-wifi"
     private static let browserUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
-
-    /// 本机设备号：第一次用时生成一个存本地，之后一直用同一个（不是账号凭证）。
-    private static var deviceMid: String {
-        let key = "win97-music-device-id"
-        var seed = UserDefaults.standard.string(forKey: key) ?? ""
-        if seed.isEmpty {
-            seed = UUID().uuidString
-            UserDefaults.standard.set(seed, forKey: key)
-        }
-        let hex = md5Hex(seed)
-        if let value = UInt64(String(hex.prefix(15)), radix: 16) { return "\(value)" }
-        return hex
-    }
-
-    private static func md5Hex(_ text: String) -> String {
-        Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
+    private static let pcUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     private static func str(_ value: Any?) -> String {
         if let s = value as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -920,76 +1052,54 @@ enum OnlineSongFinder {
         return ""
     }
 
-    private static func json(_ request: URLRequest) async -> [String: Any]? {
+    private static func json(_ request: URLRequest) async -> Any? {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return obj
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
     }
 
-    // MARK: 搜歌
+    private static func request(_ urlText: String, params: [String: String],
+                                headers: [String: String] = [:]) -> URLRequest? {
+        guard var comps = URLComponents(string: urlText) else { return nil }
+        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = comps.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue(pcUA, forHTTPHeaderField: "User-Agent")
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        return request
+    }
+
+    // MARK: 搜歌（五平台并行，只拿歌曲信息）
 
     static func search(_ keyword: String) async -> [FoundSong] {
         let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return [] }
-        let first = await searchRouteA(kw)
-        if !first.isEmpty { return first }
-        return await searchRouteB(kw)
-    }
-
-    /// 换另一条路搜同名歌（第一条路拿不到播放地址时兜底）。
-    static func searchAlternate(title: String, artist: String, excluding: String) async -> [FoundSong] {
-        let kw = artist.isEmpty ? title : "\(title) \(artist)"
-        let a = await searchRouteA(kw); let b = await searchRouteB(kw)
-        return (a + b).filter { $0.id != excluding && $0.title == title }
-    }
-
-    /// 搜歌路一：公开接口，带签名（盐是协议固定值，改了就搜不到）。
-    private static func searchRouteA(_ keyword: String) async -> [FoundSong] {
-        let salt = "OIlwieks28dk2k092lksi2UIkp"
-        var params: [String: String] = [
-            "dfid": "-", "mid": deviceMid, "uuid": "-", "appid": "1005",
-            "clientver": "20489", "clienttime": "\(Int(Date().timeIntervalSince1970))",
-            "privilegefilter": "0", "area_code": "1", "dopicfull": "1",
-            "iscorrection": "1", "keyword": keyword, "nocollect": "0",
-            "page": "1", "pagesize": "20", "platform": "AndroidFilter",
-        ]
-        let body = params.keys.sorted().map { "\($0)=\(params[$0] ?? "")" }.joined()
-        params["signature"] = md5Hex("\(salt)\(body)\(salt)")
-        var comps = URLComponents(string: "https://gateway.kugou.com/v2/search/song")!
-        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = comps.url else { return [] }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
-        request.setValue("complexsearch.kugou.com", forHTTPHeaderField: "x-router")
-        request.setValue("1", forHTTPHeaderField: "kg-rc")
-        request.setValue("5d816a0", forHTTPHeaderField: "kg-thash")
-        request.setValue("1", forHTTPHeaderField: "kg-rec")
-        request.setValue("B9EDA08A64250DEFFBCADDEE00F8F25F", forHTTPHeaderField: "kg-rf")
-        request.setValue("-", forHTTPHeaderField: "dfid")
-        request.setValue(deviceMid, forHTTPHeaderField: "mid")
-        guard let obj = await json(request),
-              let data = obj["data"] as? [String: Any],
-              let lists = data["lists"] as? [[String: Any]] else { return [] }
-        return lists.compactMap { row in
-            let title = str(row["SongName"] ?? row["OriSongName"])
-            let hash = str(row["FileHash"])
-            guard !title.isEmpty, !hash.isEmpty else { return nil }
-            return FoundSong(id: "a-\(hash)", title: title,
-                             artist: str(row["SingerName"]),
-                             duration: TimeInterval((row["Duration"] as? NSNumber)?.doubleValue ?? 0),
-                             fileHash: hash, albumID: str(row["AlbumID"]),
-                             mixID: str(row["MixSongID"]))
+        async let wy = searchWy(kw)
+        async let tx = searchTx(kw)
+        async let kwSongs = searchKw(kw)
+        async let kg = searchKg(kw)
+        async let mg = searchMg(kw)
+        let groups = await [wy, tx, kwSongs, kg, mg]
+        // 按平台轮着排：每平台第一条都在前面，哥哥点哪条播哪条对版。
+        var out: [FoundSong] = []
+        var seen = Set<String>()
+        for index in 0..<10 {
+            for group in groups where index < group.count {
+                let song = group[index]
+                if seen.insert(song.id).inserted { out.append(song) }
+            }
         }
+        return out
     }
 
-    /// 搜歌路二：加密接口（AES 固定密钥是协议固定值）。
-    private static func searchRouteB(_ keyword: String) async -> [FoundSong] {
-        guard let obj = await eapi(path: "/api/cloudsearch/pc",
-                                   payload: ["s": keyword, "type": 1, "limit": 20, "offset": 0, "total": true]),
-              let result = obj["result"] as? [String: Any],
-              let songs = result["songs"] as? [[String: Any]] else { return [] }
+    private static func searchWy(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://music.163.com/api/cloudsearch/pc",
+                params: ["s": keyword, "type": "1", "offset": "0", "limit": "10"],
+                headers: ["Referer": "https://music.163.com/"]),
+              let obj = await json(request) as? [String: Any],
+              let songs = (obj["result"] as? [String: Any])?["songs"] as? [[String: Any]]
+        else { return [] }
         return songs.compactMap { row in
             let title = str(row["name"])
             let id = (row["id"] as? NSNumber)?.int64Value ?? 0
@@ -998,172 +1108,120 @@ enum OnlineSongFinder {
                 .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
                 .joined(separator: " / ")
             let ms = (row["dt"] as? NSNumber)?.doubleValue ?? (row["duration"] as? NSNumber)?.doubleValue ?? 0
-            return FoundSong(id: "b-\(id)", title: title, artist: artists,
-                             duration: ms > 1000 ? ms / 1000 : ms, netID: id)
+            return FoundSong(id: "wy-\(id)", title: title, artist: artists,
+                             duration: ms > 1000 ? ms / 1000 : ms, netID: id, source: "wy",
+                             songmid: "\(id)",
+                             albumName: str((row["al"] as? [String: Any])?["name"]))
         }
     }
 
-    /// 加密接口请求：路径去掉 /api 前缀换成 /eapi，参数 AES-128-ECB 加密后表单提交。
-    private static func eapi(path: String, payload: [String: Any]) async -> [String: Any]? {
-        guard let payloadData = try? JSONSerialization.data(withJSONObject: payload),
-              let text = String(data: payloadData, encoding: .utf8) else { return nil }
-        let digest = md5Hex("nobody\(path)use\(text)md5forencrypt")
-        let plain = "\(path)-36cd479b6b5-\(text)-36cd479b6b5-\(digest)"
-        let encrypted = aes128ECB(Data(plain.utf8), key: "e82ckenh8dichen8")
-        let hex = encrypted.map { String(format: "%02X", $0) }.joined()
-        let urlPath = "/eapi" + String(path.dropFirst(4))
-        guard let url = URL(string: "https://music.163.com" + urlPath) else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 8
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-                         forHTTPHeaderField: "User-Agent")
-        request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
-        request.setValue("os=pc; appver=2.9.7; osver=Microsoft-Windows-10; channel=netease",
-                         forHTTPHeaderField: "Cookie")
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("params=\(hex)".utf8)
-        return await json(request)
-    }
-
-    private static func aes128ECB(_ data: Data, key: String) -> Data {
-        let keyData = Data(key.utf8)
-        var out = Data(count: data.count + kCCBlockSizeAES128)
-        var written = 0
-        let status = out.withUnsafeMutableBytes { outPtr in
-            data.withUnsafeBytes { dataPtr in
-                keyData.withUnsafeBytes { keyPtr in
-                    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES),
-                            CCOptions(kCCOptionPKCS7Padding | kCCOptionECBMode),
-                            keyPtr.baseAddress, keyData.count, nil,
-                            dataPtr.baseAddress, data.count,
-                            outPtr.baseAddress, outPtr.count, &written)
-                }
-            }
+    private static func searchTx(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+                params: ["aggr": "1", "cr": "1", "flag_qc": "0", "p": "1", "n": "10",
+                         "w": keyword, "format": "json"],
+                headers: ["Referer": "https://y.qq.com/"]),
+              let obj = await json(request) as? [String: Any],
+              let list = ((obj["data"] as? [String: Any])?["song"] as? [String: Any])?["list"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songname"])
+            let mid = str(row["songmid"])
+            guard !title.isEmpty, !mid.isEmpty else { return nil }
+            let artists = ((row["singer"] as? [[String: Any]]) ?? [])
+                .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
+                .joined(separator: " / ")
+            return FoundSong(id: "tx-\(mid)", title: title, artist: artists,
+                             duration: (row["interval"] as? NSNumber)?.doubleValue ?? 0,
+                             source: "tx", songmid: mid,
+                             mediaMid: str(row["media_mid"] ?? row["strMediaMid"]),
+                             songId: (row["songid"] as? NSNumber)?.int64Value ?? 0,
+                             albumName: str(row["albumname"]))
         }
-        guard status == kCCSuccess else { return Data() }
-        return out.prefix(written)
     }
 
-    // MARK: 拿播放地址
+    private static func searchKw(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://search.kuwo.cn/r.s",
+                params: ["client": "kt", "all": keyword, "pn": "0", "rn": "10",
+                         "uid": "794762570", "ver": "kwplayer_ar_9.2.2.1", "vipver": "1",
+                         "show_copyright_off": "1", "newver": "1", "ft": "music",
+                         "cluster": "0", "strategy": "2012", "encoding": "utf8",
+                         "rformat": "json", "vermerge": "1", "mobi": "1", "issubtitle": "1"],
+                headers: ["User-Agent": "okhttp/3.10.0"]),
+              let obj = await json(request) as? [String: Any],
+              let list = obj["abslist"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["SONGNAME"])
+            let rid = str(row["MUSICRID"]).replacingOccurrences(of: "MUSIC_", with: "")
+            guard !title.isEmpty, !rid.isEmpty else { return nil }
+            return FoundSong(id: "kw-\(rid)", title: title, artist: str(row["ARTIST"]),
+                             duration: Double(str(row["DURATION"])) ?? 0,
+                             source: "kw", songmid: rid, albumName: str(row["ALBUM"]))
+        }
+    }
 
-    /// 拿一首歌的完整播放地址；拿不到（要会员/试听/被拦）返回 nil，界面明说。
+    private static func searchKg(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://mobilecdn.kugou.com/api/v3/search/song",
+                params: ["format": "json", "keyword": keyword, "page": "1",
+                         "pagesize": "10", "showtype": "1"]),
+              let obj = await json(request) as? [String: Any],
+              let list = (obj["data"] as? [String: Any])?["info"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songname"])
+            let hash = str(row["hash"])
+            guard !title.isEmpty, !hash.isEmpty else { return nil }
+            return FoundSong(id: "kg-\(hash)", title: title, artist: str(row["singername"]),
+                             duration: (row["duration"] as? NSNumber)?.doubleValue ?? 0,
+                             fileHash: hash, mixID: str(row["album_audio_id"]),
+                             source: "kg", albumName: str(row["album_name"]))
+        }
+    }
+
+    private static func searchMg(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://app.u.nf.migu.cn/pc/resource/song/item/search/v1.0",
+                params: ["text": keyword, "pageNo": "1", "pageSize": "10"],
+                headers: ["appid": "h5", "channel": "014X031", "subchannel": "014X031",
+                          "platform": "H5", "ua": "Android_migu", "version": "6.8.8",
+                          "Referer": "https://music.migu.cn/"]),
+              let list = await json(request) as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songName"])
+            let copyrightId = str(row["copyrightId"])
+            guard !title.isEmpty, !copyrightId.isEmpty else { return nil }
+            let artists = ((row["singerList"] as? [[String: Any]]) ?? [])
+                .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
+                .joined(separator: " / ")
+            return FoundSong(id: "mg-\(copyrightId)", title: title, artist: artists,
+                             duration: (row["duration"] as? NSNumber)?.doubleValue ?? 0,
+                             source: "mg", songmid: str(row["songId"]),
+                             copyrightId: copyrightId, albumName: str(row["album"]))
+        }
+    }
+
+    // MARK: 拿播放地址（只走落雪音源）
+
+    /// 拿一首歌的完整播放地址；拿不到（要会员/被拦）返回 nil，界面明说。
     static func playbackURL(for song: FoundSong) async -> URL? {
-        if !song.fileHash.isEmpty {
-            if let url = await urlChannelV5(song) { return url }
-            if let url = await urlChannelWeb(song) { return url }
-            if let url = await urlChannelTracker(song) { return url }
-        }
-        if song.netID > 0 {
-            return await urlChannelEapi(song)
-        }
-        return nil
+        guard let url = await CustomSongSource.shared.playbackURL(for: song),
+              await verifyStream(url) else { return nil }
+        return url
     }
 
-    private static func extractURL(_ obj: [String: Any]) -> URL? {
-        let file = obj["data"] as? [String: Any] ?? obj
-        for key in ["play_url", "url", "src", "play_backup_url", "backup_url"] {
-            let values = (file[key] as? [String]) ?? [str(file[key])]
-            for value in values {
-                var v = value
-                if v.hasPrefix("//") { v = "https:" + v }
-                if v.hasPrefix("http://") { v = "https://" + String(v.dropFirst(7)) }
-                if let url = URL(string: v), url.host != nil { return url }
-            }
-        }
-        return nil
-    }
-
-    private static func urlChannelV5(_ song: FoundSong) async -> URL? {
-        let salt = "OIlwieks28dk2k092lksi2UIkp"
-        let hash = song.fileHash.lowercased()
-        var params: [String: String] = [
-            "mid": deviceMid, "dfid": "-", "uuid": "-",
-            "clienttime": "\(Int(Date().timeIntervalSince1970))",
-            "appid": "1005", "album_id": song.albumID.isEmpty ? "0" : song.albumID,
-            "area_code": "1", "hash": hash, "ssa_flag": "is_fromtrack",
-            "version": "11430", "quality": "128", "IsFreePart": "0",
-            "behavior": "play", "pid": "2", "pidversion": "3001", "cmd": "26",
-            "page_id": "151369488", "ppage_id": "463467626,350369493,788954147",
-            "cdnBackup": "1", "module": "", "clientver": "11430",
-            "album_audio_id": song.mixID.isEmpty ? "0" : song.mixID,
-        ]
-        params["key"] = md5Hex("\(hash)57ae12eb6890223e355ccfcb74edf70d1005\(deviceMid)0")
-        let body = params.keys.sorted().map { "\($0)=\(params[$0] ?? "")" }.joined()
-        params["signature"] = md5Hex("\(salt)\(body)\(salt)")
-        var comps = URLComponents(string: "https://gateway.kugou.com/v5/url")!
-        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = comps.url else { return nil }
+    /// 验播放地址真能出声：拉头一小段，状态对、是音频才算拿到。
+    /// 地址过期/被拦/给的是网页的，在添加这一步就挡住，不加进歌单再放不了。
+    private static func verifyStream(_ url: URL) async -> Bool {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
-        request.setValue("trackercdn.kugou.com", forHTTPHeaderField: "x-router")
-        request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
-        request.setValue(deviceMid, forHTTPHeaderField: "mid")
-        request.setValue("-", forHTTPHeaderField: "dfid")
-        request.setValue(params["clienttime"], forHTTPHeaderField: "clienttime")
-        request.setValue("1", forHTTPHeaderField: "kg-rc")
-        request.setValue("5d816a0", forHTTPHeaderField: "kg-thash")
-        guard let obj = await json(request) else { return nil }
-        return extractURL(obj)
-    }
-
-    private static func urlChannelWeb(_ song: FoundSong) async -> URL? {
-        var params: [String: String] = [
-            "r": "play/getdata", "hash": song.fileHash.uppercased(),
-            "appid": "1014", "platid": "4", "mid": deviceMid, "dfid": "-",
-            "userid": "0", "token": "",
-        ]
-        if !song.albumID.isEmpty { params["album_id"] = song.albumID }
-        if !song.mixID.isEmpty { params["album_audio_id"] = song.mixID }
-        var comps = URLComponents(string: "https://wwwapi.kugou.com/yy/index.php")!
-        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = comps.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
+        request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
         request.setValue(browserUA, forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.kugou.com/", forHTTPHeaderField: "Referer")
-        guard let obj = await json(request) else { return nil }
-        return extractURL(obj)
-    }
-
-    private static func urlChannelTracker(_ song: FoundSong) async -> URL? {
-        let hash = song.fileHash.uppercased()
-        var params: [String: String] = [
-            "cmd": "26", "hash": hash, "behavior": "play", "appid": "3116",
-            "pid": "2", "mid": deviceMid, "userid": "0", "version": "11440",
-            "vipType": "0", "token": "0",
-            "key": md5Hex("\(hash)kgcloudv23116\(deviceMid)0"),
-        ]
-        if !song.mixID.isEmpty { params["album_audio_id"] = song.mixID }
-        if !song.albumID.isEmpty { params["album_id"] = song.albumID }
-        var comps = URLComponents(string: "https://trackercdn.kugou.com/i/v2/")!
-        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = comps.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        var text = String(data: data, encoding: .utf8) ?? ""
-        text = text.replacingOccurrences(of: "<!--KG_TAG_RES_START-->", with: "")
-            .replacingOccurrences(of: "<!--KG_TAG_RES_END-->", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
-        return extractURL(obj)
-    }
-
-    private static func urlChannelEapi(_ song: FoundSong) async -> URL? {
-        for level in ["standard", "exhigh"] {
-            guard let obj = await eapi(path: "/api/song/enhance/player/url/v1",
-                                       payload: ["ids": "[\(song.netID)]", "level": level, "encodeType": "mp3"]),
-                  let rows = obj["data"] as? [[String: Any]],
-                  let row = rows.first else { continue }
-            // 只给试听片段的不算拿到完整歌，不往歌单里加半首。
-            if row["freeTrialInfo"] is [String: Any] { continue }
-            let value = str(row["url"])
-            if let url = URL(string: value), url.host != nil { return url }
-        }
-        return nil
+              let http = response as? HTTPURLResponse,
+              [200, 206].contains(http.statusCode), !data.isEmpty else { return false }
+        let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if type.contains("text/html") || type.contains("application/json") { return false }
+        return true
     }
 }
 
@@ -1185,6 +1243,10 @@ struct CatalogPlaylistView: View {
     /// 会员歌添加不了的三秒提示（哥哥定：提示三秒自动消失，不占地方）。
     @State private var toastMessage = ""
     @State private var toastTask: Task<Void, Never>?
+    @State private var sourceLink = ""
+    @State private var sourceMessage = ""
+    @State private var sourceMeta: CustomSongSource.Meta?
+    @State private var showingSourcePicker = false
 
     var body: some View {
         NavigationStack {
@@ -1282,6 +1344,64 @@ struct CatalogPlaylistView: View {
                 } header: {
                     Text("搜歌添加")
                 }
+                // 音源：默认落雪整合脚本运行时拉取；用户也能自己导入脚本
+                // （链接或文件）顶掉默认的，存本机，在线听不放服务器。
+                Section {
+                    if let meta = sourceMeta {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(meta.name).font(.subheadline).lineLimit(1)
+                                Text("已导入 · 支持 \(meta.platforms.joined(separator: "/"))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("移除") {
+                                Task {
+                                    sourceMessage = await CustomSongSource.shared.remove()
+                                    sourceMeta = nil
+                                }
+                            }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.vertical, 2)
+                    } else {
+                        Text("默认用落雪音源在线听。也可以导入自己的音源脚本顶掉默认的。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        TextField("粘贴音源脚本链接", text: $sourceLink)
+                            .textFieldStyle(.plain)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                        Button("导入") {
+                            let link = sourceLink
+                            sourceMessage = "正在导入音源…"
+                            Task {
+                                sourceMessage = await CustomSongSource.shared.importFromLink(link)
+                                sourceMeta = CustomSongSource.shared.currentMeta()
+                                if sourceMeta != nil { sourceLink = "" }
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .buttonStyle(.borderless)
+                        .disabled(sourceLink.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    .padding(.vertical, 4)
+                    Button {
+                        showingSourcePicker = true
+                    } label: {
+                        Label("从文件导入音源脚本", systemImage: "doc.badge.plus")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    if !sourceMessage.isEmpty {
+                        Text(sourceMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("音源")
+                }
                 Section {
                     Button {
                         showingAudioPicker = true
@@ -1331,7 +1451,17 @@ struct CatalogPlaylistView: View {
                 DocumentPicker(contentTypes: [.audio]) { url in
                     Task { addMessage = await player.addLocalSong(from: url) }
                 }
-            }        }
+            }
+            .sheet(isPresented: $showingSourcePicker) {
+                DocumentPicker(contentTypes: [.data, .text]) { url in
+                    sourceMessage = "正在导入音源…"
+                    Task {
+                        sourceMessage = await CustomSongSource.shared.importFromFile(url)
+                        sourceMeta = CustomSongSource.shared.currentMeta()
+                    }
+                }
+            }
+            .onAppear { sourceMeta = CustomSongSource.shared.currentMeta() }        }
         // 拉大档不用 .large：系统到大档会把玻璃底换成不透明黑。
         // 停在 92% 高度，拉大了还是半透明玻璃，透出后边的目录。
         .presentationDetents([.medium, .fraction(0.92)])

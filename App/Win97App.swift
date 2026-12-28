@@ -157,6 +157,9 @@ struct ContentView: View {
             withAnimation(.easeOut(duration: 0.5)) {
                 phase = .main
             }
+            // 进软件自动播只在这里触发一次（没手动暂停过才接着听）。
+            // 不挂目录页 onAppear：之后切页、点目录按钮回页都不再自动开播。
+            CatalogMusicPlayer.shared.autoplayIfNeeded()
             // 等切页动画落稳了再查更新（动画没完就弹提示框，iPad 上可能弹不出来）。
             try? await Task.sleep(nanoseconds: 600_000_000)
             // 进主界面后查一次更新：有新版就弹检查更新弹窗，点“保存或分享安装包”直接下包。
@@ -207,7 +210,6 @@ struct ContentView: View {
                 if newValue == 0 && state.selectedTab == 0 {
                     // 布局切换不带动画（同左上角切换钮，真机动画收不了尾会乱）。
                     state.cycleCatalogLayout()
-                    ClickSound.shared.play()
                 } else {
                     state.selectedTab = newValue
                 }
@@ -303,8 +305,7 @@ private struct FloatingTabPill: View {
                         // 已在目录页：点目录按钮就切换网格/列表，图标跟着换成当前模式那个。
                         // 布局切换不带动画（同左上角切换钮）。
                         state.cycleCatalogLayout()
-                        ClickSound.shared.play()
-                    } else {
+                        } else {
                         // iPad 切页不带动画：整页切换动画会让旧页和新页叠着渲染，
                         // 目录页两百多张卡一起重算，横屏直接卡死（build65 真机）。
                         state.selectedTab = index
@@ -372,6 +373,8 @@ struct RemoteVersion: Decodable {
     let tutorial: TutorialVideoConfig?
     /// 目录配置（线路/包地址/钥匙规则/管理第二线，改配置不用编 App）。
     let catalog: CatalogConfig?
+    /// 音源脚本（服务器配置，换源改这里不用发新版）；没有就用内置落雪兜底。
+    let musicSource: MusicSourceConfig?
 
     struct MirrorList: Decodable {
         let proxy: [String]?
@@ -494,7 +497,7 @@ enum UpdateChecker {
             return best
         }
         if let best {
-            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial, catalog: best.catalog)
+            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial, catalog: best.catalog, musicSource: best.musicSource)
         }
         return best
     }

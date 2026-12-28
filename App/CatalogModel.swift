@@ -254,6 +254,15 @@ enum MirrorConfig {
     /// 教学视频（服务器配置）：version.json 的 tutorial 节，标题 + 地址。
     /// 地址可以是 mp4 直链（App 内直接播），也可以是抖音等页面链接（跳过去看）。
     /// 以后换教学视频只改服务器配置，不用发新版；没配置时教学页引导进群看。
+    /// 音源脚本（服务器配置）：version.json 的 musicSource 节。
+    /// enabled 开且 scriptUrl/scriptUrls 有地址就用配置的脚本；
+    /// 没配/配错用 App 内置落雪整合脚本地址兜底。换源只改配置不用编包。
+    static var musicSource: MusicSourceConfig? {
+        guard let data = UserDefaults.standard.data(forKey: "win97-music-source"),
+              let config = try? JSONDecoder().decode(MusicSourceConfig.self, from: data)
+        else { return nil }
+        return config
+    }
     static var tutorial: TutorialVideoConfig? {
         guard let data = UserDefaults.standard.data(forKey: "win97-tutorial-video"),
               let config = try? JSONDecoder().decode(TutorialVideoConfig.self, from: data),
@@ -328,7 +337,7 @@ enum MirrorConfig {
     }
 
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, names: [String]? = nil, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil, catalog: CatalogConfig? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, names: [String]? = nil, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil, catalog: CatalogConfig? = nil, musicSource: MusicSourceConfig? = nil) {
         if let catalog {
             if let routes = catalog.routes, !routes.isEmpty,
                routes.allSatisfy({ $0.hasPrefix("https://") }) {
@@ -378,6 +387,9 @@ enum MirrorConfig {
            music.allSatisfy({ !$0.title.isEmpty && $0.url.hasPrefix("https://") }),
            let data = try? JSONEncoder().encode(music) {
             UserDefaults.standard.set(data, forKey: "win97-music-tracks")
+        }
+        if let musicSource, let data = try? JSONEncoder().encode(musicSource) {
+            UserDefaults.standard.set(data, forKey: "win97-music-source")
         }
         if let tutorial, tutorial.url.hasPrefix("https://"),
            let data = try? JSONEncoder().encode(tutorial) {
@@ -490,6 +502,25 @@ struct MusicConfigTrack: Codable, Equatable {
     var duration: Double?
     /// 专辑封面地址；没写就读音频文件里自带的，再没有转盘显示音符。
     var artwork: String?
+}
+
+/// 服务器配置里的音源脚本（version.json 的 musicSource 节）：
+/// enabled 开、scriptUrl 或 scriptUrls 给脚本直链，App 拉配置自动加载，
+/// 换源只改这里不用编包。enabled 关或地址空走内置落雪兜底。
+struct MusicSourceConfig: Codable, Equatable {
+    var enabled: Bool?
+    var name: String?
+    var scriptUrl: String?
+    var scriptUrls: [String]?
+    var note: String?
+    var resolvedScriptURLs: [String] {
+        guard enabled != false else { return [] }
+        var urls = (scriptUrls ?? []).filter { $0.hasPrefix("https://") }
+        if let scriptUrl, scriptUrl.hasPrefix("https://"), !urls.contains(scriptUrl) {
+            urls.insert(scriptUrl, at: 0)
+        }
+        return urls
+    }
 }
 
 /// 服务器配置里的教学视频（version.json 的 tutorial 节）。

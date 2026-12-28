@@ -12,8 +12,7 @@ import SwiftUI
 /// 点小卡滑到中间、起步定到中间走它。卡片位置只由 scrollOffset 一个值算，
 /// 不再跟 ScrollView 的偏移来回同步，松手那下不会跳。
 /// 点小卡把它滑到中间（改滚动位置 id，ScrollView 自己带弹簧滑过去）。
-/// 不滑动的时候卡片自己不动，不自动轮播。滚动中每过一张卡的边界响一声
-/// 咯哒声，跟手走，不只停稳了才响。每张卡都显示自己的壁纸缩略图。
+/// 不滑动的时候卡片自己不动，不自动轮播。每张卡都显示自己的壁纸缩略图。
 
 struct CatalogStackView: View {
     let items: [CatalogItem]
@@ -47,8 +46,6 @@ struct CatalogStackView: View {
     @State private var flingLastDate: Date? = nil
     @State private var flingStartDate: Date? = nil
     @State private var flingActive: Bool = false
-    /// 咯哒声上次响过的卡位：滚动中每过一张卡的边界响一声。
-    @State private var lastTickIndex: Int? = nil
     /// 滚动位置 id（起步定到中间、点小卡滑到中间用；平时不碰它）。
     @State private var scrollID: Int? = nil
 
@@ -116,7 +113,6 @@ struct CatalogStackView: View {
                     }
                     .scrollPosition(id: $scrollID, anchor: .top)
                     .onAppear {
-                        ClickSound.shared.prepare()
                         // 兜底：万一滚动位置没在起步时定到中间，这里无动画跳过去
                         // （布局按圈循环，跳过去画面一模一样）。
                         if let id = scrollID {
@@ -186,14 +182,6 @@ struct CatalogStackView: View {
                 // 按真实时间差推滑行（速度指数衰减），跟屏幕刷新同步。
                 .onChange(of: timeline.date) { _, newDate in
                     advanceFling(now: newDate, pitch: pitch, viewportHeight: geo.size.height)
-                }
-                // 咯哒声：显示偏移每过一张卡的边界响一声（拖动、滑行、对齐都走这里）。
-                .onChange(of: displayOffset) { _, newOffset in
-                    let idx = Int(round(Double(newOffset / pitch)))
-                    if lastTickIndex != idx {
-                        lastTickIndex = idx
-                        ClickSound.shared.play()
-                    }
                 }
             }
         }
