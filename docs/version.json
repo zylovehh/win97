@@ -48,20 +48,20 @@
   },
   "music": [
     {
-      "title": "梦游",
-      "artist": "DG MUSIC",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229-mengyou.aac",
-      "duration": 165,
+      "title": "Naluwan House",
+      "artist": "拷秋勤 & Sonja V（CC Asia Band）",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229b-naluwan.aac",
+      "duration": 242,
       "artwork": "",
-      "license": "CC BY-NC-ND 3.0"
+      "license": "CC BY-NC-SA 2.5 TW"
     },
     {
-      "title": "午夜钟声",
-      "artist": "DG MUSIC",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229-wuye.aac",
-      "duration": 160,
+      "title": "Bosom",
+      "artist": "林强 Lim Giong（CC Asia Band）",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229b-bosom.aac",
+      "duration": 288,
       "artwork": "",
-      "license": "CC BY-NC-ND 3.0"
+      "license": "CC BY-NC-SA 2.5 TW"
     }
   ],
   "downloadPage": "https://www.zytendies.cc.cd",
@@ -127,5 +127,5 @@
     "title": "教学视频",
     "url": "https://www.zytendies.cc.cd/win97/tutorial-meimei-v5-20261219.mp4"
   },
-  "configUpdatedAt": 1798482300
+  "configUpdatedAt": 1798484128
 }
