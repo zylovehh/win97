@@ -6,12 +6,12 @@ name: 编译未签名 IPA
 
 on:
   push:
-    branches: [main, build63]
+    branches: [main, build64]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
 concurrency:
-  group: build63-ipa
+  group: build64-ipa
   cancel-in-progress: true
 
 permissions:
@@ -62,5 +62,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.2.3-build63-test >/dev/null 2>&1 || gh release create v3.2.3-build63-test --title "壁纸匣 V3.2.3 build 63 测试包" --notes "锁屏预览测试包，未正式发布。"
-          gh release upload v3.2.3-build63-test Win97-unsigned.ipa --clobber
+          gh release view v3.2.3-build64-test >/dev/null 2>&1 || gh release create v3.2.3-build64-test --title "壁纸匣 V3.2.3 build 64 测试包" --notes "锁屏预览测试包，未正式发布。"
+          gh release upload v3.2.3-build64-test Win97-unsigned.ipa --clobber

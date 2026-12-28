@@ -563,7 +563,7 @@ private struct StackCard: View {
                                             .foregroundStyle(.white)
                                     } else if downloaded {
                                         Text("已下载")
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(.white)
                                             .font(.subheadline.weight(.semibold))
                                     } else {
                                         Text("下载")

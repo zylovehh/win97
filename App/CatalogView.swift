@@ -1584,13 +1584,18 @@ struct CatalogView: View {
                                 UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 20,
                                                        bottomTrailingRadius: 20, topTrailingRadius: 0,
                                                        style: .continuous)
-                                    .fill(.ultraThinMaterial)
+                                    .fill(.white.opacity(0.07))
                             }
                             .overlay(alignment: .bottom) {
-                                LinearGradient(colors: [.black.opacity(0.16), .clear],
+                                // 卡片滑入分类栏底下时顶部渐隐，不直角硬切；
+                                // 渐隐带下边两角圆角，保留 R 角观感。
+                                LinearGradient(colors: [.black.opacity(0.22), .clear],
                                                startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 26)
-                                    .offset(y: 26)
+                                    .frame(height: 34)
+                                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 20,
+                                                                      bottomTrailingRadius: 20, topTrailingRadius: 0,
+                                                                      style: .continuous))
+                                    .offset(y: 34)
                                     .allowsHitTesting(false)
                             }
                         }
@@ -2035,7 +2040,7 @@ private struct CatalogCard: View {
                             } else {
                                 // 下载按钮只要字不要图标（哥哥 2026-12-18 定）。
                                 Text(downloaded ? "已下载" : "下载")
-                                    .foregroundStyle(downloaded ? .green : .white)
+                                    .foregroundStyle(.white)
                                     .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                             }
                         }
@@ -2451,7 +2456,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(LinearGradient(colors:[Color.white.opacity(0.28), Color(hex:"#3E7BFF").opacity(0.42), Color.black.opacity(0.26)], startPoint:.top, endPoint:.bottom), in: Capsule())
+            .background(LinearGradient(colors:[Color.white.opacity(0.28), Color.white.opacity(0.10), Color.black.opacity(0.26)], startPoint:.top, endPoint:.bottom), in: Capsule())
             .overlay {
                 Capsule().stroke(.white.opacity(0.8), lineWidth: 1)
                     .allowsHitTesting(false)
@@ -2484,7 +2489,7 @@ private struct MusicBounceButton: View {
     /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
     /// 停歌回 1 倍原大小。
     private var iconScale: CGFloat {
-        player.isPlaying ? 0.84 + pulse * 0.48 : 1
+        player.isPlaying ? 0.96 + pulse * 0.10 : 1
     }
 
     var body: some View {
@@ -2498,12 +2503,12 @@ private struct MusicBounceButton: View {
             // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
             Button(action: action) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 26, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RoundGlassButtonStyle(size: 44))
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("音乐")
             // 不挂隐式动画：律动量本身已经平滑、每 0.03 秒刷新，
             // 再套弹簧会被新值不断打断重启，幅度被吃掉看着不动。直接跟值走。
             .scaleEffect(reduceMotion ? 1 : iconScale)
@@ -3382,9 +3387,9 @@ private struct CatalogDetailView: View {
                         }
                     }
                     .font(.headline)
-                    .foregroundStyle(store.isDownloaded(live) ? Color(hex: "#22D3EE") : .white)
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(LinearGradient(colors: [Color.white.opacity(0.26), Color(hex:"#3E7BFF").opacity(0.38), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom), in: Capsule())
+                    .background(LinearGradient(colors: [Color.white.opacity(0.26), Color.white.opacity(0.10), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom), in: Capsule())
                     .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
                 }
                 .buttonStyle(PolishPressStyle())
