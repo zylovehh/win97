@@ -17,6 +17,18 @@ import UniformTypeIdentifiers
 enum LoginKeychain {
     static let userService = "win97-user-login"
     static let adminService = "win97-admin-login"
+    /// 服务器登录/注册时发的账号钥匙（token）：单独一条，不跟记住的密码混。
+    static let catalogKeyService = "win97-catalog-key"
+    /// 服务器按账号发的包解密钥匙（BIZHIXIA2）：单独一条，退出登入清掉。
+    static let packageKeyService = "win97-package-key"
+
+    static func delete(service: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
 
     static func save(service: String, account: String, password: String) {
         let name = account.trimmingCharacters(in: .whitespaces)
@@ -49,6 +61,292 @@ enum LoginKeychain {
         else { return nil }
         let account = item[kSecAttrAccount as String] as? String ?? ""
         return (account, password)
+    }
+}
+
+/// 目录鉴权（build67）：注册/登录用户和管理登入都能拉目录、下载包，
+/// 不分会员等级。旧线关、只留香港线：catalog 和 .tendies 只走
+/// hk.zytendies.cc.cd，带服务器签发的令牌（Authorization: Bearer，
+/// 同时 X-Win97-Key 带同一把）；令牌只发香港域名，不发第三方镜像。
+/// 新包 BIZHIXIA2 加密、包名仍 .tendies：解密钥匙不在 App 里，
+/// 服务器按注册账号发（登录响应 packageKey 字段，或带令牌 GET
+/// /package-key），存钥匙串；解密全在本机，下载时不整包试解。
+/// 没登入：目录空、拉不到包、也解不开新包。
+/// 过渡别锁死：服务器宽限期旧版无钥匙放行；本机已下载旧包照常解；
+/// 香港线连不上时有缓存目录先看缓存，不清目录。
+enum CatalogAuth {
+    static var isUserLoggedIn: Bool {
+        !(UserDefaults.standard.string(forKey: "win97-user-nick") ?? "").isEmpty
+    }
+    static var isAdminLoggedIn: Bool {
+        if AccountStore.hasSession { return true }
+        // App 刚打开、AccountStore 还没恢复会话时，认存盘的主人登入。
+        return UserDefaults.standard.string(forKey: "zylove-current-user")
+            == AccountStore.ownerUsername
+    }
+    static var isLoggedIn: Bool { isUserLoggedIn || isAdminLoggedIn }
+
+    /// 请求 UA：Win97/<build>，服务器靠它分新旧版做过渡宽限和统计。
+    static var userAgent: String {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "67"
+        return "Win97/\(build)"
+    }
+
+    // MARK: 令牌（拉目录/下包用，服务器签发）
+
+    /// 登录/注册返回里服务器签发的令牌：token 为准，几种别名也认。
+    static func serverKey(from obj: [String: Any]?) -> String? {
+        for field in ["token", "authToken", "accessToken", "sessionToken"] {
+            if let value = obj?[field] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    /// 存令牌；这次没发就清掉旧的，免得串到上一个账号。
+    static func saveServerKey(_ key: String?, account: String) {
+        if let key, !key.isEmpty {
+            LoginKeychain.save(service: LoginKeychain.catalogKeyService,
+                               account: account, password: key)
+        } else {
+            LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        }
+    }
+
+    static func clearServerKey() {
+        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+    }
+
+    /// 现在能用的令牌：用户登入认用户那把，管理登入认管理那把
+    /// （管理登入时向服务器换的，见 refreshTokenIfNeeded）。
+    static func currentToken() -> String? {
+        guard let saved = LoginKeychain.load(service: LoginKeychain.catalogKeyService),
+              !saved.password.isEmpty else { return nil }
+        let account = currentAccount()
+        guard !account.isEmpty,
+              saved.account.lowercased() == account.lowercased() else { return nil }
+        return saved.password
+    }
+
+    /// 当前登入账号：用户优先，其次管理员，临时登入没有服务器账号。
+    static func currentAccount() -> String {
+        if isUserLoggedIn {
+            if let saved = LoginKeychain.load(service: LoginKeychain.userService),
+               !saved.account.isEmpty { return saved.account }
+            return UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
+        }
+        if AccountStore.hasOwnerSession
+            || UserDefaults.standard.string(forKey: "zylove-current-user") == AccountStore.ownerUsername {
+            return AccountStore.ownerUsername
+        }
+        return ""
+    }
+
+    /// 令牌过期时间（payload 里的 exp，秒）；解不出当已过期要换新。
+    private static func tokenExpiry(_ token: String) -> Date? {
+        let parts = token.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var b64 = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let exp = obj["exp"] as? Double else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
+    /// 令牌没了/快过期（3 天内）就用记住的账号密码向服务器换新，
+    /// 顺带拿包钥匙。换不到不报错：香港线宽限/缓存目录兜底，
+    /// 过渡期不把群友锁死。管理登入同样试（服务器有同名账号才换得到）。
+    static func refreshTokenIfNeeded() async {
+        guard isLoggedIn else { return }
+        if let token = currentToken(),
+           let expiry = tokenExpiry(token),
+           expiry.timeIntervalSinceNow > 3 * 86_400 {
+            await refreshPackageKeyIfNeeded()
+            return
+        }
+        let credentials: (account: String, password: String)?
+        if isUserLoggedIn {
+            credentials = LoginKeychain.load(service: LoginKeychain.userService)
+        } else if isAdminLoggedIn {
+            credentials = LoginKeychain.load(service: LoginKeychain.adminService)
+        } else {
+            credentials = nil
+        }
+        guard let credentials, !credentials.account.isEmpty,
+              !credentials.password.isEmpty else {
+            await refreshPackageKeyIfNeeded()
+            return
+        }
+        for host in MirrorConfig.api {
+            guard let url = URL(string: host + "/login") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 15
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "account": credentials.account, "password": credentials.password,
+                "device": DeviceIssuance.deviceCode])
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (obj["ok"] as? Int) == 1 else { continue }
+            saveServerKey(serverKey(from: obj), account: credentials.account)
+            savePackageKey(packageKeyString(from: obj), account: credentials.account)
+            await refreshPackageKeyIfNeeded()
+            return
+        }
+    }
+
+    // MARK: 包钥匙（BIZHIXIA2 解密用，服务器按账号发）
+
+    /// 登录响应/钥匙接口里包钥匙的字段名都认。
+    static func packageKeyString(from obj: [String: Any]?) -> String? {
+        for field in ["packageKey", "catalogKey", "decryptKey", "contentKey", "key"] {
+            if let value = obj?[field] as? String, decodePackageKey(value) != nil {
+                return value
+            }
+        }
+        return nil
+    }
+
+    /// 包钥匙解码：base64/base64url/hex 的 32 字节都认；
+    /// 不是 32 字节的当口令，SHA256 后作钥匙（服务器两种发法都接）。
+    static func decodePackageKey(_ text: String) -> Data? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var b64 = trimmed.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        if let data = Data(base64Encoded: b64), data.count == 32 { return data }
+        if trimmed.count == 64, trimmed.allSatisfy({ $0.isHexDigit }) {
+            var data = Data()
+            var index = trimmed.startIndex
+            while index < trimmed.endIndex {
+                let next = trimmed.index(index, offsetBy: 2)
+                guard let byte = UInt8(trimmed[index..<next], radix: 16) else { return nil }
+                data.append(byte)
+                index = next
+            }
+            if data.count == 32 { return data }
+        }
+        // 令牌长这样（v1.xxx.yyy）不是包钥匙，别误存。
+        if trimmed.hasPrefix("v1.") || trimmed.hasPrefix("wk_") { return nil }
+        return Data(SHA256.hash(data: Data(trimmed.utf8)))
+    }
+
+    static func savePackageKey(_ key: String?, account: String) {
+        guard let key, decodePackageKey(key) != nil else { return }
+        LoginKeychain.save(service: LoginKeychain.packageKeyService,
+                           account: account, password: key)
+    }
+
+    /// 本机存的包钥匙（32 字节）：账号对得上才给，退出登入就清掉。
+    static func currentPackageKey() -> Data? {
+        guard isLoggedIn,
+              let saved = LoginKeychain.load(service: LoginKeychain.packageKeyService)
+        else { return nil }
+        let account = currentAccount()
+        guard !account.isEmpty,
+              saved.account.lowercased() == account.lowercased() else { return nil }
+        return decodePackageKey(saved.password)
+    }
+
+    /// 没包钥匙时带令牌去拿：api 线和香港线 /package-key 都试。
+    /// 拿不到不报错（服务器还没发钥匙的过渡期，旧包照常解）。
+    static func refreshPackageKeyIfNeeded(force: Bool = false) async {
+        guard currentPackageKey() == nil, let token = currentToken() else { return }
+        // 节流：服务器还没发包钥匙时别每次拉目录都挨个试接口拖慢；
+        // 下载真缺钥匙时 force 立刻拿。
+        let lastKey = "win97-package-key-last-try"
+        let last = UserDefaults.standard.double(forKey: lastKey)
+        if !force, Date().timeIntervalSince1970 - last < 3600 { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
+        let account = currentAccount()
+        // 服务器接口：POST /decrypt-key 带令牌；GET /package-key 兜底。
+        var endpoints = MirrorConfig.api.map { ($0 + MirrorConfig.keyEndpoint, "POST") }
+        endpoints += MirrorConfig.api.map { ($0 + "/package-key", "GET") }
+        endpoints.append(("https://\(MirrorConfig.hongKongHost)/package-key", "GET"))
+        for (endpoint, method) in endpoints {
+            guard let url = URL(string: endpoint) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = method
+            req.timeoutInterval = 15
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let key = packageKeyString(from: obj) {
+                savePackageKey(key, account: account)
+                return
+            }
+            let text = String(decoding: data, as: UTF8.self)
+            if decodePackageKey(text) != nil, !text.contains("<") {
+                savePackageKey(text.trimmingCharacters(in: .whitespacesAndNewlines),
+                               account: account)
+                return
+            }
+        }
+    }
+
+    /// 管理号第二线：只有管理员登入且本机钥匙串存了 GitHub 钥匙
+    /// 才有，普通用户只有香港线。钥匙只读本机，配置不下发。
+    static func adminGitHubToken() -> String? {
+        guard AccountStore.hasOwnerSession
+            || UserDefaults.standard.string(forKey: "zylove-current-user") == AccountStore.ownerUsername
+        else { return nil }
+        // AccountStore 钥匙串条目：service zylove-catalog-token / owner，
+        // 老服务名 wallive-catalog-token 也认。
+        for service in ["zylove-catalog-token", "wallive-catalog-token"] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: "owner",
+                kSecReturnData as String: true,
+            ]
+            var result: AnyObject?
+            if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+               let data = result as? Data,
+               let token = String(data: data, encoding: .utf8), !token.isEmpty {
+                return token
+            }
+        }
+        return nil
+    }
+
+    /// 给管理第二线请求带 GitHub 钥匙（私有仓库 Contents 接口）。
+    static func applyAdmin(to request: inout URLRequest) -> Bool {
+        guard let token = adminGitHubToken() else { return false }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github.raw", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return true
+    }
+
+    /// 给香港线请求带令牌头。只发香港域名：令牌绝不发第三方镜像。
+    /// 没令牌也带 UA/账号/角色，服务器宽限期靠 UA 放行旧版/过渡。
+    static func apply(to request: inout URLRequest) {
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let host = request.url?.host?.lowercased() ?? ""
+        let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
+            URL(string: $0)?.host?.lowercased()
+        } + [MirrorConfig.hongKongHost])
+        guard isLoggedIn, configHosts.contains(host) else { return }
+        let account = currentAccount()
+        if !account.isEmpty {
+            request.setValue(account, forHTTPHeaderField: "X-Win97-Account")
+        }
+        request.setValue(isUserLoggedIn ? "user" : (account.isEmpty ? "temp" : "admin"),
+                         forHTTPHeaderField: "X-Win97-Role")
+        request.setValue(DeviceIssuance.deviceCode, forHTTPHeaderField: "X-Win97-Device")
+        if let token = currentToken() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(token, forHTTPHeaderField: "X-Win97-Key")
+        }
     }
 }
 
@@ -891,7 +1189,10 @@ enum DeviceIssuance {
         return SHA256.hash(data: Data((deviceCode + "|" + account).utf8)).map { String(format: "%02x", $0) }.joined()
     }
     /// 给下载的包打设备标记：加密包先解、打完再加密；失败原样返回不耽误安装。
+    /// BIZHIXIA2 新包打完仍封回 BIZHIXIA2（服务器钥匙），不降级成旧加密；
+    /// 解密全在本机，下载本身不等这一步。
     static func markDownloaded(_ package: Data) -> Data {
+        let serverEncrypted = ZyLoveCrypto.isServerEncrypted(package)
         let encrypted = ZyLoveCrypto.isZyLove(package)
         guard let plain = encrypted ? try? ZyLoveCrypto.decrypt(package) : package else { return package }
         let zip = ZipFoundationAdapter()
@@ -907,6 +1208,9 @@ enum DeviceIssuance {
             }
         }
         guard marked > 0, let rebuilt = try? zip.rebuild(entries: entries) else { return package }
+        if serverEncrypted {
+            return (try? ZyLoveCrypto.encryptServer(rebuilt)) ?? package
+        }
         return encrypted ? ((try? ZyLoveCrypto.encrypt(rebuilt)) ?? package) : rebuilt
     }
     private static func injectPNG(_ data: Data) -> Data? {
@@ -1048,6 +1352,7 @@ struct UserLoginView: View {
                             Spacer(minLength: 0)
                         }
                         Button(role: .destructive) {
+                            CatalogAuth.clearServerKey()
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
                                 userNick = ""
                                 message = ""
@@ -1154,6 +1459,9 @@ struct UserLoginView: View {
                     userNick = obj?["nick"] as? String ?? account
                     UserDefaults.standard.set(account, forKey: "win97-user-account")
                     LoginKeychain.save(service: LoginKeychain.userService, account: account, password: password)
+                    CatalogAuth.saveServerKey(CatalogAuth.serverKey(from: obj), account: account)
+                    CatalogAuth.savePackageKey(CatalogAuth.packageKeyString(from: obj), account: account)
+                    Task { await CatalogAuth.refreshPackageKeyIfNeeded() }
                     accountError = false
                     passwordError = false
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {

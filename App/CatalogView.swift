@@ -387,8 +387,7 @@ final class CoverLoadGate: @unchecked Sendable {
 
 /// 封面图：先读本地磁盘缓存，命中直接显示；没命中下载后存缓存再显示。
 /// 只给 JPG 静态封面用，视频封面不走这里。
-/// 目录封面多线竞速：七牛/国内/Fastly 先上，慢了再逐条加 jsDelivr/腾讯/原站，
-/// 谁先拉到用谁；刚死过的线 5 分钟内跳过，用户在测速页选的优先线排最前。
+/// 目录封面只走香港线（旧镜像线去掉、目录仓库转私有）。
 /// 导出页的行封面也共用这里（所以不标 private）。
 struct CachedCoverImage: View {
     let urlString: String
@@ -400,34 +399,17 @@ struct CachedCoverImage: View {
     /// 目录表里是 jsDelivr 系地址，拆出尾巴路径换各线前缀；
     /// 拆不出的地址（导出页本地封面等）原样一条，不拦着拉。
     private static func candidateURLStrings(for urlString: String) -> [String] {
-        let marker = "jsdelivr.net/gh/zylovehh/win97-catalog@main/"
-        guard let range = urlString.range(of: marker) else { return [urlString] }
-        let tail = String(urlString[range.upperBound...])
-        // 七牛空间里文件在根目录：wallpapers/ 前缀要剥掉（跟目录表拉取同口径）。
-        let qiniuTail = tail.hasPrefix("wallpapers/")
-            ? String(tail.dropFirst("wallpapers/".count)) : tail
-        var lines = [
-            "http://tpgz89ph6.hd-bkt.clouddn.com/" + qiniuTail,
-            "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail,
-            urlString
-        ]
-        var seen = Set<String>()
-        lines = lines.filter { seen.insert($0).inserted }
-        // 用户在测速页选了优先线就排最前（封面以前不看这个选择）。
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           let i = lines.firstIndex(where: { $0.contains(pref) }) {
-            lines.insert(lines.remove(at: i), at: 0)
+        // 旧镜像线去掉、目录仓库转私有：封面只走香港线。
+        // 目录表里写的旧镜像地址拆出尾巴换香港前缀；拆不出的原样一条。
+        if let range = urlString.range(of: "zylovehh/win97-catalog@main/") {
+            let tail = String(urlString[range.upperBound...])
+            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
         }
-        // 刚死过的线跳过；全被记死就全留着试（记号可能已经过期不准）。
-        let alive = lines.filter { line in
-            guard let host = URL(string: line)?.host else { return true }
-            return !CoverLineHealth.shared.isDead(host)
+        if let range = urlString.range(of: "zylovehh/win97-catalog/main/") {
+            let tail = String(urlString[range.upperBound...])
+            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
         }
-        return alive.isEmpty ? lines : alive
+        return [urlString]
     }
 
     var body: some View {
@@ -602,6 +584,8 @@ struct CatalogView: View {
     @State private var adminMessageIsError = false
     @State private var showRegisterPrompt = false
     @State private var showUserLogin = false
+    /// 用户登入状态：变了就重拉目录（登入后目录出来，退出后目录空）。
+    @AppStorage("win97-user-nick") private var userNick = ""
     @State private var showingAdd = false
     /// 查看器分享进来的一套（包 + 视频，视频可空）：去重后打开上传页，包和视频都已填好。
     @State private var shareUpload: ShareUploadRequest?
@@ -777,6 +761,23 @@ struct CatalogView: View {
                 shortcutEditorView
             }
             .task { await store.fetch() }
+            .onChange(of: userNick) { _, _ in
+                Task { await store.fetch() }
+            }
+            .onChange(of: accountStore.currentUser) { _, _ in
+                Task { await store.fetch() }
+            }
+            // 注册提示和用户登入页挂在目录页根上：网格/堆叠两种布局、
+            // 没登入的空目录页点「去注册/登录」都能弹，不靠搜索框那行。
+            .alert("先注册或登录", isPresented: $showRegisterPrompt) {
+                Button("去注册/登录") { showUserLogin = true }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("注册或登录后就能看目录、下载壁纸，管理登入也可以。")
+            }
+            .sheet(isPresented: $showUserLogin) {
+                NavigationStack { UserLoginView() }
+            }
             .overlay {
                 // 原位展开的详情浮层：盖住目录，封面跟卡片封面同位匹配放大；
                 // 关闭时详情自己先淡出文字背景，再缩回原卡位置。
@@ -876,6 +877,11 @@ struct CatalogView: View {
                 // 回目录页同步已下载状态：别处清了缓存/文件没了，
                 // 这里别再显「已下载」；文件还在的保持已下载。
                 store.refreshDownloadedState()
+                // 登入状态跟目录对不上（别处登入/退出）就重拉：
+                // 登入了目录出来，退出了目录清空提示注册。
+                if store.needsLogin == CatalogAuth.isLoggedIn {
+                    Task { await store.fetch() }
+                }
                 // 进 App / 回目录页拉最新下载总数，卡片次数和排行跟着新。
                 Task { await store.fetchRemoteDownloadCounts() }
                 // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
@@ -937,9 +943,25 @@ struct CatalogView: View {
         .accessibilityLabel("正在拉目录")
     }
 
+    /// 没登入的空目录：不显示壁纸，提示先注册/登录（管理登入也可以）。
+    private var loginPromptView: some View {
+        VStack(spacing: 14) {
+            PolishEmptyState(systemName: "person.crop.circle.badge.plus",
+                             title: "先注册或登录",
+                             subtitle: "注册或登录后就能看目录、下载壁纸，管理登入也可以。")
+            Button("去注册/登录") { showUserLogin = true }
+                .buttonStyle(GlassButtonStyle())
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var discoverView: some View {
         VStack(spacing: 8) {
-            if store.loading && store.items.isEmpty {
+            if store.needsLogin && store.items.isEmpty {
+                if !state.listMode { discoverSearchRow; discoverCategoryBar }
+                loginPromptView
+            } else if store.loading && store.items.isEmpty {
                 // 骨架屏先占住卡片形状扫光，目录到了直接换真卡，布局不跳。
                 if !state.listMode { discoverSearchRow; discoverCategoryBar }
                 catalogSkeleton
@@ -1041,15 +1063,6 @@ struct CatalogView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 48)
         .padding(.top, 6)
-        .alert("下载壁纸请先注册账号", isPresented: $showRegisterPrompt) {
-            Button("去注册") { showUserLogin = true }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("注册或登录后就能下载。")
-        }
-        .sheet(isPresented: $showUserLogin) {
-            NavigationStack { UserLoginView() }
-        }
     }
 
     /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
@@ -1621,8 +1634,9 @@ struct CatalogView: View {
     /// 标 @MainActor：里面要调 AppState（MainActor）的设包和切页。
     @MainActor
     private func downloadAndInstall(_ item: CatalogItem) async {
-        // 下载要登入：用户登入或管理登入都算，管理登了不用再登用户。
-        if (UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true), !isOwnerNow {
+        // 下载要登入：注册用户或管理登入都算，不分会员等级；
+        // 管理登了不用再登用户。包的下载请求带账号钥匙（见 CatalogAuth）。
+        if !CatalogAuth.isLoggedIn {
             showRegisterPrompt = true
             return
         }
@@ -1675,7 +1689,7 @@ struct CatalogView: View {
         let toggled = CatalogItem(
             id: live.id, title: live.title, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? toggled : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -1715,7 +1729,9 @@ struct CatalogView: View {
     /// 管理员在“增加壁纸”里选 iPad 传上来的就出现在这里。
     private var myView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if store.loading && store.items.isEmpty {
+            if store.needsLogin && store.items.isEmpty {
+                loginPromptView
+            } else if store.loading && store.items.isEmpty {
                 catalogSkeleton
                 Spacer()
             } else if ipadItems.isEmpty {
@@ -3208,7 +3224,7 @@ private struct ReplaceVideoView: View {
             let updated = CatalogItem(
                 id: live.id, title: live.title, tags: live.tags,
                 thumbnailURL: videoURL, previewURL: videoURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             // 新文件已传上去、目录表已指向新名，再删旧的预览文件（只删这张的
@@ -4081,7 +4097,7 @@ private struct RenameView: View {
         let updated = CatalogItem(
             id: live.id, title: newTitle, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -4187,7 +4203,7 @@ private struct RetagView: View {
         let updated = CatalogItem(
             id: live.id, title: live.title, tags: parsedTags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -5082,7 +5098,7 @@ private struct EditWallpaperView: View {
             let updated = CatalogItem(
                 id: live.id, title: title.trimmingCharacters(in: .whitespaces), tags: parsedTags,
                 thumbnailURL: thumbnailURL, previewURL: previewURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             if let newVideoName {

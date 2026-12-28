@@ -888,22 +888,15 @@ private struct AuthorPage: View {
 
 struct RouteStatusPage: View {
     @AppStorage("win97-preferred-route") private var preferred = ""
-    @AppStorage("win97-catalog-server") private var catalogServer = ""
     @State private var results: [String: String] = [:]
     @State private var delays: [String: Int] = [:]
     @State private var testing = false
     /// 线路列表读服务器配置（version.json mirrors），新加的线重开 App 就出现，不写死；
     /// 七牛/原站是内置兜底线，配置里没有也保留。
     var routes: [(String,String,String)] {
-        var list: [(String,String,String)] = [("自动（默认）","","按默认优先级")]
-        for (i, prefix) in MirrorConfig.cdn.enumerated() {
-            let host = URL(string: prefix)?.host ?? prefix
-            let name = i < MirrorConfig.names.count ? MirrorConfig.names[i] : host
-            list.append((name, host, prefix + "zylovehh/win97-catalog@main/catalog.json"))
-        }
-        list.append(("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"))
-        list.append(("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"))
-        return list
+        // 旧镜像线去掉：目录只走香港线，测速页也只测香港。
+        [("香港", MirrorConfig.hongKongHost,
+          MirrorConfig.hongKongCDN + "zylovehh/win97-catalog@main/catalog.json")]
     }
     var body: some View {
         // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
@@ -966,14 +959,8 @@ struct RouteStatusPage: View {
                 .staggerAppear(index: index)
                 .accessibilityAddTraits(preferred == r.1 ? .isSelected : [])
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("目录服务器链接").font(.headline)
-                TextField("https://你的服务器/目录", text: $catalogServer)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(10).polishCard(cornerRadius: 10)
-                Text("填了优先走这个服务器拉目录，空着走默认线路。以后换服务器只改这里，不用更新 App。").font(.caption).foregroundStyle(.secondary)
-            }.padding(12).polishCard(cornerRadius: 14)
-            Text("选了哪条就优先走哪条，不通自动换下一条。").font(.caption).foregroundStyle(.secondary)
+            Text("目录、壁纸包、封面、预览只走香港线（登入带令牌拉目录和包），旧镜像线已去掉。")
+                .font(.caption).foregroundStyle(.secondary)
         }.padding() }
         }
         .navigationTitle("线路测速")
@@ -991,6 +978,7 @@ struct RouteStatusPage: View {
             for r in routes where !r.2.isEmpty && r.2.hasPrefix("http") {
                 let start = Date()
                 var req = URLRequest(url: URL(string: r.2 + "?ts=\(Int(Date().timeIntervalSince1970))")!, cachePolicy: .reloadIgnoringLocalCacheData); req.timeoutInterval = 10
+                CatalogAuth.apply(to: &req)
                 if let (_, resp) = try? await URLSession.shared.data(for: req),
                    (resp as? HTTPURLResponse)?.statusCode == 200 {
                     let ms = Int(Date().timeIntervalSince(start) * 1000)

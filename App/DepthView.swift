@@ -871,7 +871,10 @@ private struct DownloadRankingView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .polishCard()
-                if store.loading && ranked.isEmpty {
+                if store.needsLogin && ranked.isEmpty {
+                    Text("先注册或登录，再看下载排行。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if store.loading && ranked.isEmpty {
                     ProgressView("拉目录中…")
                 }
                 ForEach(Array(ranked.enumerated()), id: \.element.id) { index, item in

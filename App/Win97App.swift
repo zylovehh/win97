@@ -370,6 +370,8 @@ struct RemoteVersion: Decodable {
     let support: [SupportRangeRow]?
     /// 教学视频（服务器配置，换视频改这里不用发新版）；没有就引导进群看。
     let tutorial: TutorialVideoConfig?
+    /// 目录配置（线路/包地址/钥匙规则/管理第二线，改配置不用编 App）。
+    let catalog: CatalogConfig?
 
     struct MirrorList: Decodable {
         let proxy: [String]?
@@ -492,7 +494,7 @@ enum UpdateChecker {
             return best
         }
         if let best {
-            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial)
+            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial, catalog: best.catalog)
         }
         return best
     }
