@@ -3405,7 +3405,9 @@ private struct CatalogDetailView: View {
                     }
                     .font(.headline)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 28).padding(.vertical, 14)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    // 按钮大小固定：下载/已下载/下载中同尺寸不跳（哥哥 2026-12-29 定）。
+                    .frame(width: 260, height: 52)
                     .modifier(NativeClearGlass(shape: Capsule()))
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
