@@ -6,12 +6,12 @@ name: 编译未签名 IPA
 
 on:
   push:
-    branches: [main, build65]
+    branches: [main, build66]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
 concurrency:
-  group: build65-ipa
+  group: build66-ipa
   cancel-in-progress: true
 
 permissions:
