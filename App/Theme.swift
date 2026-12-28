@@ -875,11 +875,11 @@ struct DownloadCountCapsule: View {
             HStack(spacing: compact ? 2 : 4) {
                 Image(systemName: "arrow.down").font(.system(size: compact ? 8 : 10, weight: .bold))
                 Text(count > 999 ? "999+" : "\(count)")
-                    .font(.system(size: compact ? 10 : 13, weight: .bold)).monospacedDigit()
+                    .font(.system(size: compact ? 10 : 12, weight: .bold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
-            .frame(width: compact ? 46 : 58, height: compact ? 22 : 28)
+            .frame(width: compact ? 42 : 50, height: compact ? 22 : 28)
             .modifier(NativeClearGlass(shape: Capsule()))
             if isNew {
                 Text("新")

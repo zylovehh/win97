@@ -1577,27 +1577,9 @@ struct CatalogView: View {
                                 // 封面顶角的圆角露得出来，不贴着分类栏被压成直边。
                                 Color.clear.frame(height: 12)
                             }
-                            // 吸顶头玻璃底：下边两角做 R 角，卡片滑到分类栏底下
-                            // 不再被直角硬切；底下再叠一截渐隐，滑入更柔和。
-                            // 顶栏仍是上下排布，不改浮层。
-                            .background {
-                                UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 20,
-                                                       bottomTrailingRadius: 20, topTrailingRadius: 0,
-                                                       style: .continuous)
-                                    .fill(.white.opacity(0.07))
-                            }
-                            .overlay(alignment: .bottom) {
-                                // 卡片滑入分类栏底下时顶部渐隐，不直角硬切；
-                                // 渐隐带下边两角圆角，保留 R 角观感。
-                                LinearGradient(colors: [.black.opacity(0.22), .clear],
-                                               startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 34)
-                                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 20,
-                                                                      bottomTrailingRadius: 20, topTrailingRadius: 0,
-                                                                      style: .continuous))
-                                    .offset(y: 34)
-                                    .allowsHitTesting(false)
-                            }
+                            // 分类栏不垫任何底色（哥哥重点强调：底下不许深灰带子）：
+                            // 与玻璃顶栏同款透明，卡片从分类药丸间隙透出来，
+                            // 圆角自然露着，不被灰带直角硬切。顶栏仍上下排布不改浮层。
                         }
                     }
                 }
