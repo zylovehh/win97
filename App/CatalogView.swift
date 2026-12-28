@@ -1577,6 +1577,22 @@ struct CatalogView: View {
                                 // 封面顶角的圆角露得出来，不贴着分类栏被压成直边。
                                 Color.clear.frame(height: 12)
                             }
+                            // 吸顶头玻璃底：下边两角做 R 角，卡片滑到分类栏底下
+                            // 不再被直角硬切；底下再叠一截渐隐，滑入更柔和。
+                            // 顶栏仍是上下排布，不改浮层。
+                            .background {
+                                UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 20,
+                                                       bottomTrailingRadius: 20, topTrailingRadius: 0,
+                                                       style: .continuous)
+                                    .fill(.ultraThinMaterial)
+                            }
+                            .overlay(alignment: .bottom) {
+                                LinearGradient(colors: [.black.opacity(0.16), .clear],
+                                               startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 26)
+                                    .offset(y: 26)
+                                    .allowsHitTesting(false)
+                            }
                         }
                     }
                 }
