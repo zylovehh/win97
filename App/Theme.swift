@@ -852,7 +852,20 @@ extension View {
 
 /// 小玻璃下载胶囊：固定尺寸、等宽数字、超999显999+，新和次数一起显。
 /// 「新」是小圆点写新、贴在胶囊右上边上，无高光无白边，不参与布局。
-/// 滚动卡片上只用半透明渐变+白边，不用实时模糊/阴影，免得滑起来卡。
+/// 卡片按钮纯透明原生玻璃（iOS 26 glassEffect clear 非交互，低版本极淡透明底），透出封面、无灰底无白描边。
+/// 纯透明原生玻璃：不填灰底、不描白边，透出底下封面。
+/// 非交互版，不抢按钮点按和目录滑动；低版本回退极淡透明底。
+struct NativeClearGlass<S: Shape>: ViewModifier {
+    let shape: S
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: shape)
+        } else {
+            content.background(.white.opacity(0.06), in: shape)
+        }
+    }
+}
+
 struct DownloadCountCapsule: View {
     let count: Int
     let isNew: Bool
@@ -867,8 +880,7 @@ struct DownloadCountCapsule: View {
             }
             .foregroundStyle(.white)
             .frame(width: compact ? 46 : 58, height: compact ? 22 : 28)
-            .background(LinearGradient(colors: [Color.white.opacity(0.28), Color(hex:"#6E5CFF").opacity(0.34), Color.black.opacity(0.28)], startPoint: .top, endPoint: .bottom), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.75), lineWidth: 1))
+            .modifier(NativeClearGlass(shape: Capsule()))
             if isNew {
                 Text("新")
                     .font(.system(size: compact ? 8 : 10, weight: .bold)).foregroundStyle(.white)

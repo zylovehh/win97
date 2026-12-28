@@ -1985,7 +1985,7 @@ private struct CatalogCard: View {
                             .font(.system(size: compact ? 12 : 17))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
+                    .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 30 : 44))
                     .disabled(adminBusy)
                 }
                 // 播放键在右上角：有视频才显示，点一下在卡片里播一遍，
@@ -2442,11 +2442,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .background(LinearGradient(colors:[Color.white.opacity(0.26), Color.black.opacity(0.30)], startPoint:.top, endPoint:.bottom), in: Circle())
-            .overlay {
-                Circle().stroke(.white.opacity(0.75), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .modifier(NativeClearGlass(shape: Circle()))
     }
 }
 
@@ -2456,11 +2452,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(LinearGradient(colors:[Color.white.opacity(0.28), Color.white.opacity(0.10), Color.black.opacity(0.26)], startPoint:.top, endPoint:.bottom), in: Capsule())
-            .overlay {
-                Capsule().stroke(.white.opacity(0.8), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .modifier(NativeClearGlass(shape: Capsule()))
     }
 }
 
@@ -3389,8 +3381,7 @@ private struct CatalogDetailView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(LinearGradient(colors: [Color.white.opacity(0.26), Color.white.opacity(0.10), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
+                    .modifier(NativeClearGlass(shape: Capsule()))
                 }
                 .buttonStyle(PolishPressStyle())
                 .disabled(store.downloadingIDs.contains(live.id))
