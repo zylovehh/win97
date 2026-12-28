@@ -21,13 +21,15 @@
   "mirrors": {
     "proxy": [],
     "cdn": [
+      "https://hk.zytendies.cc.cd/gh/",
       "https://cdn.zytendies.cc.cd/gh/",
       "https://jsd.onmicrosoft.cn/gh/",
       "https://cdn.jsdelivr.net/gh/",
       "https://fastly.jsdelivr.net/gh/",
       "https://win97-catalog-mirror.bot-keep.xyz/gh/"
     ],
-    "names":[
+    "names": [
+      "香港服务器",
       "腾讯加速",
       "国内",
       "jsDelivr",
