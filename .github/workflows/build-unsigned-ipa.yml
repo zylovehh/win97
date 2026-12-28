@@ -10,16 +10,17 @@ on:
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
-concurrency:
-  group: build66-ipa
-  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
