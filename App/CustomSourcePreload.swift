@@ -203,6 +203,7 @@ globalThis.__win97_setup__ = (key, scriptInfo) => {
           const carries = (o) => o && typeof o === 'object' && typeof (o.url || o.playUrl || o.music_url) === 'string' ? o : null
           const holder = carries(result) || carries(result && result.data) || (result && typeof result === 'object' ? result : null)
           // A plain address in an object, as some scripts return it.
+          const address = holder ? (holder.url || holder.playUrl || holder.music_url) : null
           if (typeof address === 'string' && /^https?:/i.test(address) && address.length <= 4096) {
             send('reply', { id, ok: true, url: address })
             return

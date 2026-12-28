@@ -36,41 +36,6 @@ struct PlaylistTrack: Identifiable, Equatable {
         let total = Int(duration.rounded())
         return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, artist, duration, fileHash, albumID, mixID, netID
-        case source, songmid, mediaMid, songId, copyrightId, albumName, img
-    }
-
-    init(id: String, title: String, artist: String, duration: TimeInterval,
-         fileHash: String = "", albumID: String = "", mixID: String = "", netID: Int64 = 0,
-         source: String = "", songmid: String = "", mediaMid: String = "",
-         songId: Int64 = 0, copyrightId: String = "", albumName: String = "", img: String = "") {
-        self.id = id; self.title = title; self.artist = artist; self.duration = duration
-        self.fileHash = fileHash; self.albumID = albumID; self.mixID = mixID; self.netID = netID
-        self.source = source; self.songmid = songmid; self.mediaMid = mediaMid
-        self.songId = songId; self.copyrightId = copyrightId
-        self.albumName = albumName; self.img = img
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        title = try c.decode(String.self, forKey: .title)
-        artist = try c.decode(String.self, forKey: .artist)
-        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
-        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash) ?? ""
-        albumID = try c.decodeIfPresent(String.self, forKey: .albumID) ?? ""
-        mixID = try c.decodeIfPresent(String.self, forKey: .mixID) ?? ""
-        netID = try c.decodeIfPresent(Int64.self, forKey: .netID) ?? 0
-        source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
-        songmid = try c.decodeIfPresent(String.self, forKey: .songmid) ?? ""
-        mediaMid = try c.decodeIfPresent(String.self, forKey: .mediaMid) ?? ""
-        songId = try c.decodeIfPresent(Int64.self, forKey: .songId) ?? 0
-        copyrightId = try c.decodeIfPresent(String.self, forKey: .copyrightId) ?? ""
-        albumName = try c.decodeIfPresent(String.self, forKey: .albumName) ?? ""
-        img = try c.decodeIfPresent(String.self, forKey: .img) ?? ""
-    }
 }
 
 /// 播放模式：循环播放（默认）、单曲循环、随机播放。点一下换一种，轮着切。
@@ -194,6 +159,13 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 在线收听播放器（搜歌添加的歌走它，边下边播不存文件）。
     private var streamPlayer: AVPlayer?
     private var streamEndObserver: NSObjectProtocol?
+    private var streamFailedObserver: NSObjectProtocol?
+    private var streamStatusObservation: NSKeyValueObservation?
+    /// 在线歌连着失败的次数：全歌单都失败就停，别无限轮着重试。
+    private var consecutiveOnlineFailures = 0
+    /// 播放失败的三秒提示（歌单页显示），别无声假装在播。
+    @Published private(set) var playbackNotice = ""
+    private var playbackNoticeTask: Task<Void, Never>?
     private var meterTimer: Timer?
     /// 最近一段电平的慢平均线：鼓点就是电平突然冲过这条线。
     private var meterBaseline: Double = 0
@@ -235,10 +207,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     override init() {
         super.init()
-        // 播歌要走播放声道：静音键拨了也能播。光设类别不够，
-        // 还得激活会话，不然别的声音（预览视频）一进来
-        // 容易把音乐顶停；每次真正开播前 activateAudioSession 再激活一次。
-        activateAudioSession()
+        // 播歌要走播放声道：静音键拨了也能播。init 只设类别不激活，
+        // 真正开播时 activateAudioSession 再激活（懒激活，别一进
+        // App 就抢音频会话把别的声音顶停）。
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         observeAudioInterruptions()
         clearLegacyDefaultSongCache()
         loadLocalTracks()
@@ -439,8 +411,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player = nil
         streamPlayer?.pause()
         streamPlayer = nil
-        if let streamEndObserver { NotificationCenter.default.removeObserver(streamEndObserver) }
-        streamEndObserver = nil
+        clearStreamObservers()
         isPlaying = false
         currentTrack = nil
         currentArtwork = nil
@@ -570,6 +541,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         stopMetering()
         resetMeter()
         streamPlayer?.pause(); streamPlayer = nil
+        clearStreamObservers()
         player?.stop()
         guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
             stop()
@@ -586,10 +558,45 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         newPlayer.play()
         player = newPlayer
         currentTrack = track
+        consecutiveOnlineFailures = 0
         isPlaying = true
         updateNowPlaying()
         loadArtwork(for: track, fileURL: url)
         startMetering()
+    }
+
+    /// 播放失败提示：显示三秒自动消失，连着失败就重新计时。
+    private func showPlaybackNotice(_ message: String) {
+        playbackNoticeTask?.cancel()
+        playbackNotice = message
+        playbackNoticeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.playbackNotice = ""
+        }
+    }
+
+    /// 清掉在线流的结束/失败监听（换歌、停歌、失败时都走这里）。
+    private func clearStreamObservers() {
+        if let streamEndObserver { NotificationCenter.default.removeObserver(streamEndObserver) }
+        streamEndObserver = nil
+        if let streamFailedObserver { NotificationCenter.default.removeObserver(streamFailedObserver) }
+        streamFailedObserver = nil
+        streamStatusObservation?.invalidate()
+        streamStatusObservation = nil
+    }
+
+    /// 在线流播放失败：停下 isPlaying 并明说，别无声假装在播。
+    /// 当前歌保留，点播放会重新拿地址再试。
+    private func handleStreamFailure(trackID: String) {
+        guard currentTrack?.id == trackID, streamPlayer != nil else { return }
+        streamPlayer?.pause()
+        streamPlayer = nil
+        clearStreamObservers()
+        isPlaying = false
+        resetMeter(); stopMetering()
+        showPlaybackNotice("这首暂时放不了，换一首试试")
+        updateNowPlaying()
     }
 
     /// 在线收听：每次点播重新拿播放地址（地址会过期），边下边播不存文件。
@@ -597,37 +604,57 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         stopMetering(); resetMeter()
         player?.stop(); player = nil
         streamPlayer?.pause(); streamPlayer = nil
+        clearStreamObservers()
         currentTrack = track
         playbackPosition = startPosition
         Task { [weak self] in
-            // 只播这一首：拿不到地址就停/下一首，绝不换同名别的版顶替
+            // 只播这一首：拿不到地址就提示并下一首，绝不换同名别的版顶替
             // （build68 哥哥真机：搜出来和唱的不一样，就是换歌顶替闹的）。
-            let remote = await OnlineSongFinder.playbackURL(for: song)
+            let (remote, likelyMember) = await OnlineSongFinder.playbackURL(for: song)
             guard let self, self.currentTrack?.id == track.id else { return }
             guard let remote else {
-                if self.allTracks.count > 1 { self.playNext() } else { self.stop() }
+                self.isPlaying = false
+                self.showPlaybackNotice(likelyMember
+                    ? "这首要会员，暂时放不了，换一首试试"
+                    : "这首暂时放不了，换一首试试")
+                self.consecutiveOnlineFailures += 1
+                if self.allTracks.count > 1,
+                   self.consecutiveOnlineFailures < self.allTracks.count {
+                    self.playNext()
+                } else {
+                    self.updateNowPlaying()
+                }
                 return
             }
             let asset = AVURLAsset(url: remote, options: [
-                "AVURLAssetHTTPHeaderFieldsKey": [
-                    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-                    "Referer": "https://music.163.com/",
-                ],
+                "AVURLAssetHTTPHeaderFieldsKey": OnlineSongFinder.streamHeaders(for: remote),
             ])
             let item = AVPlayerItem(asset: asset)
             let stream = AVPlayer(playerItem: item)
             stream.volume = Float(self.volume)
             self.streamPlayer = stream
-            if let old = self.streamEndObserver { NotificationCenter.default.removeObserver(old) }
+            self.clearStreamObservers()
             self.streamEndObserver = NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.playNext() }
             }
+            // 播放失败要停下并明说：item 状态变 failed、或播到一半断了，
+            // 都别让 isPlaying 假装还在播。
+            self.streamFailedObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleStreamFailure(trackID: track.id) }
+            }
+            self.streamStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                Task { @MainActor in self?.handleStreamFailure(trackID: track.id) }
+            }
             if startPosition > 0 {
                 await stream.seek(to: CMTime(seconds: startPosition, preferredTimescale: 600))
             }
+            guard self.currentTrack?.id == track.id, self.streamPlayer === stream else { return }
             self.activateAudioSession()
             stream.play()
+            self.consecutiveOnlineFailures = 0
             self.isPlaying = true
             self.currentArtwork = nil
             self.updateNowPlaying()
@@ -928,10 +955,13 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         if onlineTracks.contains(where: { $0.title == song.title && $0.artist == song.artist }) {
             return "这首已经在歌单里了。"
         }
-        // 只确认这一首能播才加：拿不到就明说要会员，不换别的版顶替。
-        let remote = await OnlineSongFinder.playbackURL(for: song)
+        // 只确认这一首能播才加：确属会员才报会员，其余报暂时放不了，
+        // 不换别的版顶替。
+        let (remote, likelyMember) = await OnlineSongFinder.playbackURL(for: song)
         guard remote != nil else {
-            return "这首暂时听不了（可能要会员），换一首试试。"
+            return likelyMember
+                ? "这首要会员，添加不了，换一首试试"
+                : "这首暂时放不了，换一首试试。"
         }
         let record = OnlineTrackRecord(id: "online-\(song.id)", song: song)
         onlineRecords.append(record)
@@ -981,7 +1011,7 @@ struct FoundSong: Identifiable, Equatable, Codable {
     var netID: Int64 = 0
     /// 平台代码：kg 酷狗 / wy 网易 / tx QQ / kw 酷我 / mg 咪咕。
     var source: String = ""
-    /// 平台歌曲把柄：tx/kw/mg 的 songmid（kw 是 rid，mg 是歌曲 id）。
+    /// 平台歌曲把柄：tx/kw/mg 的 songmid（kw 是 rid，mg 是 copyrightId）。
     var songmid: String = ""
     var mediaMid: String = ""
     var songId: Int64 = 0
@@ -1195,33 +1225,137 @@ enum OnlineSongFinder {
                 .joined(separator: " / ")
             return FoundSong(id: "mg-\(copyrightId)", title: title, artist: artists,
                              duration: (row["duration"] as? NSNumber)?.doubleValue ?? 0,
-                             source: "mg", songmid: str(row["songId"]),
+                             source: "mg", songmid: copyrightId,
+                             songId: Int64(str(row["songId"])) ?? 0,
                              copyrightId: copyrightId, albumName: str(row["album"]))
         }
     }
 
     // MARK: 拿播放地址（只走落雪音源）
 
-    /// 拿一首歌的完整播放地址；拿不到（要会员/被拦）返回 nil，界面明说。
-    static func playbackURL(for song: FoundSong) async -> URL? {
-        guard let url = await CustomSongSource.shared.playbackURL(for: song),
-              await verifyStream(url) else { return nil }
-        return url
+    /// 拿一首歌的完整播放地址；拿不到返回 nil 并分清是不是会员问题，
+    /// 界面照这个明说（会员才报会员，其余报暂时放不了）。
+    static func playbackURL(for song: FoundSong) async -> (url: URL?, likelyMember: Bool) {
+        let outcome = await CustomSongSource.shared.playbackURL(for: song) { candidate in
+            await verifyStream(candidate, expectedDuration: song.duration)
+        }
+        return (outcome.url, outcome.failure == .member)
     }
 
-    /// 验播放地址真能出声：拉头一小段，状态对、是音频才算拿到。
-    /// 地址过期/被拦/给的是网页的，在添加这一步就挡住，不加进歌单再放不了。
-    private static func verifyStream(_ url: URL) async -> Bool {
+    /// 在线流请求头：Referer 只给网易域名带，其他平台不带
+    /// （全平台都带网易 Referer 个别 CDN 会拒）。
+    static func streamHeaders(for url: URL) -> [String: String] {
+        var headers = ["User-Agent": browserUA]
+        let host = url.host?.lowercased() ?? ""
+        if host.hasSuffix("music.126.net") || host.hasSuffix("music.163.com") {
+            headers["Referer"] = "https://music.163.com/"
+        }
+        return headers
+    }
+
+    /// 验播放地址真能出声且是对版整首：只看响应头就取消下载，
+    /// 不把整首下完。查三样：状态/Content-Type、总大小下限、
+    /// 能拿到时长就与搜出时长比对（差 8 秒以上是不对版，换下一档）。
+    /// 总大小下限按时长×6000 字节（约 48kbps）：128k 整首约每秒
+    /// 16000 字节、64k 低码率约 8000，试听片段/残缺文件远低于下限，
+    /// 不误杀低码率整首。拿不到总大小/时长就不靠这两项拦。
+    private static func verifyStream(_ url: URL, expectedDuration: TimeInterval) async -> Bool {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
-        request.setValue(browserUA, forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse,
-              [200, 206].contains(http.statusCode), !data.isEmpty else { return false }
+        for (field, value) in streamHeaders(for: url) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        guard let http = await StreamHeadProbe.head(request),
+              [200, 206].contains(http.statusCode) else { return false }
         let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         if type.contains("text/html") || type.contains("application/json") { return false }
+        if expectedDuration > 0, let total = totalSize(of: http),
+           Double(total) < expectedDuration * 6000 {
+            return false
+        }
+        if expectedDuration > 0,
+           let actual = await streamDuration(url),
+           abs(actual - expectedDuration) > 8 {
+            return false
+        }
         return true
+    }
+
+    /// 响应头里的文件总大小：206 看 Content-Range 的总数，
+    /// 200 看 Content-Length；都拿不到返回 nil。
+    private static func totalSize(of http: HTTPURLResponse) -> Int64? {
+        if let range = http.value(forHTTPHeaderField: "Content-Range"),
+           let totalText = range.split(separator: "/").last,
+           let total = Int64(totalText.trimmingCharacters(in: .whitespaces)), total > 0 {
+            return total
+        }
+        if http.statusCode == 200, http.expectedContentLength > 0 {
+            return http.expectedContentLength
+        }
+        return nil
+    }
+
+    /// 读流的真实时长（最多等 4 秒）：读不到/超时返回 nil，
+    /// 调用方不靠时长拦，只靠总大小下限。
+    private static func streamDuration(_ url: URL) async -> TimeInterval? {
+        let asset = AVURLAsset(url: url, options: [
+            "AVURLAssetHTTPHeaderFieldsKey": streamHeaders(for: url),
+        ])
+        return await withTaskGroup(of: TimeInterval?.self) { group in
+            group.addTask {
+                guard let duration = try? await asset.load(.duration) else { return nil }
+                let seconds = CMTimeGetSeconds(duration)
+                return seconds.isFinite && seconds > 0 ? seconds : nil
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+}
+
+/// 只拿响应头的探针：头一到就取消任务，不下载音频本体
+/// （服务器忽略 Range 时也不会把整首下完）。
+private final class StreamHeadProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
+    private let lock = NSLock()
+    private var finished = false
+
+    static func head(_ request: URLRequest) async -> HTTPURLResponse? {
+        let probe = StreamHeadProbe()
+        let session = URLSession(configuration: .ephemeral, delegate: probe, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return await withCheckedContinuation { continuation in
+            probe.continuation = continuation
+            session.dataTask(with: request).resume()
+        }
+    }
+
+    private func finish(_ response: HTTPURLResponse?) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        finished = true
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(returning: response)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        finish(response as? HTTPURLResponse)
+        completionHandler(.cancel)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didCompleteWithError error: Error?) {
+        finish(nil)
     }
 }
 
@@ -1424,8 +1558,8 @@ struct CatalogPlaylistView: View {
             // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录。
             .scrollContentBackground(.hidden)
             .overlay(alignment: .bottom) {
-                if !toastMessage.isEmpty {
-                    Text(toastMessage)
+                if !toastMessage.isEmpty || !player.playbackNotice.isEmpty {
+                    Text(toastMessage.isEmpty ? player.playbackNotice : toastMessage)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
@@ -1436,6 +1570,7 @@ struct CatalogPlaylistView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: toastMessage)
+            .animation(.easeInOut(duration: 0.25), value: player.playbackNotice)
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("歌单")
             .navigationBarTitleDisplayMode(.inline)

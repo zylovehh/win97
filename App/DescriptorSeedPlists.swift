@@ -8,7 +8,7 @@
 
 import Foundation
 
-/// Camlo 规范化同款种子 plist（base64 内嵌，解码后即原文件字节）。
+/// 别家同款规范化种子 plist（base64 内嵌，解码后即原文件字节）。
 enum DescriptorSeedPlists {
     static let providerInfo = Data(base64Encoded: """
             "YnBsaXN0MDDUAQIDBAUGBwpYJHZlcnNpb25ZJGFyY2hpdmVyVCR0b3BYJG9iamVjdHMSAAGGoF8QD05TS2V5ZWRBcmNoaXZlctEI"

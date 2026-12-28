@@ -1,6 +1,6 @@
 // VPNManager.swift
 // 内置回环 VPN 的主程序端：管隧道的保存、启动、停止和状态。
-// 扩展包名跟着主程序包名走（主程序包名 + .WalliveTunnel），重签改了主程序包名也不用再改这里。
+// 扩展包名跟着主程序包名走（主程序包名 + 扩展后缀），重签改了主程序包名也不用再改这里。
 
 import Foundation
 import Combine
@@ -9,7 +9,7 @@ import NetworkExtension
 /// 内置回环 VPN 的主程序端：状态页直接用这个对象显示和开关。
 @MainActor
 final class VPNManager: ObservableObject {
-    /// 扩展包名 = 主程序包名 + .WalliveTunnel，重签后自动跟上，不写死。
+    /// 扩展包名 = 主程序包名 + 扩展后缀（后缀是老名字，别改），重签后自动跟上。
     static var tunnelBundleID: String {
         (Bundle.main.bundleIdentifier ?? "com.example.win97") + ".WalliveTunnel"
     }

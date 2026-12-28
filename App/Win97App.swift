@@ -488,9 +488,17 @@ enum UpdateChecker {
             var best: RemoteVersion?
             for await remote in group {
                 guard let remote else { continue }
+                // 同 number 取舍：先认带 musicSource 节的那份（只改音源
+                // 不升 number 时别被旧镜像盖掉），再比 cdn 条数。
+                let sameNumber = best != nil
+                    && versionCode(remote.number) == versionCode(best!.number)
+                let winsOnMusicSource = sameNumber
+                    && remote.musicSource != nil && best!.musicSource == nil
+                let winsOnCDN = sameNumber
+                    && (remote.musicSource != nil) == (best!.musicSource != nil)
+                    && (remote.mirrors?.cdn?.count ?? 0) > (best!.mirrors?.cdn?.count ?? 0)
                 if best == nil || versionCode(remote.number) > versionCode(best!.number)
-                    || (versionCode(remote.number) == versionCode(best!.number)
-                        && (remote.mirrors?.cdn?.count ?? 0) > (best!.mirrors?.cdn?.count ?? 0)) {
+                    || winsOnMusicSource || winsOnCDN {
                     best = remote
                 }
             }

@@ -339,7 +339,8 @@ final class CustomSourceRuntime: @unchecked Sendable {
 
     // MARK: - Crypto for lx.utils
 
-    /// `aes-128-cbc` uses PKCS#7 padding; `aes-128-ecb` uses none, like LX.
+    /// `aes-128-cbc` 与 `aes-128-ecb` 都用 PKCS#7 补位：脚本网易 eapi
+    /// 加密的是非整块字符串，不补位每次都失败（落雪宿主也是补位的）。
     static func aesEncrypt(data: String, key: String, iv: String, mode: String) -> String? {
         guard let input = Data(base64Encoded: data), let keyData = Data(base64Encoded: key) else { return nil }
         let isCBC = mode.lowercased().contains("cbc")
@@ -347,7 +348,8 @@ final class CustomSourceRuntime: @unchecked Sendable {
         var output = Data(count: input.count + kCCBlockSizeAES128)
         let outputCapacity = output.count
         var written = 0
-        let options = CCOptions(isCBC ? kCCOptionPKCS7Padding : kCCOptionECBMode)
+        let options = CCOptions(isCBC ? kCCOptionPKCS7Padding
+                                      : (kCCOptionECBMode | kCCOptionPKCS7Padding))
         let status = output.withUnsafeMutableBytes { out in
             input.withUnsafeBytes { inBytes in
                 keyData.withUnsafeBytes { keyBytes in

@@ -159,7 +159,7 @@ struct DownloadedItem: Identifiable, Codable, Equatable {
     let downloadedAt: Date
 }
 
-/// 多镜像线路（照 Camlo 的做法搬过来：CloudGalleryManager.buildRepoURLs）。
+/// 多镜像线路（照别家同款的做法搬过来）。
 /// GitHub 上的一个文件，按地区排 7 条线路，一条挂了自动试下一条：
 /// 国内（中国）优先走代理镜像——GitHub 原站在国内经常慢甚至打不开；
 /// 国外优先走原站和 jsDelivr——本机实测原站和 Fastly 最快（0.8 秒）。
@@ -256,7 +256,8 @@ enum MirrorConfig {
     /// 以后换教学视频只改服务器配置，不用发新版；没配置时教学页引导进群看。
     /// 音源脚本（服务器配置）：version.json 的 musicSource 节。
     /// enabled 开且 scriptUrl/scriptUrls 有地址就用配置的脚本；
-    /// 没配/配错用 App 内置落雪整合脚本地址兜底。换源只改配置不用编包。
+    /// 没配/配错用 App 内置落雪整合脚本地址兜底，enabled=false 真关停。
+    /// 换源只改配置不用编包。
     static var musicSource: MusicSourceConfig? {
         guard let data = UserDefaults.standard.data(forKey: "win97-music-source"),
               let config = try? JSONDecoder().decode(MusicSourceConfig.self, from: data)
@@ -506,7 +507,8 @@ struct MusicConfigTrack: Codable, Equatable {
 
 /// 服务器配置里的音源脚本（version.json 的 musicSource 节）：
 /// enabled 开、scriptUrl 或 scriptUrls 给脚本直链，App 拉配置自动加载，
-/// 换源只改这里不用编包。enabled 关或地址空走内置落雪兜底。
+/// 换源只改这里不用编包。没配这节/地址空走内置落雪兜底；
+/// enabled=false 是真关停默认音源，不回落兜底地址。
 struct MusicSourceConfig: Codable, Equatable {
     var enabled: Bool?
     var name: String?
@@ -1038,7 +1040,18 @@ final class CatalogStore: ObservableObject {
         var authFailed = false
         for attempt in 0..<2 {
             for url in urls {
-                let (data, status) = await Self.fetchData(from: url)
+                // 香港线网络失败（没状态码）同地址重试 2 次再报错；
+                // 有状态码（401/404 等）不重试。下载计数只在下好
+                // 落盘时记一次，重试不重复扣；失败也不删已下好的包。
+                var (data, status) = await Self.fetchData(from: url)
+                var retries = 0
+                while data == nil, status == 0,
+                      url.host?.lowercased() == MirrorConfig.hongKongHost,
+                      retries < 2 {
+                    retries += 1
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    (data, status) = await Self.fetchData(from: url)
+                }
                 if let data {
                     // BIZHIXIA2 新包只查解密钥匙在不在，不整包试解，
                     // 解密留到本机安装时做，不拖慢下载完成。
@@ -1048,7 +1061,7 @@ final class CatalogStore: ObservableObject {
                         await CatalogAuth.refreshPackageKeyIfNeeded(force: true)
                         if CatalogAuth.currentPackageKey() == nil {
                             needsLogin = true
-                            errorMessage = "包钥匙没拿到，请重新登录后再下载。"
+                            errorMessage = CatalogAuth.packageKeyFailureMessage
                             return nil
                         }
                     }
@@ -1077,13 +1090,15 @@ final class CatalogStore: ObservableObject {
                 if ZyLoveCrypto.isServerEncrypted(data),
                    CatalogAuth.currentPackageKey() == nil {
                     needsLogin = true
-                    errorMessage = "包钥匙没拿到，请重新登录后再下载。"
+                    errorMessage = CatalogAuth.packageKeyFailureMessage
                     return nil
                 }
                 return saveDownload(data, for: item)
             }
         }
-        errorMessage = authFailed
+        errorMessage = CatalogAuth.adminNeedsReloginForKey
+            ? CatalogAuth.packageKeyFailureMessage
+            : authFailed
             ? "登录已失效，请重新登录后再下载。"
             : "下载失败：香港线拉不到，请检查网络后重试"
         if authFailed { needsLogin = true }

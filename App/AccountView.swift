@@ -69,8 +69,8 @@ enum LoginKeychain {
 /// hk.zytendies.cc.cd，带服务器签发的令牌（Authorization: Bearer，
 /// 同时 X-Win97-Key 带同一把）；令牌只发香港域名，不发第三方镜像。
 /// 新包 BIZHIXIA2 加密、包名仍 .tendies：解密钥匙不在 App 里，
-/// 服务器按注册账号发（登录响应 packageKey 字段，或带令牌 GET
-/// /package-key），存钥匙串；解密全在本机，下载时不整包试解。
+/// 服务器按注册账号发（登录响应 packageKey 字段，或带令牌 POST
+/// 拿钥匙接口），存钥匙串；解密全在本机，下载时不整包试解。
 /// 没登入：目录空、拉不到包、也解不开新包。
 /// 过渡别锁死：服务器宽限期旧版无钥匙放行；本机已下载旧包照常解；
 /// 香港线连不上时有缓存目录先看缓存，不清目录。
@@ -79,7 +79,9 @@ enum CatalogAuth {
         !(UserDefaults.standard.string(forKey: "win97-user-nick") ?? "").isEmpty
     }
     static var isAdminLoggedIn: Bool {
-        if AccountStore.hasSession { return true }
+        // 临时/验证码会话不算管理登入，别把管理号算进可拿钥匙集合。
+        if AccountStore.hasOwnerSession { return true }
+        if AccountStore.sessionIsTemp { return false }
         // App 刚打开、AccountStore 还没恢复会话时，认存盘的主人登入。
         return UserDefaults.standard.string(forKey: "zylove-current-user")
             == AccountStore.ownerUsername
@@ -112,9 +114,39 @@ enum CatalogAuth {
         }
     }
 
-    static func clearServerKey() {
-        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
-        LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+    /// 退出一边只清那边的令牌/包钥匙：存的钥匙是哪个账号的就认哪个，
+    /// 另一边还登着且钥匙是那边的，不全清（清了那边下载又没钥匙）。
+    static func clearServerKey(account: String) {
+        let name = account.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        if let saved = LoginKeychain.load(service: LoginKeychain.catalogKeyService),
+           saved.account.lowercased() == name.lowercased() {
+            LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        }
+        if let saved = LoginKeychain.load(service: LoginKeychain.packageKeyService),
+           saved.account.lowercased() == name.lowercased() {
+            LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+        }
+    }
+
+    /// 存盘管理登入但钥匙串里没管理密码、用户那边也拿不出账号密码时，
+    /// 本机没有任何办法向服务器换令牌/包钥匙，只能退出重登一次。
+    static var adminNeedsReloginForKey: Bool {
+        guard isAdminLoggedIn else { return false }
+        if let admin = LoginKeychain.load(service: LoginKeychain.adminService),
+           !admin.account.isEmpty, !admin.password.isEmpty { return false }
+        if isUserLoggedIn,
+           let user = LoginKeychain.load(service: LoginKeychain.userService),
+           !user.account.isEmpty, !user.password.isEmpty { return false }
+        return true
+    }
+
+    /// 下载/拿钥匙失败时界面说的话：上面那种情况明说退出重登，
+    /// 别静默报包钥匙没拿到让人猜。
+    static var packageKeyFailureMessage: String {
+        adminNeedsReloginForKey
+            ? "请退出管理登入，重新登一次拿钥匙"
+            : "包钥匙没拿到，请重新登录后再下载。"
     }
 
     /// 现在能用的令牌：用户登入认用户那把，管理登入认管理那把
@@ -149,8 +181,7 @@ enum CatalogAuth {
                !saved.account.isEmpty { return saved.account }
             return UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
         }
-        if AccountStore.hasOwnerSession
-            || UserDefaults.standard.string(forKey: "zylove-current-user") == AccountStore.ownerUsername {
+        if isAdminLoggedIn {
             return AccountStore.ownerUsername
         }
         return ""
@@ -284,7 +315,8 @@ enum CatalogAuth {
         return decodePackageKey(saved.password)
     }
 
-    /// 没包钥匙时带令牌去拿：api 线和香港线 /package-key 都试。
+    /// 没包钥匙时带令牌 POST 拿钥匙接口去拿（旧 GET 兜底接口
+    /// 服务器上不存在，api 线回网页、香港线 404，已删别白试）。
     /// 拿不到不报错（服务器还没发钥匙的过渡期，旧包照常解）。
     static func refreshPackageKeyIfNeeded(force: Bool = false) async {
         guard currentPackageKey() == nil, let token = currentToken() else { return }
@@ -295,29 +327,37 @@ enum CatalogAuth {
         if !force, Date().timeIntervalSince1970 - last < 3600 { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
         let account = currentAccount()
-        // 服务器接口：POST /decrypt-key 带令牌；GET /package-key 兜底。
-        var endpoints = MirrorConfig.api.map { ($0 + MirrorConfig.keyEndpoint, "POST") }
-        endpoints += MirrorConfig.api.map { ($0 + "/package-key", "GET") }
-        endpoints.append(("https://\(MirrorConfig.hongKongHost)/package-key", "GET"))
-        for (endpoint, method) in endpoints {
+        // 服务器接口：POST 拿钥匙接口（地址读配置）带令牌。
+        // 连接中途断实测常见：同一地址网络失败/5xx 重试 2 次再换线；
+        // 200 没钥匙、401 令牌不对重试没用，直接换线/放弃。
+        for endpoint in MirrorConfig.api.map({ $0 + MirrorConfig.keyEndpoint }) {
             guard let url = URL(string: endpoint) else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = method
-            req.timeoutInterval = 15
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            guard let (data, response) = try? await URLSession.shared.data(for: req),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
-            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let key = packageKeyString(from: obj) {
-                savePackageKey(key, account: account)
-                return
-            }
-            let text = String(decoding: data, as: UTF8.self)
-            if decodePackageKey(text) != nil, !text.contains("<") {
-                savePackageKey(text.trimmingCharacters(in: .whitespacesAndNewlines),
-                               account: account)
-                return
+            for _ in 0..<3 {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 15
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if status >= 500 { continue }
+                    guard status == 200 else { break }
+                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let key = packageKeyString(from: obj) {
+                        savePackageKey(key, account: account)
+                        return
+                    }
+                    let text = String(decoding: data, as: UTF8.self)
+                    if decodePackageKey(text) != nil, !text.contains("<") {
+                        savePackageKey(text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                       account: account)
+                        return
+                    }
+                    break
+                } catch {
+                    continue
+                }
             }
         }
     }
@@ -325,11 +365,9 @@ enum CatalogAuth {
     /// 管理号第二线：只有管理员登入且本机钥匙串存了 GitHub 钥匙
     /// 才有，普通用户只有香港线。钥匙只读本机，配置不下发。
     static func adminGitHubToken() -> String? {
-        guard AccountStore.hasOwnerSession
-            || UserDefaults.standard.string(forKey: "zylove-current-user") == AccountStore.ownerUsername
-        else { return nil }
+        guard isAdminLoggedIn else { return nil }
         // AccountStore 钥匙串条目：service zylove-catalog-token / owner，
-        // 老服务名 wallive-catalog-token 也认。
+        // 老服务名也认（老键名不动，改了老数据读不到）。
         for service in ["zylove-catalog-token", "wallive-catalog-token"] {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
@@ -559,7 +597,8 @@ final class AccountStore: ObservableObject {
     }
 
     func logout() {
-        CatalogAuth.clearServerKey()
+        // 只清这一边的令牌/包钥匙，另一边还登着别全清。
+        CatalogAuth.clearServerKey(account: currentUser ?? "")
         currentUser = nil
         isTempSession = false
         Self.sessionUser = nil
@@ -1385,7 +1424,10 @@ struct UserLoginView: View {
                             Spacer(minLength: 0)
                         }
                         Button(role: .destructive) {
-                            CatalogAuth.clearServerKey()
+                            // 只清用户这边的令牌/包钥匙，管理还登着别全清。
+                            CatalogAuth.clearServerKey(
+                                account: LoginKeychain.load(service: LoginKeychain.userService)?.account
+                                    ?? UserDefaults.standard.string(forKey: "win97-user-account") ?? "")
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
                                 userNick = ""
                                 message = ""

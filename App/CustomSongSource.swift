@@ -110,25 +110,77 @@ actor CustomSongSource {
         return "自定义音源已移除，回到默认落雪音源。"
     }
 
-    /// 用脚本拿这首歌的播放地址；没导入/平台不支持/拿不到返回 nil。
-    /// 只拿这一首的地址，绝不换别的歌顶替。
-    func playbackURL(for song: FoundSong) async -> URL? {
-        guard let runtime = await ensureRuntime() else { return nil }
+    /// 取流失败分两类：确属会员/无版权才报会员，其余（网络、脚本、
+    /// 地址验真不过、不对版）都报暂时放不了，别误导排查。
+    enum PlaybackFailure {
+        case member
+        case unavailable
+    }
+
+    struct PlaybackOutcome {
+        var url: URL?
+        var failure: PlaybackFailure?
+    }
+
+    /// 用脚本拿这首歌的播放地址；只拿这一首，绝不换别的歌顶替。
+    /// accept 验真（对版/整首）不过就换下一档音质接着试，
+    /// 音质顺序照旧 320k→128k→flac。
+    func playbackURL(for song: FoundSong,
+                     accept: @Sendable (URL) async -> Bool) async -> PlaybackOutcome {
+        guard let runtime = await ensureRuntime() else {
+            return PlaybackOutcome(url: nil, failure: .unavailable)
+        }
         let platform = song.sourceCode
-        guard let qualitys = capabilities[platform], !qualitys.isEmpty else { return nil }
+        guard let qualitys = capabilities[platform], !qualitys.isEmpty else {
+            return PlaybackOutcome(url: nil, failure: .unavailable)
+        }
         let info = Self.musicInfo(for: song, platform: platform)
         // 音质从高到低试：脚本声明的顺序不一，优先 320k/128k 这种稳的。
         let order = ["320k", "128k", "flac", "flac24bit", "hires", "master"]
         let sorted = qualitys.sorted {
             (order.firstIndex(of: $0) ?? 99) < (order.firstIndex(of: $1) ?? 99)
         }
+        var errors: [String] = []
+        var rejectedCandidate = false
         for quality in sorted.prefix(3) {
-            if let address = try? await runtime.musicURL(platform: platform, quality: quality, musicInfo: info),
-               let url = CustomSourceRuntime.url(address), url.host != nil {
-                return url
+            do {
+                let address = try await runtime.musicURL(
+                    platform: platform, quality: quality, musicInfo: info)
+                guard let url = CustomSourceRuntime.url(address), url.host != nil else {
+                    errors.append("Invalid music URL")
+                    continue
+                }
+                if await accept(url) {
+                    return PlaybackOutcome(url: url, failure: nil)
+                }
+                // 拿到地址但验真不过（不对版/试听片段/残缺）：换下一档。
+                rejectedCandidate = true
+            } catch {
+                errors.append(error.localizedDescription)
             }
         }
-        return nil
+        if rejectedCandidate {
+            return PlaybackOutcome(url: nil, failure: .unavailable)
+        }
+        return PlaybackOutcome(url: nil,
+                               failure: Self.isMemberFailure(errors) ? .member : .unavailable)
+    }
+
+    /// 脚本每一档都明确说会员/无版权/无链接、且没有网络类错误，
+    /// 才算会员失败；只要混着超时/连接/脚本报错，一律算暂时放不了。
+    private static func isMemberFailure(_ errors: [String]) -> Bool {
+        guard !errors.isEmpty else { return false }
+        let memberMarks = ["会员", "vip", "版权", "付费", "收费", "试听",
+                           "无链接", "没有链接", "暂无", "未找到",
+                           "no url", "not found", "no link"]
+        let networkMarks = ["超时", "timeout", "timed out", "network", "连接",
+                            "502", "503", "504", "aesencrypt",
+                            "invalid music url", "failed", "error", "冷却"]
+        return errors.allSatisfy { message in
+            let text = message.lowercased()
+            return memberMarks.contains { text.contains($0) }
+                && !networkMarks.contains { text.contains($0) }
+        }
     }
 
     /// 懒加载脚本（App 重开后第一次用时）：用户导入的优先，
@@ -160,7 +212,10 @@ actor CustomSongSource {
 
     /// 默认落雪脚本：缓存 6 小时内直接用；过期先拉新的，
     /// 拉不到（没网/地址挂）用旧缓存，不让搜歌整个停摆。
+    /// 配置 enabled=false 是真关停：写死兜底地址和本机缓存都不许用
+    /// （用户自己导入的脚本不受配置管，照常能用）。
     private func defaultScript() async -> String? {
+        if MirrorConfig.musicSource?.enabled == false { return nil }
         let cached = try? String(contentsOf: defaultScriptURL, encoding: .utf8)
         let stampText = (try? String(contentsOf: defaultStampURL, encoding: .utf8)) ?? ""
         let fetchedAt = Double(stampText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
@@ -243,8 +298,11 @@ actor CustomSongSource {
         case "kw":
             info["songmid"] = song.songmid
         case "mg":
-            info["songmid"] = song.songmid
+            // 脚本优先用 songmid 而非 copyrightId，songmid 必须给 copyrightId
+            // （老歌单里 songmid 存的是 songId，这里纠正过来）。
+            info["songmid"] = song.copyrightId.isEmpty ? song.songmid : song.copyrightId
             info["copyrightId"] = song.copyrightId
+            info["songId"] = song.songId
         default:
             info["songmid"] = song.songmid
         }
