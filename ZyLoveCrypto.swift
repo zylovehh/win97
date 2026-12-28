@@ -101,9 +101,7 @@ public enum ZyLoveCrypto {
                 sealedBox,
                 using: serverPackageKey(master: master, salt: Data(salt)),
                 authenticating: header)
-            let expectedLength = header.dropFirst(28).withUnsafeBytes {
-                $0.load(as: UInt64.self).bigEndian
-            }
+            let expectedLength = header.dropFirst(28).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
             guard plaintext.count == expectedLength else { throw Error.lengthMismatch }
             return plaintext
         }
@@ -153,7 +151,7 @@ public enum ZyLoveCrypto {
 
     /// 快速判断：是否为加密包（只看魔数，不解密；v2/v1/旧包头都算）。
     public static func isZyLove(_ data: Data) -> Bool {
-        if data.prefix(9) == serverMagic { return true }
+        if isServerEncrypted(data) { return true }
         let magic = data.prefix(8)
         return magic == newMagic || magic == legacyMagic
     }

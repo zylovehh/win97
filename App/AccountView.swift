@@ -527,6 +527,7 @@ final class AccountStore: ObservableObject {
     }
 
     func logout() {
+        CatalogAuth.clearServerKey()
         currentUser = nil
         isTempSession = false
         Self.sessionUser = nil
