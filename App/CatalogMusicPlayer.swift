@@ -815,6 +815,8 @@ struct CatalogPlaylistView: View {
                         Image(systemName: "speaker.fill")
                             .foregroundStyle(.secondary)
                         Slider(value: $player.volume, in: 0...1)
+                            .tint(Color.primary.opacity(0.75))
+                            .controlSize(.small)
                         Image(systemName: "speaker.wave.3.fill")
                             .foregroundStyle(.secondary)
                         Text("\(Int(player.volume * 100))%")
@@ -880,7 +882,7 @@ struct CatalogPlaylistView: View {
         }
         .buttonStyle(PolishPressStyle())
         .listRowBackground(player.currentTrack?.id == track.id
-                           ? ThemeManager.shared.accentColor.opacity(0.16) : Color.clear)
+                           ? Color.primary.opacity(0.08) : Color.clear)
         .accessibilityLabel("\(track.title)，\(track.artist)\(player.currentTrack?.id == track.id ? "，正在播放" : "")")
     }
 
@@ -896,7 +898,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: player.playMode.icon)
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.7))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -908,6 +910,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())
             }
@@ -917,11 +920,10 @@ struct CatalogPlaylistView: View {
                 player.togglePlayPause()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 58, height: 58)
-                    .background(ThemeManager.shared.accentGradient, in: Circle())
-                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 12, y: 5)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
@@ -930,6 +932,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())
             }
@@ -955,26 +958,17 @@ struct CatalogPlaylistView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 64, height: 64)
-                            .clipShape(Circle())
-                        Circle().stroke(.white.opacity(0.35), lineWidth: 1)
-                        Circle().fill(.black.opacity(0.55)).frame(width: 14, height: 14)
-                        Circle().stroke(.white.opacity(0.5), lineWidth: 1).frame(width: 14, height: 14)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
-                        Circle()
-                            .fill(ThemeManager.shared.accentGradient)
-                        Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.ultraThinMaterial)
                         Image(systemName: "music.note")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                            .scaleEffect(1 + player.groove * 0.1 + player.beatPulse * 0.05)
-                            .offset(y: -(player.groove * 2 + player.beatPulse))
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 64, height: 64)
-                .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 14, y: 6)
-                // 暂停停在当前角度不跳回正位，续播接着转。
-                .rotationEffect(.degrees(player.playbackPosition * 18))
-                .animation(.linear(duration: 0.3), value: player.playbackPosition)
+                
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track?.title ?? "还没播放")
                         .font(.headline).lineLimit(1)
@@ -983,48 +977,14 @@ struct CatalogPlaylistView: View {
                 }
                 Spacer()
             }
-            // 彩色频率波形（照哥哥发的视频）：整排细条从左到右走彩虹色，
-            // 大多是小点，左边一簇高条上下对称跳，强拍冲得高、弱段落回小点；
-            // 高度跟真实电平律动量和鼓点走，每根错开相位，停歌回一排暗小点。
-            GeometryReader { geo in
-                let count = max(24, Int(geo.size.width / 5.5))
-                HStack(alignment: .center, spacing: 3) {
-                    ForEach(0..<count, id: \.self) { i in
-                        let frac = Double(i) / Double(max(count - 1, 1))
-                        // 主峰在左侧约两成处（视频里高条就在那），另两个小峰在中右。
-                        let mainPeak = exp(-pow((frac - 0.20) / 0.045, 2))
-                        let midPeak = exp(-pow((frac - 0.55) / 0.06, 2)) * 0.35
-                        let sidePeak = exp(-pow((frac - 0.82) / 0.05, 2)) * 0.22
-                        let envelope = mainPeak + midPeak + sidePeak
-                        // 每根自己的相位和伪随机系数，跳起来不整齐划一。
-                        let hash = abs(sin(Double(i) * 12.9898) * 43758.5453)
-                            .truncatingRemainder(dividingBy: 1)
-                        let sway = 0.55 + 0.45 * sin(player.wavePhase * 1.4
-                            + Double(i) * 0.85 + hash * 6.28)
-                        let drive = player.isPlaying
-                            ? 0.15 + player.groove * 0.55 + player.beatPulse * 0.55
-                            : 0
-                        let wave = min(1, envelope * drive * sway
-                            + (player.isPlaying ? hash * player.groove * 0.10 : 0))
-                        Capsule()
-                            .fill(Color(hue: (frac * 1.55).truncatingRemainder(dividingBy: 1),
-                                        saturation: 0.75,
-                                        brightness: player.isPlaying ? 1 : 0.45))
-                            .frame(width: 2.5, height: max(3, 38 * wave))
-                    }
-                }
-                .frame(width: geo.size.width, height: 38)
-            }
-            .frame(height: 38)
-            .animation(.linear(duration: 0.05), value: player.wavePhase)
-            .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Slider(
                     value: Binding(
                         get: { min(player.playbackPosition, duration) },
                         set: { player.seek(to: $0) }),
                     in: 0...duration)
-                .tint(ThemeManager.shared.accentColor)
+                .tint(Color.primary.opacity(0.75))
+                .controlSize(.small)
                 .disabled(track == nil)
                 HStack {
                     Text(timeText(player.playbackPosition))
@@ -1071,7 +1031,7 @@ private struct EqualizerBar: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 1)
-            .fill(Color.accentColor)
+            .fill(Color.primary.opacity(0.7))
             .frame(width: 3, height: 14)
             .scaleEffect(y: scale, anchor: .center)
             .onAppear {
