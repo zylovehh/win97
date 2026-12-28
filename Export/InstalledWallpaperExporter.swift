@@ -8,11 +8,22 @@ import UIKit
 /// 回执对上的（自己装的）永远不进名单。
 enum KnownSystemWallpapers {
     private static let key = "win97-known-system-uuids"
+    private static var cached: Set<String>?
     static var uuids: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: key) }
+        get {
+            if let cached { return cached }
+            let loaded = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+            cached = loaded
+            return loaded
+        }
+        set {
+            cached = newValue
+            UserDefaults.standard.set(Array(newValue), forKey: key)
+        }
     }
     static func remember(_ uuid: String) {
+        // 分组在界面 body 里调用：已记过的不再写存储，避免画界面时反复写盘。
+        guard !uuids.contains(uuid) else { return }
         var s = uuids
         s.insert(uuid)
         uuids = s

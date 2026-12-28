@@ -30,18 +30,13 @@ struct FlowingGradientText: View {
     let text: String
 
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) / 3
-            Text(text)
-                .font(.subheadline.weight(.light))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: ThemeManager.shared.flowingColors,
-                        startPoint: UnitPoint(x: phase, y: 0.5),
-                        endPoint: UnitPoint(x: phase + 1, y: 0.5)
-                    )
-                )
-        }
+        // 静态渐变字，不跑 TimelineView 常驻动画：管理/状态页各一份 60fps
+        // 重绘，iPad 横屏切页时叠加目录重算会拖死主线程（build65 卡死）。
+        Text(text)
+            .font(.subheadline.weight(.light))
+            .foregroundStyle(
+                LinearGradient(colors: ThemeManager.shared.flowingColors,
+                               startPoint: .leading, endPoint: .trailing))
     }
 }
 
@@ -298,6 +293,8 @@ struct StatusView: View {
                     }
                 }
                 .padding()
+                .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 760 : .infinity)
+                .frame(maxWidth: .infinity)
                 .navigationTitle("状态")
                 .onAppear {
                     Task {

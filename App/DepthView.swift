@@ -169,6 +169,8 @@ struct DepthView: View {
                 QQGroupBar()
             }
             .padding()
+            .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 760 : .infinity)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? 76 : 0)
             }
             .background(AppBackgroundView())
