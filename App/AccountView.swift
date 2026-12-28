@@ -119,12 +119,26 @@ enum CatalogAuth {
 
     /// 现在能用的令牌：用户登入认用户那把，管理登入认管理那把
     /// （管理登入时向服务器换的，见 refreshTokenIfNeeded）。
+    /// 登入着的账号集合：用户和管理可能同时登着，令牌/包钥匙
+    /// 存的是哪个账号就认哪个，不因优先顺序对不上被误判没钥匙。
+    static func loggedInAccounts() -> [String] {
+        var accounts: [String] = []
+        if isUserLoggedIn {
+            if let saved = LoginKeychain.load(service: LoginKeychain.userService),
+               !saved.account.isEmpty { accounts.append(saved.account) }
+            let stored = UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
+            if !stored.isEmpty { accounts.append(stored) }
+        }
+        if isAdminLoggedIn { accounts.append(AccountStore.ownerUsername) }
+        return accounts
+    }
+
     static func currentToken() -> String? {
         guard let saved = LoginKeychain.load(service: LoginKeychain.catalogKeyService),
               !saved.password.isEmpty else { return nil }
-        let account = currentAccount()
-        guard !account.isEmpty,
-              saved.account.lowercased() == account.lowercased() else { return nil }
+        guard loggedInAccounts().contains(where: {
+            $0.lowercased() == saved.account.lowercased()
+        }) else { return nil }
         return saved.password
     }
 
@@ -164,45 +178,54 @@ enum CatalogAuth {
         if let token = currentToken(),
            let expiry = tokenExpiry(token),
            expiry.timeIntervalSinceNow > 3 * 86_400 {
-            await refreshPackageKeyIfNeeded()
+            // 令牌有效但包钥匙没拿到时立刻补拿，不受一小时节流挡
+            // （哥哥真机 build68：登入了下载还提示包钥匙没拿到）。
+            await refreshPackageKeyIfNeeded(force: currentPackageKey() == nil)
+            if currentPackageKey() != nil { return }
+            // 补拿不到就往下走重新登入换令牌+钥匙，不直接放弃。
+        }
+        // 用户和管理可能同时登着：两边记住的账号都试，
+        // 一边换不到换另一边，不因优先顺序卡死。
+        var attempts: [(credentials: (account: String, password: String), paths: [String])] = []
+        if isAdminLoggedIn,
+           let admin = LoginKeychain.load(service: LoginKeychain.adminService),
+           !admin.account.isEmpty, !admin.password.isEmpty {
+            // 管理登入是本机校验，服务器可能还没同名账号：登入拿不到
+            // 令牌时用同一账号密码自动注册开通，再拿令牌+包钥匙。
+            attempts.append((admin, ["/login", "/register"]))
+        }
+        if isUserLoggedIn,
+           let user = LoginKeychain.load(service: LoginKeychain.userService),
+           !user.account.isEmpty, !user.password.isEmpty,
+           !attempts.contains(where: { $0.credentials.account.lowercased() == user.account.lowercased() }) {
+            attempts.append((user, ["/login"]))
+        }
+        guard !attempts.isEmpty else {
+            await refreshPackageKeyIfNeeded(force: true)
             return
         }
-        let credentials: (account: String, password: String)?
-        if isUserLoggedIn {
-            credentials = LoginKeychain.load(service: LoginKeychain.userService)
-        } else if isAdminLoggedIn {
-            credentials = LoginKeychain.load(service: LoginKeychain.adminService)
-        } else {
-            credentials = nil
-        }
-        guard let credentials, !credentials.account.isEmpty,
-              !credentials.password.isEmpty else {
-            await refreshPackageKeyIfNeeded()
-            return
-        }
-        // 管理登入是本机校验，服务器可能还没同名账号：登入拿不到令牌时
-        // 用同一账号密码自动注册开通，再拿令牌+包钥匙（哥哥真机 2026-12-29
-        // 登入了提示包钥匙没拿到，根子就在管理号服务器没账号）。
-        let paths = isAdminLoggedIn && !isUserLoggedIn ? ["/login", "/register"] : ["/login"]
-        for host in MirrorConfig.api {
-          for path in paths {
-            guard let url = URL(string: host + path) else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 15
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: [
-                "account": credentials.account, "password": credentials.password,
-                "device": DeviceIssuance.deviceCode])
-            guard let (data, response) = try? await URLSession.shared.data(for: req),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  (obj["ok"] as? Int) == 1 else { continue }
-            saveServerKey(serverKey(from: obj), account: credentials.account)
-            savePackageKey(packageKeyString(from: obj), account: credentials.account)
-            await refreshPackageKeyIfNeeded()
-            return
+        for attempt in attempts {
+          for host in MirrorConfig.api {
+            for path in attempt.paths {
+              guard let url = URL(string: host + path) else { continue }
+              var req = URLRequest(url: url)
+              req.httpMethod = "POST"
+              req.timeoutInterval = 15
+              req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+              req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+              req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                  "account": attempt.credentials.account,
+                  "password": attempt.credentials.password,
+                  "device": DeviceIssuance.deviceCode])
+              guard let (data, response) = try? await URLSession.shared.data(for: req),
+                    (response as? HTTPURLResponse)?.statusCode == 200,
+                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    (obj["ok"] as? Int) == 1 else { continue }
+              saveServerKey(serverKey(from: obj), account: attempt.credentials.account)
+              savePackageKey(packageKeyString(from: obj), account: attempt.credentials.account)
+              await refreshPackageKeyIfNeeded(force: true)
+              return
+            }
           }
         }
     }
@@ -255,9 +278,9 @@ enum CatalogAuth {
         guard isLoggedIn,
               let saved = LoginKeychain.load(service: LoginKeychain.packageKeyService)
         else { return nil }
-        let account = currentAccount()
-        guard !account.isEmpty,
-              saved.account.lowercased() == account.lowercased() else { return nil }
+        guard loggedInAccounts().contains(where: {
+            $0.lowercased() == saved.account.lowercased()
+        }) else { return nil }
         return decodePackageKey(saved.password)
     }
 
@@ -516,6 +539,9 @@ final class AccountStore: ObservableObject {
             Self.sessionIsTemp = false
             UserDefaults.standard.set(name, forKey: currentKey)
             LoginKeychain.save(service: LoginKeychain.adminService, account: name, password: password)
+            // 管理登入立刻向服务器换令牌+包钥匙（没同名账号自动开通），
+            // 不等拉目录/下载时才发现钥匙没拿到。
+            Task { await CatalogAuth.refreshTokenIfNeeded() }
             return nil
         }
         // 临时密码：密码对上就放行，登进去这一刻密码就作废（只用一次）；
