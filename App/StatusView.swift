@@ -132,6 +132,7 @@ struct StatusView: View {
                             PolishIconBadge(systemName: "antenna.radiowaves.left.and.right")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("线路测速").font(.headline)
+                                Text("看各线路快慢，自己选优先").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -958,8 +959,6 @@ struct RouteStatusPage: View {
                 .staggerAppear(index: index)
                 .accessibilityAddTraits(preferred == r.1 ? .isSelected : [])
             }
-            Text("目录、壁纸包、封面、预览只走香港线（登入带令牌拉目录和包），旧镜像线已去掉。")
-                .font(.caption).foregroundStyle(.secondary)
         }.padding() }
         }
         .navigationTitle("线路测速")
