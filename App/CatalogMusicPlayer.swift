@@ -9,6 +9,7 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import MediaPlayer
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -200,6 +201,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         loadConfigTracks()
         loadLocalTracks()
+        setupRemoteCommands()
         // 打开 App 拉一次服务器配置（version.json），拉到新歌单就刷新；
         // 拉不到就用本地存的/兜底歌，不挡播放。
         Task { [weak self] in
@@ -257,12 +259,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             player.pause()
             isPlaying = false
             UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
+            updateNowPlaying()
             resetMeter()
             stopMetering()
         } else if let player {
             player.play()
             isPlaying = true
             UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
+            updateNowPlaying()
             startMetering()
         } else if let current = currentTrack,
                   let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
@@ -319,9 +323,61 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         isPlaying = false
         currentTrack = nil
         currentArtwork = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         resetMeter()
         UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
         UserDefaults.standard.removeObject(forKey: "win97-last-position")
+    }
+
+    // MARK: - 系统原生播放控制（锁屏/控制中心）
+
+    /// 播放内核是系统 AVAudioPlayer；锁屏和控制中心用系统原生控件，
+    /// 歌名/歌手/进度报给系统，播放暂停上下首走系统远程命令。
+    /// 记住暂停、歌单读配置等原有行为不变。
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isPlaying else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isPlaying else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playNext() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPrevious() }
+            return .success
+        }
+    }
+
+    private func updateNowPlaying() {
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: player?.currentTime ?? 0,
+        ]
+        if let duration = player?.duration, duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        if let artwork = currentArtwork {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     // MARK: - 断点续播
@@ -420,6 +476,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player = newPlayer
         currentTrack = track
         isPlaying = true
+        updateNowPlaying()
         loadArtwork(for: track, fileURL: url)
         startMetering()
     }
