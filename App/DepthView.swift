@@ -107,7 +107,7 @@ struct DepthView: View {
                     .polishCard()
                 }
                 .buttonStyle(PolishPressStyle())
-                // 管理刷入的壁纸 + 导出已装壁纸挨着放在下边（哥哥 2026-12-29 定）。
+                // 管理已装壁纸 + 导出已装壁纸挨着放在下边（哥哥 2026-12-29 定）。
                 // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
                 VStack(alignment: .leading, spacing: 8) {
                     Text("刷入记录").font(.headline)
@@ -116,7 +116,7 @@ struct DepthView: View {
                     } label: {
                         HStack(spacing: 10) {
                             PolishIconBadge(systemName: "square.stack.3d.up")
-                            Text("管理刷入的壁纸").foregroundStyle(.primary)
+                            Text("管理已装壁纸").foregroundStyle(.primary)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -311,7 +311,7 @@ private enum ManagedWallpaperStore {
     }
 }
 
-/// 管理刷入的壁纸（参照做法页，V1.44 起）：列表不再来自回执账本，
+/// 管理已装壁纸（参照做法页，V1.44 起）：列表不再来自回执账本，
 /// 而是每次进来实时扫本机商店（逃逸只读翻 PRBPosterExtensionDataStore
 /// 全部版本/扩展的 descriptors），在册就列，不管是谁刷的、有没有回执；
 /// 删除也按扫到的当前路径来，回执对上的删完顺手清账。实时扫没成
@@ -508,7 +508,7 @@ private struct ReceiptManageView: View {
             .padding()
         }
         .background(AppBackgroundView())
-        .navigationTitle("管理刷入的壁纸")
+        .navigationTitle("管理已装壁纸")
         .onAppear { scan(forceReload: false) }
         .refreshable { scan(forceReload: true) }
         .sheet(item: $detailEntry) { entry in
