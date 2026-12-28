@@ -593,17 +593,17 @@ struct CatalogView: View {
     @State private var shareDuplicateTitle: String?
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
-    /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
-    /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
+    /// 列数：手机 2 列；iPad 横屏 5 列、竖屏 iPhone 页 3 列/iPad 页 4 列，
+    /// 卡片够大铺满屏宽，不再小卡挤顶部一排、下边大片空（哥哥真机 2026-12-29）。
     /// 不用 adaptive（实测 adaptive 在 iPad 上会算出宽窄不一的列，卡片一大一小对不齐），
     /// 直接按屏宽算死每列宽，列列等宽。
     private var catalogColumnCount: Int {
         // 三列小卡档（state.gridThreeColumns）：手机 2→3 列，iPad 原列数 +2。
-        let extra = state.gridThreeColumns ? (UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1) : 0
+        let extra = state.gridThreeColumns ? 1 : 0
         if UIDevice.current.userInterfaceIdiom == .pad {
             let landscape = UIScreen.main.bounds.width > UIScreen.main.bounds.height
-            if segment == 1 { return (landscape ? 8 : 6) + extra }
-            return (landscape ? 6 : 4) + extra
+            if segment == 1 { return (landscape ? 5 : 4) + extra }
+            return (landscape ? 5 : 3) + extra
         } else {
             return 2 + extra
         }
