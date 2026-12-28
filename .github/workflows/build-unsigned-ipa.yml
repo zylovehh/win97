@@ -10,6 +10,10 @@ on:
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
+concurrency:
+  group: build63-ipa
+  cancel-in-progress: true
+
 permissions:
   contents: write
 

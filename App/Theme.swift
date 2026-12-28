@@ -881,19 +881,16 @@ struct DownloadCountCapsule: View {
     }
 }
 
-/// 卡片干净透明玻璃边：静态白边+内侧高光线，无彩色、无模糊、无阴影，
-/// 滚动零额外开销。真玻璃只放顶栏/底栏/按钮等固定位置。
+/// 卡片边缘基本不动（流畅优先）：只加一圈很淡的白边和轻阴影区分背景，
+/// 不要强玻璃边、无彩色、无模糊。原生玻璃只放顶栏/搜索/分类/底栏/按钮/详情页等固定处。
 struct ClearGlassEdge: ViewModifier {
     var cornerRadius: CGFloat = 20
     func body(content: Content) -> some View {
         content
             .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(.white.opacity(0.85), lineWidth: 1.2)
+                .stroke(.white.opacity(0.32), lineWidth: 1)
                 .allowsHitTesting(false))
-            .overlay(RoundedRectangle(cornerRadius: max(0, cornerRadius - 3), style: .continuous)
-                .stroke(.white.opacity(0.28), lineWidth: 1)
-                .padding(3)
-                .allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
     }
 }
 extension View {
