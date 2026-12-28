@@ -82,7 +82,6 @@ struct DepthView: View {
                         PolishIconBadge(systemName: "chart.bar")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("下载排行").font(.headline)
-                            Text("按下载次数排行，不用登入也能看").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
