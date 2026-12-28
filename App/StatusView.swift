@@ -892,15 +892,19 @@ struct RouteStatusPage: View {
     @State private var results: [String: String] = [:]
     @State private var delays: [String: Int] = [:]
     @State private var testing = false
-    let routes: [(String,String,String)] = [
-        ("自动（默认）","","按默认优先级"),
-        ("腾讯加速","cdn.zytendies.cc.cd","https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("国内","jsd.onmicrosoft.cn","https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("jsDelivr","cdn.jsdelivr.net","https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("Fastly","fastly.jsdelivr.net","https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"),
-        ("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"),
-        ("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"),
-    ]
+    /// 线路列表读服务器配置（version.json mirrors），新加的线重开 App 就出现，不写死；
+    /// 七牛/原站是内置兜底线，配置里没有也保留。
+    var routes: [(String,String,String)] {
+        var list: [(String,String,String)] = [("自动（默认）","","按默认优先级")]
+        for (i, prefix) in MirrorConfig.cdn.enumerated() {
+            let host = URL(string: prefix)?.host ?? prefix
+            let name = i < MirrorConfig.names.count ? MirrorConfig.names[i] : host
+            list.append((name, host, prefix + "zylovehh/win97-catalog@main/catalog.json"))
+        }
+        list.append(("七牛","clouddn.com","http://tpgz89ph6.hd-bkt.clouddn.com/catalog.json"))
+        list.append(("原站","raw.githubusercontent.com","https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"))
+        return list
+    }
     var body: some View {
         // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
         ZStack {

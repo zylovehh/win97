@@ -164,6 +164,12 @@ enum MirrorConfig {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-cdn") ?? []
         return saved.isEmpty ? fallbackCDN : saved
     }
+    static let fallbackNames = ["腾讯加速", "国内", "jsDelivr", "Fastly"]
+    /// 线路显示名（version.json mirrors.names，与 cdn 一一对应）；没存过用内置名。
+    static var names: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-names") ?? []
+        return saved.count == cdn.count ? saved : fallbackNames
+    }
     /// 注册/登录/投稿服务器地址：优先读服务器 version.json 里 api 那节
     /// （每次打开 App 查更新时拉到就存本地），拉不到用内置兜底。
     /// 以后换域名只改服务器配置，群友不用更新 App。
@@ -223,12 +229,15 @@ enum MirrorConfig {
         return rows
     }
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, names: [String]? = nil, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil) {
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
         if let cdn, !cdn.isEmpty, cdn.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(cdn, forKey: "win97-mirror-cdn")
+            if let names, names.count == cdn.count, names.allSatisfy({ !$0.isEmpty }) {
+                UserDefaults.standard.set(names, forKey: "win97-mirror-names")
+            }
         }
         if let api, !api.isEmpty, api.allSatisfy({ $0.hasPrefix("https://") }) {
             // 去掉末尾斜杠，免得拼地址时出现双斜杠。

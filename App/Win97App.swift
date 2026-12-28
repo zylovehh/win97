@@ -374,6 +374,7 @@ struct RemoteVersion: Decodable {
     struct MirrorList: Decodable {
         let proxy: [String]?
         let cdn: [String]?
+        let names: [String]?
     }
 
     struct AppRelease: Decodable {
@@ -482,14 +483,16 @@ enum UpdateChecker {
             var best: RemoteVersion?
             for await remote in group {
                 guard let remote else { continue }
-                if best == nil || versionCode(remote.number) > versionCode(best!.number) {
+                if best == nil || versionCode(remote.number) > versionCode(best!.number)
+                    || (versionCode(remote.number) == versionCode(best!.number)
+                        && (remote.mirrors?.cdn?.count ?? 0) > (best!.mirrors?.cdn?.count ?? 0)) {
                     best = remote
                 }
             }
             return best
         }
         if let best {
-            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial)
+            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial)
         }
         return best
     }
