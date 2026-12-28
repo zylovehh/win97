@@ -42,18 +42,18 @@
   },
   "music": [
     {
-      "title": "Bloom",
+      "title": "Oh Mallory",
       "artist": "Josh Woodward",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261227-bloom.m4a",
-      "duration": 206,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261228-oh-mallory.aac",
+      "duration": 196,
       "artwork": "",
-      "license": "CC BY 4.0"
+      "license": "CC BY 3.0"
     },
     {
-      "title": "Carefree",
+      "title": "Wallpaper",
       "artist": "Kevin MacLeod",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261227-carefree.m4a",
-      "duration": 205,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261228-wallpaper.aac",
+      "duration": 220,
       "artwork": "",
       "license": "CC BY 4.0"
     }
