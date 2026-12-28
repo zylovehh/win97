@@ -46,20 +46,20 @@
   },
   "music": [
     {
-      "title": "Swansong",
-      "artist": "Josh Woodward",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261228b-swansong.aac",
-      "duration": 261,
+      "title": "梦游",
+      "artist": "DG MUSIC",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229-mengyou.aac",
+      "duration": 165,
       "artwork": "",
-      "license": "CC BY 3.0"
+      "license": "CC BY-NC-ND 3.0"
     },
     {
-      "title": "Sneaky Snitch",
-      "artist": "Kevin MacLeod",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261228b-sneaky-snitch.aac",
-      "duration": 137,
+      "title": "午夜钟声",
+      "artist": "DG MUSIC",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229-wuye.aac",
+      "duration": 160,
       "artwork": "",
-      "license": "CC BY 4.0"
+      "license": "CC BY-NC-ND 3.0"
     }
   ],
   "downloadPage": "https://www.zytendies.cc.cd",
