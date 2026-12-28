@@ -852,16 +852,16 @@ extension View {
 
 /// 小玻璃下载胶囊：固定尺寸、等宽数字、超999显999+，新和次数一起显。
 /// 「新」是小圆点写新、贴在胶囊右上边上，无高光无白边，不参与布局。
-/// 卡片按钮轻微磨砂原生玻璃（iOS 26 glassEffect regular 淡色衬底非交互，低版本系统磨砂材质），透出封面、白字可读、无灰实底无白描边。
+/// 卡片按钮深色半透明磨砂原生玻璃（照桌面文件夹质感，iOS 26 glassEffect regular 深色衬底非交互，低版本系统磨砂材质加深色衬底），透出封面颜色、白字清楚、无灰实底无白描边。
 /// 轻微磨砂原生玻璃：不填灰实底、不描白边，透出底下封面又保白字可读。
 /// 非交互版，不抢按钮点按和目录滑动；低版本回退极淡透明底。
 struct NativeClearGlass<S: Shape>: ViewModifier {
     let shape: S
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(.black.opacity(0.14)), in: shape)
+            content.glassEffect(.regular.tint(.black.opacity(0.30)), in: shape)
         } else {
-            content.background(.ultraThinMaterial, in: shape)
+            content.background(.ultraThinMaterial, in: shape).background(Color.black.opacity(0.18), in: shape)
         }
     }
 }
