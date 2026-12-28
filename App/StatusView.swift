@@ -132,7 +132,6 @@ struct StatusView: View {
                             PolishIconBadge(systemName: "antenna.radiowaves.left.and.right")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("线路测速").font(.headline)
-                                Text("看各线路快慢，自己选优先").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
