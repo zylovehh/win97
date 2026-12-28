@@ -56,24 +56,6 @@ struct DepthView: View {
                     .polishCard(cornerRadius: 14)
                 }
                 .buttonStyle(PolishPressStyle())
-                // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("刷入记录").font(.headline)
-                    NavigationLink {
-                        ReceiptManageView()
-                    } label: {
-                        HStack(spacing: 10) {
-                            PolishIconBadge(systemName: "square.stack.3d.up")
-                            Text("管理刷入的壁纸").foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        .padding(12)
-                        .polishCard(cornerRadius: 14)
-                    }
-                    .buttonStyle(PolishPressStyle())
-                }
                 // 群友上传壁纸：所有人可用，不走管理员门控。
                 Button {
                     showSubmit = true
@@ -109,6 +91,41 @@ struct DepthView: View {
                     .polishCard()
                 }
                 .buttonStyle(PolishPressStyle())
+                // 扫描（原清理缓存）：所有人可见，不走管理员门控；
+                // 进页面不自动扫，点了「扫描」才扫。
+                NavigationLink(destination: CacheCleanerView()) {
+                    HStack {
+                        PolishIconBadge(systemName: "magnifyingglass")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("扫描").font(.headline)
+                            Text("扫描各 App 的缓存和临时文件，点了才扫").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                    }
+                    .padding(12)
+                    .polishCard()
+                }
+                .buttonStyle(PolishPressStyle())
+                // 管理刷入的壁纸 + 导出已装壁纸挨着放在下边（哥哥 2026-12-29 定）。
+                // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("刷入记录").font(.headline)
+                    NavigationLink {
+                        ReceiptManageView()
+                    } label: {
+                        HStack(spacing: 10) {
+                            PolishIconBadge(systemName: "square.stack.3d.up")
+                            Text("管理刷入的壁纸").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .polishCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(PolishPressStyle())
+                }
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
                 // 登入状态读共用 store：在导航栏登过，这里直接认；登入一成功入口立刻换成导出。
                 if accountStore.currentUser != nil {
@@ -149,22 +166,6 @@ struct DepthView: View {
                         }
                     }
                 }
-                // 扫描（原清理缓存）：所有人可见，不走管理员门控；
-                // 进页面不自动扫，点了「扫描」才扫。
-                NavigationLink(destination: CacheCleanerView()) {
-                    HStack {
-                        PolishIconBadge(systemName: "magnifyingglass")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("扫描").font(.headline)
-                            Text("扫描各 App 的缓存和临时文件，点了才扫").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                    }
-                    .padding(12)
-                    .polishCard()
-                }
-                .buttonStyle(PolishPressStyle())
                 // QQ 群：企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                 QQGroupBar()
             }
