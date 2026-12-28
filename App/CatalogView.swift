@@ -3344,17 +3344,28 @@ private struct CatalogDetailView: View {
         store.items.first { $0.id == item.id } ?? item
     }
 
+    /// 封面宽：按现真机只小一点点（手机 300→284、iPad 420→400），
+    /// 再按屏幕高度收一刀，给标题/标签/下载钮/底栏留够地方，一屏装下。
+    private func coverWidth(for size: CGSize) -> CGFloat {
+        let cap: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 400 : 284
+        let byHeight = max(size.height - 300, 260) * 9 / 19.5
+        return min(cap, byHeight, max(size.width - 48, 200))
+    }
+
     var body: some View {
         ZStack {
             AppBackgroundView()
                 .opacity(chromeShown ? 1 : 0)
                 .ignoresSafeArea()
+            GeometryReader { geo in
             ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                // 大封面从卡片原位放大过来：手机 300 宽、iPad 420 宽居中，
-                // 不铺满全屏，预览图压过宽放太大会糊。
+            VStack(alignment: .leading, spacing: 10) {
+                // 大封面再小一号（哥哥 2026-12-29 定）：按屏幕高度算尺寸，
+                // 封面+标题+标签+下载按钮一个屏幕装下不用滑，下载钮不被底栏盖。
+                // 宽高都写死，不让封面图/预览层把高度撑过一屏（旧版只限宽不限高）。
+                let coverW = coverWidth(for: geo.size)
                 coverSection
-                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
+                    .frame(width: coverW, height: coverW * 19.5 / 9)
                     .frame(maxWidth: .infinity, alignment: .center)
                 VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
@@ -3394,9 +3405,10 @@ private struct CatalogDetailView: View {
                     }
                     .font(.headline)
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .padding(.horizontal, 28).padding(.vertical, 14)
                     .modifier(NativeClearGlass(shape: Capsule()))
                 }
+                .frame(maxWidth: .infinity, alignment: .center)
                 .buttonStyle(PolishPressStyle())
                 .disabled(store.downloadingIDs.contains(live.id))
                 if isAdmin {
@@ -3426,8 +3438,9 @@ private struct CatalogDetailView: View {
                 .offset(y: chromeShown ? 0 : 18)
             }
             .padding(.horizontal)
-            .padding(.top, 56)
-            .padding(.bottom, 96)
+            .padding(.top, 48)
+            .padding(.bottom, 88)
+            }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -3491,15 +3504,16 @@ private struct CatalogDetailView: View {
         ZStack(alignment: .top) {
             ZStack {
                 heroCoverImage
-                // 就在封面上上滑跟手，不点按进全屏：拖多少预览视频走多少。
+                // 点封面播放/暂停预览（哥哥 2026-12-29 定：上滑预览去掉没用）。
                 if let coverVideoURL {
-                    CoverScrubView(videoURL: coverVideoURL)
+                    CoverTapPlayView(videoURL: coverVideoURL)
                 }
             }
-            .aspectRatio(9 / 13, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(alignment: .bottom) {
-                Text(coverVideoURL == nil ? "这张没有预览视频" : "上滑跟手")
+                Text(coverVideoURL == nil ? "这张没有预览视频" : "点封面播放")
                     .font(.caption2.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(.black.opacity(0.45), in: Capsule())
@@ -3641,69 +3655,68 @@ private struct CatalogDetailView: View {
     }
 }
 
-// MARK: - 封面原地 上滑跟手
+// MARK: - 封面点按播放
 
-/// 详情大封面原地 上滑跟手：不进全屏，手指在封面上上滑拖多少、
-/// 预览视频进度走多少（锁屏段到桌面帧），松手过阈值停桌面、没过回弹锁屏段，
-/// 从桌面往下滑能拖回来。右下截图钮截当前帧存相册，存图不带钮。
-private struct CoverScrubView: View {
+/// 详情大封面点按播放：点一下播预览视频，再点暂停，播完自动回头重播。
+/// 上滑跟手已去掉（哥哥 2026-12-29 定没用）。右下截图钮截当前帧存相册保留。
+private struct CoverTapPlayView: View {
     let videoURL: URL
     @State private var player: AVPlayer?
     @State private var duration: Double = 0
-    @State private var progress: Double = CoverScrubView.lockPoint
-    @State private var dragBase: Double?
     @State private var ready = false
+    @State private var playing = false
     @State private var toast = ""
     @State private var saving = false
-    @State private var seeking = false
-    @State private var pendingSeek: Double?
-
-    private static let lockPoint = 0.40
-    private static let endPoint = 0.995
-    private static let unlockThreshold = 0.85
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                if let player, ready {
-                    LockPreviewPlayerLayer(player: player)
+        ZStack {
+            if let player, ready {
+                LockPreviewPlayerLayer(player: player)
+            }
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { togglePlay() }
+            if !playing {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(.black.opacity(0.42), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
+                    .allowsHitTesting(false)
+            }
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await saveScreenshot() }
+                    } label: {
+                        Image(systemName: "camera")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(.black.opacity(0.38), in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saving || !ready)
+                    .opacity(saving || !ready ? 0.4 : 1)
+                    .accessibilityLabel("截图存相册")
                 }
-                Color.clear
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(swipeGesture(height: geo.size.height))
+            }
+            .padding(10)
+            if !toast.isEmpty {
                 VStack {
                     Spacer()
-                    HStack {
-                        Spacer()
-                        Button {
-                            Task { await saveScreenshot() }
-                        } label: {
-                            Image(systemName: "camera")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .background(.black.opacity(0.38), in: Circle())
-                                .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(saving || !ready)
-                        .opacity(saving || !ready ? 0.4 : 1)
-                        .accessibilityLabel("截图存相册")
-                    }
+                    Text(toast)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(.bottom, 44)
                 }
-                .padding(10)
-                if !toast.isEmpty {
-                    VStack {
-                        Spacer()
-                        Text(toast)
-                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(.black.opacity(0.65), in: Capsule())
-                            .padding(.bottom, 44)
-                    }
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
         }
         .task { await setupPlayer() }
@@ -3711,64 +3724,23 @@ private struct CoverScrubView: View {
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             player = nil
+            playing = false
         }
+        .accessibilityLabel(playing ? "暂停预览" : "播放预览")
     }
 
-    private func swipeGesture(height: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                guard duration > 0, ready else { return }
-                if dragBase == nil { dragBase = progress }
-                let full = max(height * 1.5, 1)
-                let delta = Double(-value.translation.height / full)
-                    * (Self.endPoint - Self.lockPoint)
-                progress = min(max((dragBase ?? Self.lockPoint) + delta,
-                                   Self.lockPoint), Self.endPoint)
-                seek(toProgress: progress)
+    private func togglePlay() {
+        guard let player, ready else { return }
+        if playing {
+            player.pause()
+            playing = false
+        } else {
+            // 播到尾了就回头再播。
+            if duration > 0, player.currentTime().seconds >= duration - 0.1 {
+                player.seek(to: .zero)
             }
-            .onEnded { _ in
-                dragBase = nil
-                guard duration > 0, ready else { return }
-                animateProgress(to: progress >= Self.unlockThreshold
-                                ? Self.endPoint : Self.lockPoint)
-            }
-    }
-
-    private func animateProgress(to target: Double) {
-        let start = progress
-        let steps = 14
-        Task { @MainActor in
-            for i in 1...steps {
-                let t = Double(i) / Double(steps)
-                let eased = 1 - pow(1 - t, 3)
-                progress = start + (target - start) * eased
-                seek(toProgress: progress)
-                try? await Task.sleep(nanoseconds: 16_000_000)
-            }
-            progress = target
-            seek(toProgress: target)
-        }
-    }
-
-    /// 跟手关键：不连发精确 seek（远程视频每拖一格就取消重来，必然卡）。
-    /// 正在跳帧时只记最新目标，跳完立刻补到最新；容差放宽到约一帧。
-    private func seek(toProgress p: Double) {
-        guard let player, duration > 0 else { return }
-        if seeking {
-            pendingSeek = p
-            return
-        }
-        seeking = true
-        let time = CMTime(seconds: duration * p, preferredTimescale: 600)
-        let tol = CMTime(seconds: 0.04, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: tol, toleranceAfter: tol) { _ in
-            Task { @MainActor in
-                seeking = false
-                if let next = pendingSeek {
-                    pendingSeek = nil
-                    if abs(next - p) > 0.001 { seek(toProgress: next) }
-                }
-            }
+            player.play()
+            playing = true
         }
     }
 
@@ -3789,15 +3761,17 @@ private struct CoverScrubView: View {
             p.actionAtItemEnd = .pause
             player = p
             duration = seconds
-            progress = Self.lockPoint
-            seek(toProgress: progress)
             ready = true
+            NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: p.currentItem, queue: .main) { _ in
+                Task { @MainActor in playing = false }
+            }
             return
         }
     }
 
-
-    /// 预览视频先下到本地缓存：远程边下边拖必卡，本地文件拖动才跟手。
+    /// 预览视频先下到本地缓存，点播放不卡在远程加载。
     private static func cachedVideoFile(for url: URL) async -> URL? {
         let dir = FileManager.default.urls(for: .cachesDirectory,
                                            in: .userDomainMask).first?
@@ -3821,10 +3795,11 @@ private struct CoverScrubView: View {
         guard !saving, duration > 0 else { return }
         saving = true
         defer { saving = false }
-        var image = await currentFrameImage(url: videoURL)
+        let seconds = player?.currentTime().seconds ?? 0
+        var image = await currentFrameImage(url: videoURL, seconds: seconds)
         if image == nil,
            let fallback = CatalogStore.rawGitHubURL(from: videoURL.absoluteString) {
-            image = await currentFrameImage(url: fallback)
+            image = await currentFrameImage(url: fallback, seconds: seconds)
         }
         guard let image else {
             showToast("截图失败：画面还没加载出来")
@@ -3845,13 +3820,13 @@ private struct CoverScrubView: View {
         }
     }
 
-    private func currentFrameImage(url: URL) async -> UIImage? {
+    private func currentFrameImage(url: URL, seconds: Double) async -> UIImage? {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let time = CMTime(seconds: duration * progress, preferredTimescale: 600)
+        let time = CMTime(seconds: max(seconds, 0), preferredTimescale: 600)
         guard let cg = try? await generator.image(at: time).image else { return nil }
         return UIImage(cgImage: cg)
     }
