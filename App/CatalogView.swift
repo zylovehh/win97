@@ -393,8 +393,6 @@ struct CachedCoverImage: View {
     let urlString: String
     /// 显示方式：默认铺满裁切（卡片/封面用）；预览大图用 .fit，整张都看得见。
     var contentMode: ContentMode = .fill
-    /// 封面主色回调：卡片边缘按封面内容颜色折射用。
-    var onDominantColor: ((Color) -> Void)? = nil
     @State private var image: UIImage?
 
     /// 同一封面文件的全部线路（按快慢排好、去重、死线剔除）：
@@ -450,7 +448,6 @@ struct CachedCoverImage: View {
             // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
             if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
                 image = mem
-                if let onDominantColor { onDominantColor(Self.dominantColor(of: mem, key: urlString)) }
                 return
             }
             // 读盘、下载、解码在后台做，主线程只负责显示；
@@ -458,32 +455,8 @@ struct CachedCoverImage: View {
             let img = await Self.loadCover(urlString)
             if !Task.isCancelled {
                 image = img
-                if let img, let onDominantColor { onDominantColor(Self.dominantColor(of: img, key: urlString)) }
             }
         }
-    }
-
-    /// 封面主色：缩到16x16取饱和像素平均，缓存住，滑回去不重算。
-    private static var dominantCache: [String: Color] = [:]
-    static func dominantColor(of image: UIImage, key: String) -> Color {
-        if let c = dominantCache[key] { return c }
-        let fallback = Color(hex: "#8B7CFF")
-        guard let cg = image.cgImage else { return fallback }
-        let w = 16, h = 16
-        var px = [UInt8](repeating: 0, count: w*h*4)
-        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return fallback }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var r=0.0,g=0.0,b=0.0,total=0.0
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let R=Double(px[i])/255, G=Double(px[i+1])/255, B=Double(px[i+2])/255
-            let mx=max(R,G,B), mn=min(R,G,B), sat=mx-mn
-            let weight=0.25+sat*2.2
-            r+=R*weight; g+=G*weight; b+=B*weight; total+=weight
-        }
-        guard total>0 else { return fallback }
-        let c = Color(.sRGB, red: min(1,r/total*1.25+0.08), green: min(1,g/total*1.25+0.08), blue: min(1,b/total*1.25+0.12), opacity: 1)
-        dominantCache[key]=c
-        return c
     }
 
     /// 拉一张封面：磁盘缓存命中直接用；没命中限流后多线竞速，
@@ -1625,8 +1598,8 @@ struct CatalogView: View {
     /// 标 @MainActor：里面要调 AppState（MainActor）的设包和切页。
     @MainActor
     private func downloadAndInstall(_ item: CatalogItem) async {
-        // 下载必须注册账号：没登录提示去管理页用户登入。
-        if UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true {
+        // 下载要登入：用户登入或管理登入都算，管理登了不用再登用户。
+        if (UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true), !isOwnerNow {
             showRegisterPrompt = true
             return
         }
@@ -1918,7 +1891,6 @@ private struct CatalogCard: View {
     var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
-    @State private var edgeColor = Color(hex: "#8B7CFF")
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
     @ObservedObject private var theme = ThemeManager.shared
 
@@ -1942,12 +1914,12 @@ private struct CatalogCard: View {
             if playingVideo, let url = coverVideoURL {
                 ZStack {
                     if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                        CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+                        CachedCoverImage(urlString: item.thumbnailURL)
                     }
                     InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
                 }
             } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+                CachedCoverImage(urlString: item.thumbnailURL)
             } else if let url = coverVideoURL {
                 InlineVideoCover(url: url, autoPlay: false)
             } else {
@@ -2067,7 +2039,7 @@ private struct CatalogCard: View {
         // 不然渐变罩底下两角是方的，卡片看着不圆。
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .coverRefractionEdge(color: theme.colorfulCards ? theme.accentColor : edgeColor, cornerRadius: 20)
+        .clearGlassEdge(cornerRadius: 20)
         .onChange(of: heroHidden) { _, hidden in
             if hidden { playingVideo = false }
         }
@@ -2449,9 +2421,9 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .background(LinearGradient(colors:[Color(hex:"#3B2E8F").opacity(0.55), Color.black.opacity(0.35)], startPoint:.topLeading, endPoint:.bottomTrailing), in: Circle())
+            .background(LinearGradient(colors:[Color.white.opacity(0.26), Color.black.opacity(0.30)], startPoint:.top, endPoint:.bottom), in: Circle())
             .overlay {
-                Circle().stroke(LinearGradient(colors:[.white.opacity(0.8), Color(hex:"#8B7CFF"), Color(hex:"#38D6FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.1)
+                Circle().stroke(.white.opacity(0.75), lineWidth: 1)
                     .allowsHitTesting(false)
             }
     }
@@ -2463,12 +2435,11 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(LinearGradient(colors:[Color(hex:"#5B3FF2").opacity(0.62), Color(hex:"#1E9BFF").opacity(0.5)], startPoint:.leading, endPoint:.trailing), in: Capsule())
+            .background(LinearGradient(colors:[Color.white.opacity(0.28), Color(hex:"#3E7BFF").opacity(0.42), Color.black.opacity(0.26)], startPoint:.top, endPoint:.bottom), in: Capsule())
             .overlay {
-                Capsule().stroke(LinearGradient(colors:[.white.opacity(0.85), Color(hex:"#C99CFF"), Color(hex:"#4DD8FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.2)
+                Capsule().stroke(.white.opacity(0.8), lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            .shadow(color: Color(hex:"#7A5CFF").opacity(0.4), radius: 7, y: 2)
     }
 }
 
@@ -3358,7 +3329,10 @@ private struct CatalogDetailView: View {
                     .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
                     .frame(maxWidth: .infinity, alignment: .center)
                 VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color(hex: "#38BDF8"))
+                        .frame(width: 4, height: 26)
                     Text(live.title)
                         .font(.title3).bold()
                         .foregroundStyle(.white)
@@ -3391,10 +3365,11 @@ private struct CatalogDetailView: View {
                             Text("下载这张壁纸")
                         }
                     }
-                    .font(.headline).foregroundStyle(.white)
+                    .font(.headline)
+                    .foregroundStyle(store.isDownloaded(live) ? Color(hex: "#22D3EE") : .white)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(ThemeManager.shared.accentGradient, in: Capsule())
-                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.35), radius: 12, y: 5)
+                    .background(LinearGradient(colors: [Color.white.opacity(0.26), Color(hex:"#3E7BFF").opacity(0.38), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1))
                 }
                 .buttonStyle(PolishPressStyle())
                 .disabled(store.downloadingIDs.contains(live.id))
@@ -3507,7 +3482,10 @@ private struct CatalogDetailView: View {
                     .allowsHitTesting(false)
             }
             HStack {
-                // 收藏心在左上角，跟目录卡片一致。
+                // 左上下载次数小玻璃胶囊，新和次数一起显。
+                DownloadCountCapsule(count: store.effectiveDownloads(live), isNew: live.isNewArrival)
+                    .padding(.top, live.isNewArrival ? 6 : 0)
+                // 收藏心跟在胶囊旁边。
                 Button {
                     let adding = !favorites.isFavorite(live.id)
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
@@ -3528,7 +3506,7 @@ private struct CatalogDetailView: View {
                 .accessibilityLabel(favorites.isFavorite(live.id) ? "取消收藏" : "收藏")
                 if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
-                        Image(systemName: "photo")
+                        Image(systemName: "play.fill")
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle())

@@ -473,9 +473,9 @@ struct ImportView: View {
         clearResult = ""
         defer { clearing = false }
         if await state.clearInstalledRecords(host: "10.7.0.1") {
-            clearResult = "已重索引：先在锁屏图库删掉那张再点它，去图库看看那张还在不在。"
+            clearResult = state.statusMessage.isEmpty ? "已重索引：先在锁屏图库删掉那张再点它，去图库看看那张还在不在。" : state.statusMessage
         } else {
-            clearResult = state.statusMessage.isEmpty ? "重索引未完成：请确认已导入配对记录、回环 VPN 已连接。" : state.statusMessage
+            clearResult = state.statusMessage.isEmpty ? "重索引未完成，去图库看看；还不行把日志发出来查。" : state.statusMessage
         }
     }
 }

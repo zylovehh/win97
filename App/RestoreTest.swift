@@ -2808,6 +2808,59 @@ enum RestoreTest {
         return fresh
     }
 
+    /// 清除已安装（不用配对）：走安装同款无配对路——拿通行证进壁纸库，
+    /// 清图库缓存 + 写偏好 + 发通知，让系统重新索引。不删描述符，
+    /// 先在锁屏图库删掉那张再点它，图库里那条才会刷新掉。
+    /// 返回 (成没成, 大白话结果)。
+    static func clearInstalledNoPairing() -> (Bool, String) {
+        let fm = FileManager.default
+        let health = DirectWriteEscape.groupHealth()
+        var escapeHandle: Int64? = nil
+        var sideDoorRestore: (() -> Void)? = nil
+        defer { sideDoorRestore?(); DirectWriteEscape.release(escapeHandle) }
+        var container: String? = nil
+        if let cached = cachedContainerPath() {
+            let esc = DirectWriteEscape.consume(target: cached, requireWrite: false, quiet: true)
+            if let h = esc.handle {
+                var isStoreDir: ObjCBool = false
+                if fm.fileExists(atPath: cached + PosterBoard.storeRoot, isDirectory: &isStoreDir),
+                   isStoreDir.boolValue {
+                    escapeHandle = h
+                    container = cached
+                } else {
+                    DirectWriteEscape.release(h)
+                    clearContainerCache()
+                }
+            } else {
+                clearContainerCache()
+            }
+        }
+        if container == nil {
+            let workDir = fm.temporaryDirectory
+                .appendingPathComponent("win97-clear-\(UUID().uuidString)")
+            try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: workDir) }
+            if let found = discoverAndReadDirect(workDir: workDir, groupPath: health.containerPath) {
+                escapeHandle = found.handle
+                container = found.container
+                sideDoorRestore = found.restore
+            }
+        }
+        guard let container else {
+            return (false, "没找到壁纸库，清除没成。不用配对这条路在这台手机上没走通，先重启手机再试；还不行把日志发出来查。")
+        }
+        if sideDoorRestore == nil { saveContainerPath(container) }
+        let generation = chooseWriteGeneration(container: container)
+        let galleryCleared = clearGalleryCache(container: container, storeVersion: generation)
+        let prefsWritten = writePosterBoardPreferencesNoPairing(container: container)
+        let notified = notifyPosterBoardReread()
+        InstallLog.shared.append("清除已安装（不用配对）：缓存清了=\(galleryCleared)，偏好写了=\(prefsWritten)，通知发了=\(notified)。")
+        if galleryCleared && prefsWritten {
+            return (true, "已重索引：先在锁屏图库删掉那张再点它，去图库看看那张还在不在。")
+        }
+        return (false, "清除没全成：\(galleryCleared ? "" : "图库缓存没清掉 ")\(prefsWritten ? "" : "偏好没写进去")，去图库看看；还不行把日志发出来查。")
+    }
+
     /// 清 GalleryCache 内容（Camlo 那步的第一步）：只删
     /// `<商店>/<代际>/GalleryCache` 里面的东西，不动目录本身、不动描述符。
     /// 逃逸开着时直接用 FileManager 删。目录本来就没有也算清过。

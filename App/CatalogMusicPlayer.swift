@@ -166,11 +166,20 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 把服务器配置的歌曲读进歌单（本地存的那份）。
     private func loadConfigTracks() {
-        configTracks = MirrorConfig.music.enumerated().map { i, t in
+        // 缓存名跟歌走：链接短哈希，换歌就是新文件，不再按序号唱旧歌。
+        configTracks = MirrorConfig.music.map { t in
             let ext = (URL(string: t.url)?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "mp3"
-            return PlaylistTrack(id: "config-\(i)-\(t.title)", title: t.title, artist: t.artist,
-                                 duration: t.duration ?? 0, fileName: "config-\(i).\(ext)",
+            let hash = SHA256.hash(data: Data(t.url.utf8))
+                .map { String(format: "%02x", $0) }.joined().prefix(16)
+            return PlaylistTrack(id: "config-\(hash)-\(t.title)", title: t.title, artist: t.artist,
+                                 duration: t.duration ?? 0, fileName: "song-\(hash).\(ext)",
                                  isLocal: false, sha256: "", remoteURL: t.url, artworkURL: t.artwork)
+        }
+        // 顺手清旧的按序号缓存（config-0.mp3 那种），免得占地方又串歌。
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: remoteMusicDir.path) {
+            for name in names where name.hasPrefix("config-") {
+                try? FileManager.default.removeItem(at: remoteMusicDir.appendingPathComponent(name))
+            }
         }
     }
 

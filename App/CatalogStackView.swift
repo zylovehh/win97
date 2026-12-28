@@ -444,7 +444,6 @@ private struct StackCard: View {
     var onExpand: () -> Void = {}
 
     @State private var playingVideo = false
-    @State private var edgeColor = Color(hex: "#8B7CFF")
 
     /// 有图片封面：缩略图是图片（不是视频）时，每张卡都直接显示图。
     private var hasImageCover: Bool {
@@ -600,7 +599,7 @@ private struct StackCard: View {
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .coverRefractionEdge(color: edgeColor, cornerRadius: radius)
+        .clearGlassEdge(cornerRadius: radius)
         .onChange(of: isCenter) { _, center in
             if !center { playingVideo = false }
         }
@@ -638,12 +637,12 @@ private struct StackCard: View {
         if playingVideo, let url = coverVideoURL {
             ZStack {
                 if hasImageCover {
-                    CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+                    CachedCoverImage(urlString: item.thumbnailURL)
                 }
                 InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
             }
         } else if hasImageCover {
-            CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+            CachedCoverImage(urlString: item.thumbnailURL)
         } else if let url = coverVideoURL {
             InlineVideoCover(url: url, autoPlay: false)
         } else {

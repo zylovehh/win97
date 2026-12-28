@@ -12,6 +12,46 @@ import CryptoKit
 import Security
 import UniformTypeIdentifiers
 
+/// 登入记住：账号密码存系统钥匙串（不存明文文件），用户和管理分开两条、互不覆盖。
+/// 退出登入不清钥匙串，下次打开自动填；验证码/临时密码不存。
+enum LoginKeychain {
+    static let userService = "win97-user-login"
+    static let adminService = "win97-admin-login"
+
+    static func save(service: String, account: String, password: String) {
+        let name = account.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !password.isEmpty else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var attrs = query
+        attrs[kSecAttrAccount as String] = name
+        attrs[kSecValueData as String] = Data(password.utf8)
+        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(attrs as CFDictionary, nil)
+    }
+
+    static func load(service: String) -> (account: String, password: String)? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let item = result as? [String: Any],
+              let data = item[kSecValueData as String] as? Data,
+              let password = String(data: data, encoding: .utf8), !password.isEmpty
+        else { return nil }
+        let account = item[kSecAttrAccount as String] as? String ?? ""
+        return (account, password)
+    }
+}
+
 /// 管理员账号仓库：账号密码提前写好，只认这一个账号，没有注册。
 /// 临时密码：只存在内存里（不存手机、不用时不留痕），用一次就作废，
 /// 退出软件（进程没了）也就没了；只有主人的密码能一直用。
@@ -171,6 +211,7 @@ final class AccountStore: ObservableObject {
             Self.sessionUser = name
             Self.sessionIsTemp = false
             UserDefaults.standard.set(name, forKey: currentKey)
+            LoginKeychain.save(service: LoginKeychain.adminService, account: name, password: password)
             return nil
         }
         // 临时密码：密码对上就放行，登进去这一刻密码就作废（只用一次）；
@@ -516,6 +557,13 @@ private struct LoginPage: View {
                            title: "换一张壁纸，换一个心情",
                            subtitle: "你好我好大家好")
                     .staggerAppear(index: 0)
+                    .onAppear {
+                        if username.isEmpty, password.isEmpty,
+                           let saved = LoginKeychain.load(service: LoginKeychain.adminService) {
+                            username = saved.account
+                            password = saved.password
+                        }
+                    }
 
                 VStack(spacing: 14) {
                     FloatingLabelField(title: "账号", systemImage: "person.fill",
@@ -912,6 +960,16 @@ struct UserLoginView: View {
                                ? "注册或登录后就能下载壁纸，登录状态存在本机。"
                                : "已经登录，可以去目录下载壁纸了。")
                     .staggerAppear(index: 0)
+                    .onAppear {
+                        if account.isEmpty, password.isEmpty {
+                            if let saved = LoginKeychain.load(service: LoginKeychain.userService) {
+                                account = saved.account
+                                password = saved.password
+                            } else if let old = UserDefaults.standard.string(forKey: "win97-user-account") {
+                                account = old
+                            }
+                        }
+                    }
 
                 if userNick.isEmpty {
                     VStack(spacing: 14) {
@@ -1095,6 +1153,7 @@ struct UserLoginView: View {
                 if (obj?["ok"] as? Int) == 1 {
                     userNick = obj?["nick"] as? String ?? account
                     UserDefaults.standard.set(account, forKey: "win97-user-account")
+                    LoginKeychain.save(service: LoginKeychain.userService, account: account, password: password)
                     accountError = false
                     passwordError = false
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {

@@ -638,21 +638,30 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 清除已安装（重索引）：配对通就重写 PosterBoard 偏好，让系统图库刷新。
-    /// 不删描述符文件夹（见 AirliftInstaller.clearInstalledRecords 注释）。
+    /// 清除已安装（重索引）：不用配对也能清，先走安装同款无配对路
+    /// （清图库缓存+写偏好+通知）；没走通且有配对文件时，再走老配对路兜底。
+    /// 不删描述符文件夹。
     func clearInstalledRecords(host: String) async -> Bool {
-        guard hasPairingFile else {
-            statusMessage = "还没导入配对记录，清除前先在状态页导入。"
-            return false
-        }
-        do {
-            _ = try await AirliftInstaller.clearInstalledRecords(
-                pairingPath: pairingFileURL.path, targetHost: host)
+        let result = await Task.detached(priority: .userInitiated) {
+            RestoreTest.clearInstalledNoPairing()
+        }.value
+        if result.0 {
+            statusMessage = result.1
             return true
-        } catch {
-            statusMessage = "清除失败：\(error.localizedDescription)"
-            return false
         }
+        if hasPairingFile {
+            do {
+                _ = try await AirliftInstaller.clearInstalledRecords(
+                    pairingPath: pairingFileURL.path, targetHost: host)
+                statusMessage = "已重索引：先在锁屏图库删掉那张再点它，去图库看看那张还在不在。"
+                return true
+            } catch {
+                statusMessage = "清除失败：\(error.localizedDescription)"
+                return false
+            }
+        }
+        statusMessage = result.1
+        return false
     }
 
     /// 检查回环 VPN 连通：TCP 连 host:port，3 秒超时（串行队列守 continuation）。

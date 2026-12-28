@@ -848,60 +848,56 @@ extension View {
 }
 
 
-// MARK: - A版轻盈液态玻璃组件（V3.2.2）
+// MARK: - 轻量玻璃组件（V3.2.3）
 
-/// 固定尺寸下载胶囊：宽高固定，数字等宽、超999显999+，数字变胶囊不撑大。
-/// 「新」是独立悬浮徽标，压在胶囊右上，不参与布局、不随数字移动。
+/// 小玻璃下载胶囊：固定尺寸、等宽数字、超999显999+，新和次数一起显。
+/// 「新」是小圆点写新、贴在胶囊右上边上，无高光无白边，不参与布局。
+/// 滚动卡片上只用半透明渐变+白边，不用实时模糊/阴影，免得滑起来卡。
 struct DownloadCountCapsule: View {
     let count: Int
     let isNew: Bool
     var compact: Bool = false
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            HStack(spacing: compact ? 3 : 5) {
-                Image(systemName: "arrow.down").font(.system(size: compact ? 9 : 12, weight: .bold))
+            HStack(spacing: compact ? 2 : 4) {
+                Image(systemName: "arrow.down").font(.system(size: compact ? 8 : 10, weight: .bold))
                 Text(count > 999 ? "999+" : "\(count)")
-                    .font(.system(size: compact ? 11 : 15, weight: .bold)).monospacedDigit()
+                    .font(.system(size: compact ? 10 : 13, weight: .bold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
-            .frame(width: compact ? 52 : 72, height: compact ? 26 : 36)
-            .background(LinearGradient(colors: [Color(hex:"#3B2E8F").opacity(0.72), Color(hex:"#7A3FF2").opacity(0.55), Color(hex:"#1E9BFF").opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
-            .overlay(Capsule().stroke(LinearGradient(colors:[.white.opacity(0.85), Color(hex:"#C99CFF"), Color(hex:"#4DD8FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.2))
-            .shadow(color: Color(hex:"#7A5CFF").opacity(0.45), radius: 6, y: 2)
+            .frame(width: compact ? 46 : 58, height: compact ? 22 : 28)
+            .background(LinearGradient(colors: [Color.white.opacity(0.28), Color(hex:"#6E5CFF").opacity(0.34), Color.black.opacity(0.28)], startPoint: .top, endPoint: .bottom), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.75), lineWidth: 1))
             if isNew {
                 Text("新")
-                    .font(.system(size: compact ? 9 : 11, weight: .heavy)).foregroundStyle(.white)
-                    .padding(.horizontal, compact ? 5 : 7).padding(.vertical, compact ? 2 : 3)
-                    .background(LinearGradient(colors:[Color(hex:"#FF5C7A"), Color(hex:"#FF3FA4")], startPoint:.topLeading, endPoint:.bottomTrailing), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 0.8))
-                    .offset(x: compact ? 8 : 10, y: compact ? -7 : -9)
-                    .shadow(color: Color(hex:"#FF3FA4").opacity(0.55), radius: 5, y: 2)
+                    .font(.system(size: compact ? 8 : 10, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: compact ? 16 : 20, height: compact ? 16 : 20)
+                    .background(Color(hex:"#F46096"), in: Circle())
+                    .offset(x: compact ? 6 : 8, y: compact ? -6 : -8)
             }
         }
         .accessibilityLabel(isNew ? "新上架，下载 \(count) 次" : "下载 \(count) 次")
     }
 }
 
-/// 卡片边缘折射：颜色按封面主色走（粉图粉光、蓝图蓝光），
-/// 只描边+柔光，不做实时扭曲，滚动不卡不费电。
-struct CoverRefractionEdge: ViewModifier {
-    var color: Color
+/// 卡片干净透明玻璃边：静态白边+内侧高光线，无彩色、无模糊、无阴影，
+/// 滚动零额外开销。真玻璃只放顶栏/底栏/按钮等固定位置。
+struct ClearGlassEdge: ViewModifier {
     var cornerRadius: CGFloat = 20
     func body(content: Content) -> some View {
         content
             .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(LinearGradient(colors:[.white.opacity(0.9), color, Color(hex:"#8B7CFF"), Color(hex:"#38D6FF"), color.opacity(0.85)], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.6)
+                .stroke(.white.opacity(0.85), lineWidth: 1.2)
                 .allowsHitTesting(false))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(.white.opacity(0.28), lineWidth: 4).blur(radius: 4)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: max(0, cornerRadius - 3), style: .continuous)
+                .stroke(.white.opacity(0.28), lineWidth: 1)
+                .padding(3)
                 .allowsHitTesting(false))
-            .shadow(color: color.opacity(0.38), radius: 9, y: 3)
     }
 }
 extension View {
-    func coverRefractionEdge(color: Color, cornerRadius: CGFloat = 20) -> some View {
-        modifier(CoverRefractionEdge(color: color, cornerRadius: cornerRadius))
+    func clearGlassEdge(cornerRadius: CGFloat = 20) -> some View {
+        modifier(ClearGlassEdge(cornerRadius: cornerRadius))
     }
 }

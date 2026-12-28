@@ -6,7 +6,7 @@ name: 编译未签名 IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, build63]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
@@ -58,5 +58,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.1.8-build40-test >/dev/null 2>&1 || gh release create v3.1.8-build40-test --title "壁纸匣 V3.1.8 build 40 测试包" --notes "锁屏预览测试包，未正式发布。"
-          gh release upload v3.1.8-build40-test Win97-unsigned.ipa --clobber
+          gh release view v3.2.3-build63-test >/dev/null 2>&1 || gh release create v3.2.3-build63-test --title "壁纸匣 V3.2.3 build 63 测试包" --notes "锁屏预览测试包，未正式发布。"
+          gh release upload v3.2.3-build63-test Win97-unsigned.ipa --clobber
