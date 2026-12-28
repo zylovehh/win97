@@ -26,7 +26,8 @@
       "https://jsd.onmicrosoft.cn/gh/",
       "https://cdn.jsdelivr.net/gh/",
       "https://fastly.jsdelivr.net/gh/",
-      "https://win97-catalog-mirror.bot-keep.xyz/gh/"
+      "https://win97-catalog-mirror.bot-keep.xyz/gh/",
+      "https://raw.githubusercontent.com/"
     ],
     "names": [
       "香港服务器",
@@ -34,7 +35,8 @@
       "国内",
       "jsDelivr",
       "Fastly",
-      "备用"
+      "备用",
+      "原站"
     ]
   },
   "number": 3.201,
@@ -124,5 +126,6 @@
   "tutorial": {
     "title": "教学视频",
     "url": "https://www.zytendies.cc.cd/win97/tutorial-meimei-v5-20261219.mp4"
-  }
+  },
+  "configUpdatedAt": 1798482300
 }
