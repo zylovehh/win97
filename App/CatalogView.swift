@@ -2462,7 +2462,7 @@ private struct MusicBounceButton: View {
     /// 放大缩小：放歌时弱段约 0.88 倍、强段约 1.22 倍，跟着律动呼吸；
     /// 停歌回 1 倍原大小。
     private var iconScale: CGFloat {
-        player.isPlaying ? 0.96 + pulse * 0.10 : 1
+        player.isPlaying ? 0.84 + pulse * 0.48 : 1
     }
 
     var body: some View {
@@ -2476,12 +2476,12 @@ private struct MusicBounceButton: View {
             // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
             Button(action: action) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(RoundGlassButtonStyle(size: 44))
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("音乐")
+            .buttonStyle(.plain)
             // 不挂隐式动画：律动量本身已经平滑、每 0.03 秒刷新，
             // 再套弹簧会被新值不断打断重启，幅度被吃掉看着不动。直接跟值走。
             .scaleEffect(reduceMotion ? 1 : iconScale)
