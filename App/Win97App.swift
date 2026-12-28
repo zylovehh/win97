@@ -93,24 +93,19 @@ struct AppBackgroundView: View {
                 LinearGradient(colors: [Color(hex: "#0C1734"), Color(hex: "#15264C")],
                                startPoint: .top, endPoint: .bottom)
                 GeometryReader { geo in
-                    Circle().fill(Color(hex: "#2F6BFF8C")).frame(width: 400, height: 400).blur(radius: 85)
-                        .position(x: 30, y: 80)
-                    Circle().fill(Color(hex: "#00C2FF70")).frame(width: 380, height: 380).blur(radius: 85)
-                        .position(x: geo.size.width - 20, y: 180)
-                    Circle().fill(Color(hex: "#7A5CFF61")).frame(width: 400, height: 400).blur(radius: 90)
-                        .position(x: 20, y: geo.size.height - 70)
-                    Circle().fill(Color(hex: "#E05CFF47")).frame(width: 340, height: 340).blur(radius: 85)
-                        .position(x: geo.size.width - 10, y: geo.size.height * 0.52)
-                    Circle().fill(Color(hex: "#00C2FF40")).frame(width: 340, height: 340).blur(radius: 95)
-                        .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
+                    // 光晕用径向渐变画，不用大半径模糊：iPad 横屏整屏五团 blur(85+)
+                    // 每页一份、切页时两页叠着算，主线程/GPU 被拖死（build65 iPad 卡死）。
+                    glow(Color(hex: "#2F6BFF8C")).position(x: 30, y: 80)
+                    glow(Color(hex: "#00C2FF70")).position(x: geo.size.width - 20, y: 180)
+                    glow(Color(hex: "#7A5CFF61")).position(x: 20, y: geo.size.height - 70)
+                    glow(Color(hex: "#E05CFF47")).position(x: geo.size.width - 10, y: geo.size.height * 0.52)
+                    glow(Color(hex: "#00C2FF40")).position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
                 }
                 if let image = Self.backgroundImage {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .contrast(1.35)
-                        .saturation(1.4)
-                        .blendMode(.screen)
+                        .opacity(0.55)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,6 +113,13 @@ struct AppBackgroundView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
+    }
+
+    private func glow(_ color: Color) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [color, color.opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: 260))
+            .frame(width: 520, height: 520)
     }
 }
 
@@ -233,6 +235,8 @@ struct ContentView: View {
                 // 不跑动画、不跑任务。切页会重建页面（@State 会丢），但重要数据都在
                 // AppState 里（包数据、包信息），重进还在。iPhone 不动，走原来的 TabView。
                 ZStack(alignment: .bottom) {
+                    // 不透明底：切页瞬间旧页没退干净也不透出目录卡片叠成一团。
+                    AppBackgroundView()
                     Group {
                         switch state.selectedTab {
                         case 0:
@@ -301,9 +305,9 @@ private struct FloatingTabPill: View {
                         state.cycleCatalogLayout()
                         ClickSound.shared.play()
                     } else {
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
-                            state.selectedTab = index
-                        }
+                        // iPad 切页不带动画：整页切换动画会让旧页和新页叠着渲染，
+                        // 目录页两百多张卡一起重算，横屏直接卡死（build65 真机）。
+                        state.selectedTab = index
                         PolishHaptic.tap()
                     }
                 } label: {

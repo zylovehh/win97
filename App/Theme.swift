@@ -334,17 +334,16 @@ struct ThemeBackgroundView: View {
                         // 看着就是一块灰。光晕拉进屏内、放大糊开，中间再补一团淡的，
                         // 按钮走到哪都有颜色可透；浓度压住，别太亮抢字。
                         // 四团光晕：左上、右上、左下、右中。
-                        Circle().fill(variant.glows[0]).frame(width: 400, height: 400).blur(radius: 85)
+                        glowCircle(variant.glows[0])
                             .position(x: 30, y: 80)
-                        Circle().fill(variant.glows[1]).frame(width: 380, height: 380).blur(radius: 85)
+                        glowCircle(variant.glows[1])
                             .position(x: geo.size.width - 20, y: 180)
-                        Circle().fill(variant.glows[2]).frame(width: 400, height: 400).blur(radius: 90)
+                        glowCircle(variant.glows[2])
                             .position(x: 20, y: geo.size.height - 70)
-                        Circle().fill(variant.glows[3]).frame(width: 340, height: 340).blur(radius: 85)
+                        glowCircle(variant.glows[3])
                             .position(x: geo.size.width - 10, y: geo.size.height * 0.52)
                         // 屏中淡光：详情页安装按钮、歌单卡都在中下段，补一团才有折射。
-                        Circle().fill(variant.glows[1].opacity(0.55))
-                            .frame(width: 340, height: 340).blur(radius: 95)
+glowCircle(variant.glows[1].opacity(0.55))
                             .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
                         // 顶部一层极淡的亮，玻璃上沿的高光才接得住背景。
                         LinearGradient(colors: [.white.opacity(0.07), .clear],
@@ -355,6 +354,13 @@ struct ThemeBackgroundView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
         }
+    }
+
+    private func glowCircle(_ color: Color) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [color, color.opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: 260))
+            .frame(width: 520, height: 520)
     }
 }
 
