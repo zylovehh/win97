@@ -1013,6 +1013,7 @@ final class CatalogStore: ObservableObject {
                     // 解密留到本机安装时做，不拖慢下载完成。
                     if ZyLoveCrypto.isServerEncrypted(data),
                        CatalogAuth.currentPackageKey() == nil {
+                        await CatalogAuth.refreshTokenIfNeeded()
                         await CatalogAuth.refreshPackageKeyIfNeeded(force: true)
                         if CatalogAuth.currentPackageKey() == nil {
                             needsLogin = true

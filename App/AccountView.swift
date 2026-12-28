@@ -180,8 +180,13 @@ enum CatalogAuth {
             await refreshPackageKeyIfNeeded()
             return
         }
+        // 管理登入是本机校验，服务器可能还没同名账号：登入拿不到令牌时
+        // 用同一账号密码自动注册开通，再拿令牌+包钥匙（哥哥真机 2026-12-29
+        // 登入了提示包钥匙没拿到，根子就在管理号服务器没账号）。
+        let paths = isAdminLoggedIn && !isUserLoggedIn ? ["/login", "/register"] : ["/login"]
         for host in MirrorConfig.api {
-            guard let url = URL(string: host + "/login") else { continue }
+          for path in paths {
+            guard let url = URL(string: host + path) else { continue }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.timeoutInterval = 15
@@ -198,6 +203,7 @@ enum CatalogAuth {
             savePackageKey(packageKeyString(from: obj), account: credentials.account)
             await refreshPackageKeyIfNeeded()
             return
+          }
         }
     }
 
