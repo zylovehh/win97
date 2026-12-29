@@ -330,6 +330,24 @@ enum MirrorConfig {
             : "https://\(hongKongHost)/wallpapers2/"
         return base.hasSuffix("/") ? base : base + "/"
     }
+    /// 测速探针用的密文包文件名（配置 catalog.probePackage）：
+    /// 包缓存线测速打这个真实文件的一小段，不打目录路径。
+    /// 没配用内置文件名，文件在香港 wallpapers2 里公开可达。
+    static var probePackage: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-probe-package") ?? ""
+        let name = (saved as NSString).lastPathComponent
+        return name.isEmpty ? "spider-man.tendies" : name
+    }
+    /// 测速页手动选线存的是「名字|探针地址」，这里取出域名给
+    /// 排序用；旧版存的纯域名也认。
+    static var preferredRouteHost: String {
+        let pref = UserDefaults.standard.string(forKey: "win97-preferred-route") ?? ""
+        if let urlPart = pref.split(separator: "|", maxSplits: 1).last,
+           let host = URL(string: String(urlPart))?.host {
+            return host
+        }
+        return pref
+    }
     static var keyEndpoint: String {
         let saved = UserDefaults.standard.string(forKey: "win97-key-endpoint") ?? ""
         return saved.hasPrefix("/") ? saved : "/decrypt-key"
@@ -371,6 +389,10 @@ enum MirrorConfig {
             }
             if let base = catalog.packageCacheBase, base.hasPrefix("https://") {
                 UserDefaults.standard.set(base, forKey: "win97-package-cache-base")
+            }
+            if let probe = catalog.probePackage, !probe.isEmpty {
+                UserDefaults.standard.set((probe as NSString).lastPathComponent,
+                                          forKey: "win97-probe-package")
             }
             if let endpoint = catalog.keyEndpoint, endpoint.hasPrefix("/") {
                 UserDefaults.standard.set(endpoint, forKey: "win97-key-endpoint")
@@ -478,6 +500,7 @@ struct CatalogConfig: Decodable {
     var package2Base: String?
     var assetBase: String?
     var packageCacheBase: String?
+    var probePackage: String?
     var enc: String?
     var keyVersion: Int?
     var keyEndpoint: String?
@@ -606,8 +629,8 @@ enum MirrorRoutes {
         var ordered2 = ordered
         // 手动选的线排第二：香港线第一是定死的（目录/包先走香港），
         // 测速探针也不能把香港挤下去；手动线紧跟其后照样优先于其余线。
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           !pref.contains(MirrorConfig.hongKongHost),
+        let pref = MirrorConfig.preferredRouteHost
+        if !pref.isEmpty, pref != MirrorConfig.hongKongHost,
            let i = ordered2.firstIndex(where: { $0.contains(pref) }) {
             let picked = ordered2.remove(at: i)
             ordered2.insert(picked, at: ordered2.first?.contains(MirrorConfig.hongKongHost) == true ? 1 : 0)
@@ -658,8 +681,9 @@ enum MirrorRoutes {
         if pinHongKong, let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
             head = [rest.remove(at: i)]
         }
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           let i = rest.firstIndex(where: { $0.absoluteString.contains(pref) }) {
+        let pref = MirrorConfig.preferredRouteHost
+        if !pref.isEmpty,
+           let i = rest.firstIndex(where: { $0.host == pref }) {
             head.append(rest.remove(at: i))
         }
         let scored = await withTaskGroup(of: (URL, TimeInterval).self) { group in

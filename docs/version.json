@@ -144,6 +144,7 @@
       "apiBase": "https://api.github.com/repos/zylovehh/win97-catalog/contents/"
     },
     "assetBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main",
-    "packageCacheBase": "https://hk.zytendies.cc.cd/wallpapers2/"
+    "packageCacheBase": "https://hk.zytendies.cc.cd/wallpapers2/",
+    "probePackage": "spider-man.tendies"
   }
 }
