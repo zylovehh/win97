@@ -818,7 +818,10 @@ struct LiquidGlassButtonModifier<S: Shape>: ViewModifier {
                 // 切换钮真机点不动就是这个根子。静态玻璃只折射、不抢点按。
                 content.glassEffect(interactive ? .clear.interactive() : .clear, in: shape)
             } else {
-                content.background(.white.opacity(0.05)).clipShape(shape)
+                // 26 以下退回 18 原生主题：简单半透明底 + 发丝边，
+                // 不叠透镜高光/blur 描边/游移亮弧（lensGlass 低版本直接放行）。
+                content.background(Color.white.opacity(0.08), in: shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.18), lineWidth: 0.8))
             }
         }
         .lensGlass(shape, interactive: interactive, rimmed: true, wandering: wandering)
@@ -841,8 +844,16 @@ extension View {
     /// 套透镜玻璃高光：形状跟玻璃底一致，指尖拖动高光跟随偏折。
     func lensGlass<S: Shape>(_ shape: S, interactive: Bool = true,
                              rimmed: Bool = false, wandering: Bool = false) -> some View {
-        modifier(LensGlassModifier(shape: shape, interactive: interactive,
-                                   rimmed: rimmed, wandering: wandering))
+        // 透镜高光/厚度内沿/游移亮弧只给 26+ 液态玻璃；26 以下走
+        // 18 原生主题，自画玻璃整套不挂，固定处靠系统原生材质。
+        Group {
+            if #available(iOS 26.0, *) {
+                modifier(LensGlassModifier(shape: shape, interactive: interactive,
+                                           rimmed: rimmed, wandering: wandering))
+            } else {
+                self
+            }
+        }
     }
 
     /// 套真液态玻璃按钮底：清透折射 + 透镜高光 + 边缘游移。

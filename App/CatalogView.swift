@@ -2511,6 +2511,15 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
 private struct StarTrailOverlay: View {
     var active: Bool
     var body: some View {
+        // 星光自画动画只给 26+；26 以下走 18 原生主题，整层不画。
+        if #available(iOS 26.0, *) {
+            starTrail
+        } else {
+            Color.clear
+        }
+    }
+
+    private var starTrail: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate

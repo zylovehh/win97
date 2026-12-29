@@ -54,6 +54,16 @@ private struct FlowingGlassEdge: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // 流光自画动画只给 26+；26 以下走 18 原生主题，静态发丝边。
+        if #available(iOS 26.0, *) {
+            flowingEdge
+        } else {
+            Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var flowingEdge: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
             let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             let angle = Angle.degrees(t.truncatingRemainder(dividingBy: period) / period * 360)
