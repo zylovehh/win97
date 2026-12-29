@@ -1053,17 +1053,13 @@ final class CatalogStore: ObservableObject {
                     (data, status) = await Self.fetchData(from: url)
                 }
                 if let data {
-                    // BIZHIXIA2 新包只查解密钥匙在不在，不整包试解，
-                    // 解密留到本机安装时做，不拖慢下载完成。
-                    if ZyLoveCrypto.isServerEncrypted(data),
-                       CatalogAuth.currentPackageKey() == nil {
-                        await CatalogAuth.refreshTokenIfNeeded()
-                        await CatalogAuth.refreshPackageKeyIfNeeded(force: true)
-                        if CatalogAuth.currentPackageKey() == nil {
-                            needsLogin = true
-                            errorMessage = CatalogAuth.packageKeyFailureMessage
-                            return nil
-                        }
+                    // BIZHIXIA2 新包：钥匙缺失/旧令牌作废/旧钥匙解不开，
+                    // 都自动恢复（清旧令牌凭记住的账号密码重新登入换
+                    // 新钥匙）再试解，不靠手动重新登入。
+                    if let message = await ensureKeyCanDecrypt(data) {
+                        needsLogin = true
+                        errorMessage = message
+                        return nil
                     }
                     return saveDownload(data, for: item)
                 }
@@ -1087,16 +1083,15 @@ final class CatalogStore: ObservableObject {
             if CatalogAuth.applyAdmin(to: &request),
                let (data, response) = try? await URLSession.shared.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
-                if ZyLoveCrypto.isServerEncrypted(data),
-                   CatalogAuth.currentPackageKey() == nil {
+                if let message = await ensureKeyCanDecrypt(data) {
                     needsLogin = true
-                    errorMessage = CatalogAuth.packageKeyFailureMessage
+                    errorMessage = message
                     return nil
                 }
                 return saveDownload(data, for: item)
             }
         }
-        errorMessage = CatalogAuth.adminNeedsReloginForKey
+        errorMessage = CatalogAuth.needsReloginForKey
             ? CatalogAuth.packageKeyFailureMessage
             : authFailed
             ? "登录已失效，请重新登录后再下载。"
@@ -1141,6 +1136,23 @@ final class CatalogStore: ObservableObject {
     }
 
     /// 下载成功后的落盘 + 记账（主源和换源共用）。
+    /// 新包下载后确认本机钥匙真能解开：缺钥匙先自动补拿/重新登入
+    /// 换新；钥匙在但解不开（旧钥匙失效）清掉重登换新再试解一次。
+    /// 返回 nil=能解；返回文案=失败原因（钥匙问题/包损坏分开说）。
+    private func ensureKeyCanDecrypt(_ data: Data) async -> String? {
+        guard ZyLoveCrypto.isServerEncrypted(data) else { return nil }
+        if await CatalogAuth.recoverPackageKeyAutomatically(),
+           (try? ZyLoveCrypto.decrypt(data)) != nil {
+            return nil
+        }
+        if await CatalogAuth.recoverPackageKeyAutomatically(forceRelogin: true) {
+            return (try? ZyLoveCrypto.decrypt(data)) != nil
+                ? nil
+                : "包文件损坏，请重新下载。"
+        }
+        return CatalogAuth.packageKeyFailureMessage
+    }
+
     private func saveDownload(_ data: Data, for item: CatalogItem) -> Data? {
         do {
             try FileManager.default.createDirectory(

@@ -129,11 +129,14 @@ enum CatalogAuth {
         }
     }
 
-    /// 存盘管理登入但钥匙串里没管理密码、用户那边也拿不出账号密码时，
-    /// 本机没有任何办法向服务器换令牌/包钥匙，只能退出重登一次。
-    static var adminNeedsReloginForKey: Bool {
-        guard isAdminLoggedIn else { return false }
-        if let admin = LoginKeychain.load(service: LoginKeychain.adminService),
+    /// 存盘登入状态但钥匙串里没记住任何一边账号密码时（老版本登的、
+    /// 管理密码没存过等），本机没有任何办法向服务器换令牌/包钥匙，
+    /// 自动恢复无从下手，只能退出重登一次。记住过密码的走自动恢复，
+    /// 不会走到这句。
+    static var needsReloginForKey: Bool {
+        guard isLoggedIn else { return false }
+        if isAdminLoggedIn,
+           let admin = LoginKeychain.load(service: LoginKeychain.adminService),
            !admin.account.isEmpty, !admin.password.isEmpty { return false }
         if isUserLoggedIn,
            let user = LoginKeychain.load(service: LoginKeychain.userService),
@@ -144,8 +147,8 @@ enum CatalogAuth {
     /// 下载/拿钥匙失败时界面说的话：上面那种情况明说退出重登，
     /// 别静默报包钥匙没拿到让人猜。
     static var packageKeyFailureMessage: String {
-        adminNeedsReloginForKey
-            ? "请退出管理登入，重新登一次拿钥匙"
+        needsReloginForKey
+            ? "请退出当前登入，重新登一次拿钥匙"
             : "包钥匙没拿到，请重新登录后再下载。"
     }
 
@@ -342,6 +345,13 @@ enum CatalogAuth {
                     let (data, response) = try await URLSession.shared.data(for: req)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if status >= 500 { continue }
+                    if status == 401 {
+                        // 旧令牌已被服务器作废（过期时间还没到也一样）：
+                        // 清掉它，后面自动恢复靠记住的账号密码重新登入换新，
+                        // 不让哥哥手动退出重登。
+                        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+                        break
+                    }
                     guard status == 200 else { break }
                     if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let key = packageKeyString(from: obj) {
@@ -360,6 +370,27 @@ enum CatalogAuth {
                 }
             }
         }
+    }
+
+    /// 下载缺钥匙/钥匙失效时自动恢复，不靠手动重新登入：
+    /// 先按现令牌补拿钥匙；补不到（旧令牌被作废）就清掉旧令牌和
+    /// 旧钥匙，凭钥匙串记住的账号密码重新登入（管理/用户双试，
+    /// 管理没服务器账号会自动注册开通）换新令牌+新钥匙。
+    /// forceRelogin=true 是钥匙在但解不开包（旧钥匙失效）时用：
+    /// 直接清掉重登换新。记住过密码才自动得起来；没记住的
+    /// （needsReloginForKey）返回 false，界面明说退出重登一次。
+    static func recoverPackageKeyAutomatically(forceRelogin: Bool = false) async -> Bool {
+        if !forceRelogin {
+            if currentPackageKey() != nil { return true }
+            await refreshTokenIfNeeded()
+            await refreshPackageKeyIfNeeded(force: true)
+            if currentPackageKey() != nil { return true }
+        }
+        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+        await refreshTokenIfNeeded()
+        await refreshPackageKeyIfNeeded(force: true)
+        return currentPackageKey() != nil
     }
 
     /// 管理号第二线：只有管理员登入且本机钥匙串存了 GitHub 钥匙
