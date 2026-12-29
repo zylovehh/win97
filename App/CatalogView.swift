@@ -1666,6 +1666,7 @@ struct CatalogView: View {
     /// iPhone 页网格模式带筛选头：搜索+管理员提示在内容流里上滑滑走，
     /// 分类栏是吸顶头贴药丸下边，封面从分类下边穿过去。底边通到最底下。
     private func catalogGrid(for items: [CatalogItem], showFilterHeader: Bool = false) -> some View {
+        let downloadedIDs = store.downloadedIDSet
         return ScrollView {
             VStack(spacing: 0) {
                 if showFilterHeader {
