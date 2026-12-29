@@ -649,13 +649,13 @@ enum MirrorRoutes {
     private static var probeCache: [String: (Date, TimeInterval)] = [:]
     private static let probeLock = NSLock()
 
-    static func fastestFirst(_ urls: [URL]) async -> [URL] {
+    static func fastestFirst(_ urls: [URL], pinHongKong: Bool = true) async -> [URL] {
         guard urls.count > 1 else { return urls }
         var rest = urls
         var head: [URL] = []
         // 香港线钉第一、不参与测速重排：下载先走香港带钥匙，
         // 香港挂了才按测速快慢试其余线（过渡期兜底）。
-        if let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
+        if pinHongKong, let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
             head = [rest.remove(at: i)]
         }
         if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
@@ -1125,7 +1125,7 @@ final class CatalogStore: ObservableObject {
         // package2 密文包先走缓存线（packageCacheBase）、失败回退香港
         // wallpapers2；计数仍走账号接口、钥匙仍只从账号接口拿。
         // 旧包只走配置线（默认香港）。
-        let urls: [URL]
+        var urls: [URL]
         if let package2 = item.package2URL, !package2.isEmpty {
             let fileName = (package2 as NSString).lastPathComponent
             var candidates = [MirrorConfig.packageCacheBase + fileName,
@@ -1143,6 +1143,11 @@ final class CatalogStore: ObservableObject {
             } + [MirrorConfig.hongKongHost])
             let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
             urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        }
+        // 哪里快用哪里：包线先小探针测速选最快，失败自动切下一条；
+        // 目录和钥匙仍走香港验登入，不在这儿竞速。
+        if urls.count > 1 {
+            urls = await MirrorRoutes.fastestFirst(urls, pinHongKong: false)
         }
         var authFailed = false
         for attempt in 0..<2 {
