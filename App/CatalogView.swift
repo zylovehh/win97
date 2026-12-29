@@ -1975,6 +1975,8 @@ private struct TutorialVideoView: View {
                 }
             }
             .onAppear {
+                // 看教学先停音乐，看完关页再接着播（本来暂停的不擅自开播）。
+                CatalogMusicPlayer.shared.pauseForTutorial()
                 guard isDirectVideo, let config, let url = URL(string: config.url) else { return }
                 if player == nil { player = AVPlayer(url: url) }
             }
@@ -1987,6 +1989,7 @@ private struct TutorialVideoView: View {
                     audibleHeld = false
                     AudioSessionCoordinator.endAudibleVideo()
                 }
+                CatalogMusicPlayer.shared.resumeAfterTutorial()
             }
         }
     }

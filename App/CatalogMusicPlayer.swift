@@ -386,6 +386,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 点歌单里的一首就播它；点正在播的那首是暂停/续播（不从头重播）。
     func play(_ track: PlaylistTrack) {
+        tutorialResumePending = false
         UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
         if currentTrack?.id == track.id {
             togglePlayPause()
@@ -397,6 +398,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 暂停/续播：没播过任何歌时从第一首开始播；停掉后按的那首就从那首续播。
     func togglePlayPause() {
+        tutorialResumePending = false
         if let streamPlayer {
             if isPlaying {
                 streamPlayer.pause(); isPlaying = false
@@ -436,6 +438,44 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         }
     }
 
+    /// 看教学视频先停音乐、看完接着播（哥哥定）：打开教学页时正播就暂停并记住，
+    /// 关教学页自动续播；本来暂停/没播的不擅自开播。教学期间用户手动改了
+    /// 播放状态（点播放/暂停/换歌/停掉）就以手动为准，不再自动续。
+    private var tutorialResumePending = false
+
+    func pauseForTutorial() {
+        guard !tutorialResumePending, isPlaying else { return }
+        tutorialResumePending = true
+        player?.pause()
+        streamPlayer?.pause()
+        isPlaying = false
+        resetMeter(); stopMetering()
+        releaseAudioSessionAfterPause()
+    }
+
+    func resumeAfterTutorial() {
+        guard tutorialResumePending else { return }
+        tutorialResumePending = false
+        guard !isPlaying,
+              !UserDefaults.standard.bool(forKey: "win97-music-user-paused") else { return }
+        if let streamPlayer {
+            activateAudioSession()
+            streamPlayer.play()
+            isPlaying = true
+            startMetering()
+            updateNowPlaying()
+        } else if let player {
+            activateAudioSession()
+            player.play()
+            isPlaying = true
+            startMetering()
+            updateNowPlaying()
+        } else if let current = currentTrack,
+                  let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
+            playTrack(at: idx, startPosition: playbackPosition)
+        }
+    }
+
     /// 点一下换一种播放模式：循环播放 → 单曲循环 → 随机播放 → 循环播放……
     func cyclePlayMode() {
         playMode = playMode.next
@@ -444,6 +484,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 下一首（播完自动下一首也走这里，按当前模式走）：
     /// 循环播放播到最后回到第一首；单曲循环再播同一首；随机播放随机挑一首。
     func playNext() {
+        tutorialResumePending = false
         guard !allTracks.isEmpty else { return }
         switch playMode {
         case .repeatOne:
@@ -470,6 +511,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 上一首（播到第一首就回到最后一首）。
     func playPrevious() {
+        tutorialResumePending = false
         guard !allTracks.isEmpty else { return }
         let current = currentTrack.flatMap { track in allTracks.firstIndex(where: { $0.id == track.id }) } ?? 0
         playTrack(at: (current - 1 + allTracks.count) % allTracks.count)
@@ -477,6 +519,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 彻底停掉（不保留当前歌，下次播从第一首开始；断点续播的存盘也清掉）。
     func stop() {
+        tutorialResumePending = false
         stopMetering()
         player?.stop()
         player = nil
