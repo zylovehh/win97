@@ -14,10 +14,10 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 :root{--accent:#8b5cf6;--ink:#f2f1ed;--mut:rgba(242,241,237,.72);--line:rgba(242,241,237,.13)}
-html,body{height:100%}
+html,body{min-height:100%}
 /* html 底色 = theme-color = 页面顶边蓝色，上栏取这个色；body 底色上蓝下紫跟背景一致，画布没起来时也不露黑 */
 html{background:#041337}
-body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);height:100dvh;min-height:100lvh;overflow:hidden;overscroll-behavior:none;background:linear-gradient(180deg,#041337 0%,#10245e 38%,#1d1754 72%,#2a1454 100%);position:relative}
+body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);min-height:100lvh;overflow-x:hidden;background:linear-gradient(180deg,#041337 0%,#10245e 38%,#1d1754 72%,#2a1454 100%);position:relative}
 /* 背景铺进安全区：用 lvh 撑满含浏览器栏的整屏，栏收起展开都不露黑 */
 #prism{position:fixed;inset:0;z-index:0;width:100%;height:100lvh;opacity:1}
 /* 点背景反馈：蓝紫光晕跟手走，点下扩一圈涟漪，不挡点击 */
@@ -25,16 +25,17 @@ body{font-family:-apple-system,"SF Pro Display","PingFang SC","Helvetica Neue",s
 #glow.on{opacity:1;transition:opacity .16s ease}
 .ripple{position:fixed;z-index:1;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;pointer-events:none;border:1.5px solid rgba(191,219,254,.5);box-shadow:0 0 32px rgba(96,165,250,.35),inset 0 0 32px rgba(139,92,246,.25);animation:ripple .95s cubic-bezier(.22,1,.36,1) forwards}
 @keyframes ripple{from{transform:scale(.22);opacity:.85}to{transform:scale(1);opacity:0}}
-main{position:relative;z-index:2;height:100dvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
+main{position:relative;z-index:2;min-height:100lvh;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 26px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 26px)}
 /* 顶栏：一行小字 + QQ，靠左不对称 */
 header{flex:none;display:flex;justify-content:space-between;align-items:baseline}
 header .brand{font-size:13px;font-weight:600;letter-spacing:.34em}
 header .qq{font-size:12.5px;color:var(--mut);text-decoration:none;border-bottom:1px solid var(--line);padding-bottom:2px}
 header .qq:active{color:var(--ink)}
-/* 主体：只有索引列表，上边不放大标题，列表居中偏上 */
-.notice{flex:none;max-width:820px;width:100%;margin:16px auto 0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.04);font-size:13px;line-height:1.7;color:rgba(242,241,237,.88);text-shadow:0 1px 10px rgba(0,0,0,.5)}
-.notice b{font-size:14px;color:var(--ink)}
-.wrap{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;max-width:820px;width:100%;margin:0 auto}
+/* 主体：只有索引列表，上边不放大标题；内容超屏时自然往下排、页面纵向滚动，不居中压缩 */
+.wrap{flex:1 0 auto;display:flex;flex-direction:column;max-width:820px;width:100%;margin:0 auto}
+/* 每个项目的更新说明放在它自己的展开区里，下载按钮之前 */
+.update{padding:10px 2px 2px 35px;font-size:13px;line-height:1.7;color:rgba(242,241,237,.88);text-shadow:0 1px 10px rgba(0,0,0,.5)}
+.update b{font-size:14px;color:var(--ink)}
 /* 索引列表：发丝线分行，不是卡片不是坞 */
 .index{border-top:1px solid var(--line)}
 .row{border-bottom:1px solid var(--line)}
@@ -44,8 +45,9 @@ header .qq:active{color:var(--ink)}
 /* 点到哪个选项，大字流光扫一下：白→蓝紫亮带→白，一次扫完回到原样 */
 .row .nm.shine{text-shadow:none;color:transparent;background-image:linear-gradient(100deg,#f2f1ed 18%,#bfdbfe 38%,#a78bfa 50%,#f2f1ed 68%);background-size:230% 100%;background-position:115% 0;-webkit-background-clip:text;background-clip:text;animation:nmShine 1.15s cubic-bezier(.4,0,.2,1) 1}
 @keyframes nmShine{from{background-position:115% 0}to{background-position:-115% 0}}
-.row .ds{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row .vr{margin-left:auto;font-size:12px;color:var(--mut);letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row>button>span:nth-child(2){min-width:0}
+.row .ds{display:block;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .vr{flex:none;margin-left:auto;font-size:12px;color:var(--mut);letter-spacing:.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .row .plus{flex:none;width:22px;text-align:center;font-size:19px;font-weight:300;color:var(--mut);transition:transform .35s cubic-bezier(.22,1,.36,1),color .35s}
 .row.on>button{opacity:1;padding-left:12px}
 .row.on .plus{transform:rotate(45deg);color:var(--ink)}
@@ -85,9 +87,10 @@ a.alt:active{color:#f5f5f5}
 @media (min-width:860px){
  .row>button{padding:22px 4px}
  .row .nm{font-size:26px}
- .btns{padding-left:39px}
+ .btns{padding-left:39px}.update{padding-left:39px}
  .info .intro{font-size:14.5px;min-height:3.3em}.info .use{font-size:13px}
 }
+@media (max-width:430px){main{padding-left:calc(env(safe-area-inset-left) + 20px);padding-right:calc(env(safe-area-inset-right) + 20px)}.row>button{gap:8px}.row .ds{font-size:12px}.row .vr{font-size:11.5px}}
 @media (min-height:1000px){.row>button{padding:29px 2px}.row .nm{font-size:29px}}
 @media (max-height:680px){.row>button{padding:11px 2px}.row .nm{font-size:18px}a.main{padding:7px 18px}.info .intro{font-size:12.5px}.info .use{font-size:11.5px}.info .note{display:none}}
 @media (prefers-reduced-motion:reduce){.detail,.row>button,.row .plus{transition:none}.caret{display:none}#glow,.ripple{display:none}.row .nm.shine{animation:none}}
@@ -98,8 +101,6 @@ a.alt:active{color:#f5f5f5}
 <div id="glow"></div>
 <main>
 <header><span class="brand">壁纸四件套</span><a class="qq" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=153226955&amp;card_type=group&amp;source=qrcode">QQ 群 153226955 · 加入</a></header>
-<div class="notice"><b>壁纸匣 V3.2.3 更新</b><br>优化界面<br>新服务器<br>在线搜歌<br>老用户更新后请重新登入一次，登完就能正常下载。</div>
-<div class="notice"><b>壁纸坊 V1.2.0 更新</b><br>导入视频自己抽帧转图层<br>手机 / iPad 三尺寸铺满<br>桌面循环特效：飘雪、粒子、呼吸光、光环<br>横竖屏同时编辑</div>
 <div class="wrap">
 <nav class="index" id="index" aria-label="选择软件"></nav>
 </div>
@@ -113,11 +114,13 @@ a.alt:active{color:#f5f5f5}
 <script>
 var apps=[
 {name:"壁纸匣",desc:"目录里挑了直接装",ver:"V3.2.3 · 约 6.1 MB",icon:"icon-win97.png",accent:"#10b981",accent2:"#0d9488",
+ update:"<b>壁纸匣 V3.2.3 更新</b><br>优化界面<br>新服务器<br>在线搜歌<br>老用户更新后请重新登入一次，登完就能正常下载。",
  intro:"装交互壁纸的主力。目录里现成的壁纸挑好就能装，自己导入的壁纸包也能装，深景、陀螺仪这些效果都靠它落地到锁屏上。",
  use:"<b>用法：</b>签名装好打开，先按 App 里指引配对（或把令牌助手复制的钥匙粘进来），再去目录挑壁纸，点下载、选安装方式，装完去锁屏看。",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.3-unsigned.ipa",
  alt:"https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97/main/docs/Win97-V3.2.3-unsigned.ipa"},
 {name:"壁纸坊",desc:"交互壁纸编辑器，自己做壁纸",ver:"V1.2.0 · 约 5.8 MB",icon:"icon-editor.png",accent:"#8b5cf6",accent2:"#2563eb",
+ update:"<b>壁纸坊 V1.2.0 更新</b><br>导入视频自己抽帧转图层<br>手机 / iPad 三尺寸铺满<br>桌面循环特效：飘雪、粒子、呼吸光、光环<br>横竖屏同时编辑",
  intro:"做交互壁纸的编辑器。图层、动画、深景、陀螺仪都在这里摆，导出的就是能装的壁纸包，现成的包也能导进来改。",
  use:"<b>用法：</b>签名装好打开，新建项目或导入壁纸包，把图层摆好、动画加上，点导出拿到壁纸包，再用壁纸匣装到锁屏。",
  main:"https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/TendiesEditor-V1.2.0-build90-unsigned.ipa",
@@ -137,7 +140,7 @@ var indexEl=document.getElementById("index"),rows=[];
 apps.forEach(function(a,i){
  var row=document.createElement("div");row.className="row";
  row.innerHTML='<button aria-expanded="false"><span class="tick" style="background:'+a.accent+'"></span><span><span class="nm">'+a.name+'</span><br><span class="ds">'+a.desc+'</span></span><span class="vr">'+a.ver+'</span><span class="plus">+</span></button>'
-  +'<div class="detail"><div><div class="btns"><a class="main" href="'+a.main+'">下载</a><a class="alt" href="'+a.alt+'">备用下载</a></div></div></div>';
+  +'<div class="detail"><div>'+(a.update?'<div class="update">'+a.update+'</div>':'')+'<div class="btns"><a class="main" href="'+a.main+'">下载</a><a class="alt" href="'+a.alt+'">备用下载</a></div></div></div>';
  row.querySelector("button").addEventListener("click",function(){show(i,true)});
  indexEl.appendChild(row);rows.push(row);
 });
@@ -221,8 +224,8 @@ document.addEventListener("keydown",function(e){if(e.key==="ArrowDown"||e.key===
  " vec3 blueHi=vec3(.035,.16,.38);",
  " vec3 purple=vec3(.13,.035,.27);",
  " vec3 purpleHi=vec3(.22,.06,.38);",
- " float drift=.5+.5*sin(t*.07);",
- " float grad=clamp(st.y+.14+(flow-.5)*.34+(drift-.5)*.16,0.,1.);",
+ " float sway=.5+.5*sin(t*.07);",
+ " float grad=clamp(st.y+.14+(flow-.5)*.34+(sway-.5)*.16,0.,1.);",
  " vec3 base=mix(purple,blue,smoothstep(.08,.92,grad));",
  " vec3 hi=mix(purpleHi,blueHi,smoothstep(.08,.92,grad));",
  " float leftMix=1.-st.x*.38;",
