@@ -453,13 +453,16 @@ struct CachedCoverImage: View {
     private static func candidateURLStrings(for urlString: String) -> [String] {
         // 旧镜像线去掉、目录仓库转私有：封面只走香港线。
         // 目录表里写的旧镜像地址拆出尾巴换香港前缀；拆不出的原样一条。
-        if let range = urlString.range(of: "zylovehh/win97-catalog@main/") {
-            let tail = String(urlString[range.upperBound...])
-            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
-        }
-        if let range = urlString.range(of: "zylovehh/win97-catalog/main/") {
-            let tail = String(urlString[range.upperBound...])
-            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
+        // 封面先走缓存线（assetBase）、失败回退香港线，两条竞速谁先到用谁。
+        for marker in ["zylovehh/win97-catalog@main/", "zylovehh/win97-catalog/main/"] {
+            if let range = urlString.range(of: marker) {
+                let tail = String(urlString[range.upperBound...])
+                var urls = [MirrorConfig.assetBase + "/" + tail,
+                            "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
+                var seen = Set<String>()
+                urls = urls.filter { seen.insert($0).inserted }
+                return urls
+            }
         }
         return [urlString]
     }
@@ -3293,13 +3296,16 @@ private struct PreviewPlayerView: View {
         }
         .onAppear {
             guard !isImagePath(item.previewURL) else { return }
-            guard let url = URL(string: item.previewURL) else { return }
+            // 预览先走缓存线（assetBase）、失败回退香港线。
+            let candidates = MirrorRoutes.mirrorURLs(for: item.previewURL)
+            guard let url = candidates.first else { return }
             let p = AVPlayer(playerItem: AVPlayerItem(asset: catalogVideoAsset(url)))
             p.isMuted = true
             player = p
             // 主链（jsDelivr）播不起来就换同一文件的 raw 直链，只换一次。
             // 回调可能不在主线程，换播放器那步回到主线程做。
-            if let fallbackURL = CatalogStore.rawGitHubURL(from: item.previewURL),
+            if let fallbackURL = candidates.dropFirst().first
+                ?? CatalogStore.rawGitHubURL(from: item.previewURL),
                let currentItem = p.currentItem {
                 var didFallback = false
                 statusObservation = currentItem.observe(\.status, options: [.new]) { [weak p] observed, _ in

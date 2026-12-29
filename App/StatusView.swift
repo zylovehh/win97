@@ -895,9 +895,18 @@ struct RouteStatusPage: View {
     /// 线路列表读服务器配置（version.json mirrors），新加的线重开 App 就出现，不写死；
     /// 七牛/原站是内置兜底线，配置里没有也保留。
     var routes: [(String,String,String)] {
-        // 旧镜像线去掉：目录只走香港线，测速页也只测香港。
-        [("香港", MirrorConfig.hongKongHost,
-          MirrorConfig.hongKongCDN + "zylovehh/win97-catalog@main/catalog.json")]
+        // 香港目录线 + 封面缓存线 + 密文包缓存线（dl 通了配置指过去自动显示）。
+        var list: [(String, String, String)] = [
+            ("香港", MirrorConfig.hongKongHost,
+             MirrorConfig.hongKongCDN + "zylovehh/win97-catalog@main/catalog.json"),
+            ("封面缓存", URL(string: MirrorConfig.assetBase)?.host ?? "cdn",
+             MirrorConfig.assetBase + "/catalog.json"),
+            ("包缓存", URL(string: MirrorConfig.packageCacheBase)?.host ?? "dl",
+             MirrorConfig.packageCacheBase),
+        ]
+        var seen = Set<String>()
+        list = list.filter { seen.insert($0.1 + "|" + $0.2).inserted }
+        return list
     }
     var body: some View {
         // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。

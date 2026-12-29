@@ -15,20 +15,22 @@
   },
   "installer": {
     "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.3-unsigned.ipa",
-    "number": 3.203,
-    "tag": "V3.2.3"
+    "number": 3.204,
+    "tag": "V3.2.4"
   },
   "mirrors": {
     "proxy": [],
     "cdn": [
-      "https://hk.zytendies.cc.cd/gh/"
+      "https://hk.zytendies.cc.cd/gh/",
+      "https://cdn.zytendies.cc.cd/gh/"
     ],
     "names": [
-      "香港服务器"
+      "香港服务器",
+      "腾讯加速"
     ]
   },
-  "number": 3.203,
-  "tag": "V3.2.3",
+  "number": 3.204,
+  "tag": "V3.2.4",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
     "number": 1.4,
@@ -140,6 +142,8 @@
       "repo": "win97-catalog",
       "branch": "main",
       "apiBase": "https://api.github.com/repos/zylovehh/win97-catalog/contents/"
-    }
+    },
+    "assetBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main",
+    "packageCacheBase": "https://hk.zytendies.cc.cd/wallpapers2/"
   }
 }

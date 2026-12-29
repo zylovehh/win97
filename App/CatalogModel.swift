@@ -314,6 +314,22 @@ enum MirrorConfig {
         return saved.hasPrefix("https://") ? saved
             : "https://\(hongKongHost)/wallpapers2/"
     }
+    /// 封面/预览缓存线基址（配置 catalog.assetBase）：先走缓存线，
+    /// 失败回退香港线。没拉到配置时用内置腾讯加速线。
+    static var assetBase: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-asset-base") ?? ""
+        let base = saved.hasPrefix("https://") ? saved
+            : "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main"
+        return base.hasSuffix("/") ? String(base.dropLast()) : base
+    }
+    /// 密文包缓存线基址（配置 catalog.packageCacheBase）：先走缓存线，
+    /// 失败回退香港 wallpapers2。dl 线通了改配置指过去，不用编 App。
+    static var packageCacheBase: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-package-cache-base") ?? ""
+        let base = saved.hasPrefix("https://") ? saved
+            : "https://\(hongKongHost)/wallpapers2/"
+        return base.hasSuffix("/") ? base : base + "/"
+    }
     static var keyEndpoint: String {
         let saved = UserDefaults.standard.string(forKey: "win97-key-endpoint") ?? ""
         return saved.hasPrefix("/") ? saved : "/decrypt-key"
@@ -349,6 +365,12 @@ enum MirrorConfig {
             }
             if let base = catalog.package2Base, base.hasPrefix("https://") {
                 UserDefaults.standard.set(base, forKey: "win97-package2-base")
+            }
+            if let base = catalog.assetBase, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-asset-base")
+            }
+            if let base = catalog.packageCacheBase, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-package-cache-base")
             }
             if let endpoint = catalog.keyEndpoint, endpoint.hasPrefix("/") {
                 UserDefaults.standard.set(endpoint, forKey: "win97-key-endpoint")
@@ -454,6 +476,8 @@ struct CatalogConfig: Decodable {
     var routes: [String]?
     var packageBase: String?
     var package2Base: String?
+    var assetBase: String?
+    var packageCacheBase: String?
     var enc: String?
     var keyVersion: Int?
     var keyEndpoint: String?
@@ -559,8 +583,16 @@ enum MirrorRoutes {
         // 目录仓库转私有、旧镜像线去掉：目录/包/封面/预览只走
         // 服务器配置的目录线（默认香港线，改线不用编 App）。
         if slug == "zylovehh/win97-catalog" {
-            return MirrorConfig.catalogLines.compactMap {
+            // 封面/预览先走缓存线（assetBase）、失败回退香港线；
+            // 包下载那边按配置域名过滤，缓存线不会被当包线误用。
+            var urls = [URL(string: "\(MirrorConfig.assetBase)/\(cleanPath)")]
+            urls += MirrorConfig.catalogLines.map {
                 URL(string: "\($0.base)/\(cleanPath)")
+            }
+            var seen = Set<String>()
+            return urls.compactMap { url in
+                guard let url, seen.insert(url.absoluteString).inserted else { return nil }
+                return url
             }
         }
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)/\(cleanPath)"
@@ -1090,13 +1122,28 @@ final class CatalogStore: ObservableObject {
         guard !downloadingIDs.contains(item.id) else { return nil }
         downloadingIDs.insert(item.id)
         defer { downloadingIDs.remove(item.id) }
-        // 只走配置线（默认香港）；package2 直链拆不出仓库原样一条。
-        let allURLs = MirrorRoutes.mirrorURLs(for: packageAddress)
-        let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
-            URL(string: $0)?.host?.lowercased()
-        } + [MirrorConfig.hongKongHost])
-        let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
-        let urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        // package2 密文包先走缓存线（packageCacheBase）、失败回退香港
+        // wallpapers2；计数仍走账号接口、钥匙仍只从账号接口拿。
+        // 旧包只走配置线（默认香港）。
+        let urls: [URL]
+        if let package2 = item.package2URL, !package2.isEmpty {
+            let fileName = (package2 as NSString).lastPathComponent
+            var candidates = [MirrorConfig.packageCacheBase + fileName,
+                              MirrorConfig.package2Base + fileName]
+            if package2.hasPrefix("http") { candidates.append(package2) }
+            var seen = Set<String>()
+            urls = candidates.compactMap { str in
+                guard seen.insert(str).inserted else { return nil }
+                return URL(string: str)
+            }
+        } else {
+            let allURLs = MirrorRoutes.mirrorURLs(for: packageAddress)
+            let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
+                URL(string: $0)?.host?.lowercased()
+            } + [MirrorConfig.hongKongHost])
+            let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
+            urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        }
         var authFailed = false
         for attempt in 0..<2 {
             for url in urls {
