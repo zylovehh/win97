@@ -8,11 +8,22 @@ import UIKit
 /// 回执对上的（自己装的）永远不进名单。
 enum KnownSystemWallpapers {
     private static let key = "win97-known-system-uuids"
+    private static var cached: Set<String>?
     static var uuids: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: key) }
+        get {
+            if let cached { return cached }
+            let loaded = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+            cached = loaded
+            return loaded
+        }
+        set {
+            cached = newValue
+            UserDefaults.standard.set(Array(newValue), forKey: key)
+        }
     }
     static func remember(_ uuid: String) {
+        // 分组在界面 body 里调用：已记过的不再写存储，避免画界面时反复写盘。
+        guard !uuids.contains(uuid) else { return }
         var s = uuids
         s.insert(uuid)
         uuids = s
@@ -304,7 +315,7 @@ enum DirectStoreExporter {
 
     /// 直读一个描述符目录，按 .tendies 目录结构（descriptors/<UUID>/…）
     /// 重打。逃逸通行证覆盖读取全程，读完才释放。
-    /// V1.8 修：只读描述符目录不够。Wallive 装的壁纸内容可能不在描述符目录里，
+    /// V1.8 修：只读描述符目录不够。别家同款装的壁纸内容可能不在描述符目录里，
     /// 而是放在扩展目录下同名的 <UUID>.wallpaper/ 文件夹里，所以两个地方都翻，
     /// 通行证也改吃扩展目录（两级都盖住）。打完包先验：包里必须有
     /// .wallpaper/Wallpaper.plist，没有就报错，别静悄悄出一个只有描述符、

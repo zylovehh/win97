@@ -13,6 +13,7 @@ import Photos
 import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
+import ImageIO
 
 /// 共用/占位描述符 UUID：多张老包共用一个（回填实测：09E9B685… 有 8 张、99990000… 有 2 张），
 /// 单凭它认不出是不是同一张包，不能拿它判重；判重跳过它，只留名字那道。
@@ -386,49 +387,29 @@ final class CoverLoadGate: @unchecked Sendable {
 
 /// 封面图：先读本地磁盘缓存，命中直接显示；没命中下载后存缓存再显示。
 /// 只给 JPG 静态封面用，视频封面不走这里。
-/// 目录封面多线竞速：七牛/国内/Fastly 先上，慢了再逐条加 jsDelivr/腾讯/原站，
-/// 谁先拉到用谁；刚死过的线 5 分钟内跳过，用户在测速页选的优先线排最前。
+/// 目录封面只走香港线（旧镜像线去掉、目录仓库转私有）。
 /// 导出页的行封面也共用这里（所以不标 private）。
 struct CachedCoverImage: View {
     let urlString: String
     /// 显示方式：默认铺满裁切（卡片/封面用）；预览大图用 .fit，整张都看得见。
     var contentMode: ContentMode = .fill
-    /// 封面主色回调：卡片边缘按封面内容颜色折射用。
-    var onDominantColor: ((Color) -> Void)? = nil
     @State private var image: UIImage?
 
     /// 同一封面文件的全部线路（按快慢排好、去重、死线剔除）：
     /// 目录表里是 jsDelivr 系地址，拆出尾巴路径换各线前缀；
     /// 拆不出的地址（导出页本地封面等）原样一条，不拦着拉。
     private static func candidateURLStrings(for urlString: String) -> [String] {
-        let marker = "jsdelivr.net/gh/zylovehh/win97-catalog@main/"
-        guard let range = urlString.range(of: marker) else { return [urlString] }
-        let tail = String(urlString[range.upperBound...])
-        // 七牛空间里文件在根目录：wallpapers/ 前缀要剥掉（跟目录表拉取同口径）。
-        let qiniuTail = tail.hasPrefix("wallpapers/")
-            ? String(tail.dropFirst("wallpapers/".count)) : tail
-        var lines = [
-            "http://tpgz89ph6.hd-bkt.clouddn.com/" + qiniuTail,
-            "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail,
-            "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/" + tail,
-            urlString
-        ]
-        var seen = Set<String>()
-        lines = lines.filter { seen.insert($0).inserted }
-        // 用户在测速页选了优先线就排最前（封面以前不看这个选择）。
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           let i = lines.firstIndex(where: { $0.contains(pref) }) {
-            lines.insert(lines.remove(at: i), at: 0)
+        // 旧镜像线去掉、目录仓库转私有：封面只走香港线。
+        // 目录表里写的旧镜像地址拆出尾巴换香港前缀；拆不出的原样一条。
+        if let range = urlString.range(of: "zylovehh/win97-catalog@main/") {
+            let tail = String(urlString[range.upperBound...])
+            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
         }
-        // 刚死过的线跳过；全被记死就全留着试（记号可能已经过期不准）。
-        let alive = lines.filter { line in
-            guard let host = URL(string: line)?.host else { return true }
-            return !CoverLineHealth.shared.isDead(host)
+        if let range = urlString.range(of: "zylovehh/win97-catalog/main/") {
+            let tail = String(urlString[range.upperBound...])
+            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
         }
-        return alive.isEmpty ? lines : alive
+        return [urlString]
     }
 
     var body: some View {
@@ -450,7 +431,6 @@ struct CachedCoverImage: View {
             // 先查内存：滑回去的卡直接拿解好的图，立刻显示，不用重新读盘解码。
             if let mem = ThumbnailMemoryCache.shared.image(for: urlString) {
                 image = mem
-                if let onDominantColor { onDominantColor(Self.dominantColor(of: mem, key: urlString)) }
                 return
             }
             // 读盘、下载、解码在后台做，主线程只负责显示；
@@ -458,39 +438,34 @@ struct CachedCoverImage: View {
             let img = await Self.loadCover(urlString)
             if !Task.isCancelled {
                 image = img
-                if let img, let onDominantColor { onDominantColor(Self.dominantColor(of: img, key: urlString)) }
             }
         }
     }
 
-    /// 封面主色：缩到16x16取饱和像素平均，缓存住，滑回去不重算。
-    private static var dominantCache: [String: Color] = [:]
-    static func dominantColor(of image: UIImage, key: String) -> Color {
-        if let c = dominantCache[key] { return c }
-        let fallback = Color(hex: "#8B7CFF")
-        guard let cg = image.cgImage else { return fallback }
-        let w = 16, h = 16
-        var px = [UInt8](repeating: 0, count: w*h*4)
-        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return fallback }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var r=0.0,g=0.0,b=0.0,total=0.0
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let R=Double(px[i])/255, G=Double(px[i+1])/255, B=Double(px[i+2])/255
-            let mx=max(R,G,B), mn=min(R,G,B), sat=mx-mn
-            let weight=0.25+sat*2.2
-            r+=R*weight; g+=G*weight; b+=B*weight; total+=weight
-        }
-        guard total>0 else { return fallback }
-        let c = Color(.sRGB, red: min(1,r/total*1.25+0.08), green: min(1,g/total*1.25+0.08), blue: min(1,b/total*1.25+0.12), opacity: 1)
-        dominantCache[key]=c
-        return c
-    }
-
     /// 拉一张封面：磁盘缓存命中直接用；没命中限流后多线竞速，
     /// 全失败隔 1.2 秒再试一轮（第二轮死线已被剔除，只撞通的线）。
+    /// 封面下采样解码：卡片显示宽约 180pt，解到最长边 900 像素足够，
+    /// 不把原图全尺寸解进内存，滚动时少占内存少掉帧（build65）。
+    private nonisolated static func downsampled(_ data: Data) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 900,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cg)
+    }
+
     private nonisolated static func loadCover(_ urlString: String) async -> UIImage? {
         if let data = ThumbnailDiskCache.shared.data(for: urlString),
-           let raw = UIImage(data: data) {
+           let raw = downsampled(data) {
             let decoded = raw.preparingForDisplay() ?? raw
             ThumbnailMemoryCache.shared.store(decoded, for: urlString)
             return decoded
@@ -545,7 +520,7 @@ struct CachedCoverImage: View {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let img = UIImage(data: data) else { return nil }
+                  let img = downsampled(data) else { return nil }
             if let host = url.host { CoverLineHealth.shared.markAlive(host) }
             ThumbnailDiskCache.shared.store(data, for: cacheKey)
             return img
@@ -575,8 +550,11 @@ struct CatalogView: View {
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
     @State private var segment = 0 // 0 iPhone，1 iPad
-    /// 目录页音乐播放器（内置歌单 + 本地歌，顶行右边的音乐按钮和歌单共用这一个）。
-    @StateObject private var musicPlayer = CatalogMusicPlayer()
+    /// 音乐播放器全 App 共用一个（顶行右边的音乐按钮和歌单用它）。
+    /// 不能用 @StateObject 挂本页：iPad 切到导入/管理页目录页被拆掉，
+    /// 播放器跟着销毁音乐就停；手机页面重建时自动播放标记清零，
+    /// 点目录按钮回页会自己开播。共用单例两处一起治。
+    @ObservedObject private var musicPlayer = CatalogMusicPlayer.shared
     /// 网格/列表切换：false 网格（原来的卡片网格），true 列表（多列堆叠轮播）。
     /// 存在 AppState 里（state.listMode），底下目录按钮的图标也要跟着它换，
     /// 所以不能只放本页的 @State。
@@ -609,6 +587,8 @@ struct CatalogView: View {
     @State private var adminMessageIsError = false
     @State private var showRegisterPrompt = false
     @State private var showUserLogin = false
+    /// 用户登入状态：变了就重拉目录（登入后目录出来，退出后目录空）。
+    @AppStorage("win97-user-nick") private var userNick = ""
     @State private var showingAdd = false
     /// 查看器分享进来的一套（包 + 视频，视频可空）：去重后打开上传页，包和视频都已填好。
     @State private var shareUpload: ShareUploadRequest?
@@ -616,17 +596,17 @@ struct CatalogView: View {
     @State private var shareDuplicateTitle: String?
     @State private var itemToDelete: CatalogItem?
     @State private var videoReplaceItem: CatalogItem?
-    /// 列数：手机 2 列；iPad 按页分：iPhone 页横屏 6 列、竖屏 4 列，
-    /// iPad 页的卡片再小一号——横屏 8 列、竖屏 6 列。
+    /// 列数：手机 2 列；iPad 横屏 5 列、竖屏 iPhone 页 3 列/iPad 页 4 列，
+    /// 卡片够大铺满屏宽，不再小卡挤顶部一排、下边大片空（哥哥真机 2026-12-29）。
     /// 不用 adaptive（实测 adaptive 在 iPad 上会算出宽窄不一的列，卡片一大一小对不齐），
     /// 直接按屏宽算死每列宽，列列等宽。
     private var catalogColumnCount: Int {
         // 三列小卡档（state.gridThreeColumns）：手机 2→3 列，iPad 原列数 +2。
-        let extra = state.gridThreeColumns ? (UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1) : 0
+        let extra = state.gridThreeColumns ? 1 : 0
         if UIDevice.current.userInterfaceIdiom == .pad {
             let landscape = UIScreen.main.bounds.width > UIScreen.main.bounds.height
-            if segment == 1 { return (landscape ? 8 : 6) + extra }
-            return (landscape ? 6 : 4) + extra
+            if segment == 1 { return (landscape ? 5 : 4) + extra }
+            return (landscape ? 5 : 3) + extra
         } else {
             return 2 + extra
         }
@@ -702,7 +682,7 @@ struct CatalogView: View {
                 // 搜索框），不再是全黑实心；分类那排是系统 bordered 钮，iOS 26 上也是玻璃。
                 VStack(spacing: UIDevice.current.userInterfaceIdiom == .pad ? 4 : 8) {
                     // 顶行三段：左切换（网格/列表）、中 iPhone/iPad 分段条、右音乐按钮。
-                    HStack(spacing: 12) {
+                    HStack(spacing: 16) {
                         // 左：网格/列表切换圆钮，图标是要切过去的那种（网格里显示列表图标）。
                         Button {
                             // 三档循环：2 列网格 → 3 列网格 → 堆叠列表 → 回 2 列。
@@ -712,8 +692,7 @@ struct CatalogView: View {
                             expandedItemID = nil
                             expandedSourceID = ""
                             state.cycleCatalogLayout()
-                            ClickSound.shared.play()
-                        } label: {
+                                } label: {
                             Image(systemName: state.catalogNextLayoutIcon)
                                 .foregroundStyle(.white)
                                 .contentTransition(.symbolEffect(.replace))
@@ -742,7 +721,7 @@ struct CatalogView: View {
                                         }
                                     }
                                     .buttonStyle(PressBounceButtonStyle())
-                                    .contentShape(Capsule())
+                                    .contentShape(Capsule().inset(by: 2))
                             }
                         }
                         .padding(4)
@@ -784,6 +763,23 @@ struct CatalogView: View {
                 shortcutEditorView
             }
             .task { await store.fetch() }
+            .onChange(of: userNick) { _, _ in
+                Task { await store.fetch() }
+            }
+            .onChange(of: accountStore.currentUser) { _, _ in
+                Task { await store.fetch() }
+            }
+            // 注册提示和用户登入页挂在目录页根上：网格/堆叠两种布局、
+            // 没登入的空目录页点「去注册/登录」都能弹，不靠搜索框那行。
+            .alert("先注册或登录", isPresented: $showRegisterPrompt) {
+                Button("去注册/登录") { showUserLogin = true }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("注册或登录后就能看目录、下载壁纸，管理登入也可以。")
+            }
+            .sheet(isPresented: $showUserLogin) {
+                NavigationStack { UserLoginView() }
+            }
             .overlay {
                 // 原位展开的详情浮层：盖住目录，封面跟卡片封面同位匹配放大；
                 // 关闭时详情自己先淡出文字背景，再缩回原卡位置。
@@ -883,10 +879,16 @@ struct CatalogView: View {
                 // 回目录页同步已下载状态：别处清了缓存/文件没了，
                 // 这里别再显「已下载」；文件还在的保持已下载。
                 store.refreshDownloadedState()
+                // 登入状态跟目录对不上（别处登入/退出）就重拉：
+                // 登入了目录出来，退出了目录清空提示注册。
+                if store.needsLogin == CatalogAuth.isLoggedIn {
+                    Task { await store.fetch() }
+                }
                 // 进 App / 回目录页拉最新下载总数，卡片次数和排行跟着新。
                 Task { await store.fetchRemoteDownloadCounts() }
-                // 进软件就自己放音乐（只放一次，从第一首开始，音量默认 10%）。
-                musicPlayer.autoplayIfNeeded()
+                // 自动播放不在这里触发：回目录页/点目录按钮不许自己开播，
+                // 只在进软件进主界面那一次由 ContentView 调 autoplayIfNeeded。
+                // 已在播的切页不断，暂停过的切页也不开播。
             }
             // 缓存清理完了（V2.9）：先同步已下载状态（文件没了的回到
             // 未下载，文件还在的保持已下载），再重新拉目录
@@ -944,9 +946,25 @@ struct CatalogView: View {
         .accessibilityLabel("正在拉目录")
     }
 
+    /// 没登入的空目录：不显示壁纸，提示先注册/登录（管理登入也可以）。
+    private var loginPromptView: some View {
+        VStack(spacing: 14) {
+            PolishEmptyState(systemName: "person.crop.circle.badge.plus",
+                             title: "先注册或登录",
+                             subtitle: "注册或登录后就能看目录、下载壁纸，管理登入也可以。")
+            Button("去注册/登录") { showUserLogin = true }
+                .buttonStyle(GlassButtonStyle())
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var discoverView: some View {
         VStack(spacing: 8) {
-            if store.loading && store.items.isEmpty {
+            if store.needsLogin && store.items.isEmpty {
+                if !state.listMode { discoverSearchRow; discoverCategoryBar }
+                loginPromptView
+            } else if store.loading && store.items.isEmpty {
                 // 骨架屏先占住卡片形状扫光，目录到了直接换真卡，布局不跳。
                 if !state.listMode { discoverSearchRow; discoverCategoryBar }
                 catalogSkeleton
@@ -1048,15 +1066,6 @@ struct CatalogView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 48)
         .padding(.top, 6)
-        .alert("下载壁纸请先注册账号", isPresented: $showRegisterPrompt) {
-            Button("去注册") { showUserLogin = true }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("注册或登录后就能下载。")
-        }
-        .sheet(isPresented: $showUserLogin) {
-            NavigationStack { UserLoginView() }
-        }
     }
 
     /// 分类栏：网格的吸顶头，上滑贴在药丸下边不动，封面从它下边穿过去。
@@ -1604,6 +1613,9 @@ struct CatalogView: View {
                                 // 封面顶角的圆角露得出来，不贴着分类栏被压成直边。
                                 Color.clear.frame(height: 12)
                             }
+                            // 分类栏不垫任何底色（哥哥重点强调：底下不许深灰带子）：
+                            // 与玻璃顶栏同款透明，卡片从分类药丸间隙透出来，
+                            // 圆角自然露着，不被灰带直角硬切。顶栏仍上下排布不改浮层。
                         }
                     }
                 }
@@ -1625,8 +1637,9 @@ struct CatalogView: View {
     /// 标 @MainActor：里面要调 AppState（MainActor）的设包和切页。
     @MainActor
     private func downloadAndInstall(_ item: CatalogItem) async {
-        // 下载必须注册账号：没登录提示去管理页用户登入。
-        if UserDefaults.standard.string(forKey: "win97-user-nick")?.isEmpty ?? true {
+        // 下载要登入：注册用户或管理登入都算，不分会员等级；
+        // 管理登了不用再登用户。包的下载请求带账号钥匙（见 CatalogAuth）。
+        if !CatalogAuth.isLoggedIn {
             showRegisterPrompt = true
             return
         }
@@ -1679,7 +1692,7 @@ struct CatalogView: View {
         let toggled = CatalogItem(
             id: live.id, title: live.title, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: !live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? toggled : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -1719,7 +1732,9 @@ struct CatalogView: View {
     /// 管理员在“增加壁纸”里选 iPad 传上来的就出现在这里。
     private var myView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if store.loading && store.items.isEmpty {
+            if store.needsLogin && store.items.isEmpty {
+                loginPromptView
+            } else if store.loading && store.items.isEmpty {
                 catalogSkeleton
                 Spacer()
             } else if ipadItems.isEmpty {
@@ -1918,7 +1933,6 @@ private struct CatalogCard: View {
     var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
-    @State private var edgeColor = Color(hex: "#8B7CFF")
     /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
     @ObservedObject private var theme = ThemeManager.shared
 
@@ -1942,12 +1956,12 @@ private struct CatalogCard: View {
             if playingVideo, let url = coverVideoURL {
                 ZStack {
                     if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                        CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+                        CachedCoverImage(urlString: item.thumbnailURL)
                     }
                     InlineVideoCover(url: url, autoPlay: true) { playingVideo = false }
                 }
             } else if !Self.isVideoPath(item.thumbnailURL), !item.thumbnailURL.isEmpty {
-                CachedCoverImage(urlString: item.thumbnailURL, onDominantColor: { edgeColor = $0 })
+                CachedCoverImage(urlString: item.thumbnailURL)
             } else if let url = coverVideoURL {
                 InlineVideoCover(url: url, autoPlay: false)
             } else {
@@ -1989,10 +2003,10 @@ private struct CatalogCard: View {
                 if isAdmin {
                     Button(action: onTogglePin) {
                         Image(systemName: item.pinned ? "pin.fill" : "pin")
-                            .font(.system(size: compact ? 12 : 17))
+                            .font(.system(size: compact ? 10 : 14))
                             .foregroundStyle(.white)
                     }
-                    .buttonStyle(RoundGlassButtonStyle(size: compact ? 30 : 44))
+                    .buttonStyle(StaticCardRoundButtonStyle(size: compact ? 26 : 36))
                     .disabled(adminBusy)
                 }
                 // 播放键在右上角：有视频才显示，点一下在卡片里播一遍，
@@ -2019,20 +2033,17 @@ private struct CatalogCard: View {
                         .font(compact ? .caption : .subheadline).bold()
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
                     if item.pinned {
                         Text("置顶")
                             .font(.caption2).bold()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .modifier(StaticFrostedGlass(shape: Capsule()))
                     }
                 }
                 Text(item.tags.map { "#\($0)" }.joined(separator: " "))
                     .font(compact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
-                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                 // 下载药丸：老位置（图内底部居中）不变，宽度只刚包住字，不再整条拉满。
                 HStack {
                     Spacer()
@@ -2047,7 +2058,7 @@ private struct CatalogCard: View {
                             } else {
                                 // 下载按钮只要字不要图标（哥哥 2026-12-18 定）。
                                 Text(downloaded ? "已下载" : "下载")
-                                    .foregroundStyle(downloaded ? .green : .white)
+                                    .foregroundStyle(.white)
                                     .font((compact ? Font.caption : Font.subheadline).weight(.semibold))
                             }
                         }
@@ -2067,7 +2078,7 @@ private struct CatalogCard: View {
         // 不然渐变罩底下两角是方的，卡片看着不圆。
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .coverRefractionEdge(color: theme.colorfulCards ? theme.accentColor : edgeColor, cornerRadius: 20)
+        .clearGlassEdge(cornerRadius: 20)
         .onChange(of: heroHidden) { _, hidden in
             if hidden { playingVideo = false }
         }
@@ -2449,11 +2460,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .background(LinearGradient(colors:[Color(hex:"#3B2E8F").opacity(0.55), Color.black.opacity(0.35)], startPoint:.topLeading, endPoint:.bottomTrailing), in: Circle())
-            .overlay {
-                Circle().stroke(LinearGradient(colors:[.white.opacity(0.8), Color(hex:"#8B7CFF"), Color(hex:"#38D6FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.1)
-                    .allowsHitTesting(false)
-            }
+            .modifier(StaticFrostedGlass(shape: Circle()))
     }
 }
 
@@ -2463,12 +2470,7 @@ struct StaticCardRoundButtonStyle: ButtonStyle {
 struct StaticDownloadPill: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(LinearGradient(colors:[Color(hex:"#5B3FF2").opacity(0.62), Color(hex:"#1E9BFF").opacity(0.5)], startPoint:.leading, endPoint:.trailing), in: Capsule())
-            .overlay {
-                Capsule().stroke(LinearGradient(colors:[.white.opacity(0.85), Color(hex:"#C99CFF"), Color(hex:"#4DD8FF")], startPoint:.topLeading, endPoint:.bottomTrailing), lineWidth: 1.2)
-                    .allowsHitTesting(false)
-            }
-            .shadow(color: Color(hex:"#7A5CFF").opacity(0.4), radius: 7, y: 2)
+            .modifier(StaticFrostedGlass(shape: Capsule()))
     }
 }
 
@@ -2501,25 +2503,25 @@ private struct MusicBounceButton: View {
     }
 
     var body: some View {
-        ZStack {
-            // 飘出来的小音符（放歌时才有）：不挡点按。
+        // 固定 44×44 命中区：律动只放大图标本身，不放大整个按钮的点按范围，
+        // 免得放歌时命中区涨到约 58pt、吃掉跟 iPhone/iPad 分段条之间
+        // 的间隔，点分段条误触音乐（手机 iPad 同一份代码，哥哥真机两边都有）。
+        // 飘音符改 overlay，不参与布局、不挡点按。
+        Button(action: action) {
+            Image(systemName: "music.note")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .scaleEffect(reduceMotion ? 1 : iconScale)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(width: 44, height: 44)
+        .overlay {
             ForEach(notes) { note in
                 FloatingNoteView(note: note) { removeNote(note.id) }
             }
             .allowsHitTesting(false)
-            .zIndex(5)
-            // 只跟律动放大缩小，不转圈、不上下跳；开了减弱动态就停在原大小。
-            Button(action: action) {
-                Image(systemName: "music.note")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // 不挂隐式动画：律动量本身已经平滑、每 0.03 秒刷新，
-            // 再套弹簧会被新值不断打断重启，幅度被吃掉看着不动。直接跟值走。
-            .scaleEffect(reduceMotion ? 1 : iconScale)
         }
         // 小音符跟着鼓点飘：明显一拍就飘一个，不再按固定时间飘；没歌不飘。
         .onChange(of: player.beatCount) { _, _ in
@@ -3225,7 +3227,7 @@ private struct ReplaceVideoView: View {
             let updated = CatalogItem(
                 id: live.id, title: live.title, tags: live.tags,
                 thumbnailURL: videoURL, previewURL: videoURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             // 新文件已传上去、目录表已指向新名，再删旧的预览文件（只删这张的
@@ -3345,20 +3347,34 @@ private struct CatalogDetailView: View {
         store.items.first { $0.id == item.id } ?? item
     }
 
+    /// 封面宽：按现真机只小一点点（手机 300→284、iPad 420→400），
+    /// 再按屏幕高度收一刀，给标题/标签/下载钮/底栏留够地方，一屏装下。
+    private func coverWidth(for size: CGSize) -> CGFloat {
+        let cap: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 400 : 284
+        let byHeight = max(size.height - 300, 260) * 9 / 19.5
+        return min(cap, byHeight, max(size.width - 48, 200))
+    }
+
     var body: some View {
         ZStack {
             AppBackgroundView()
                 .opacity(chromeShown ? 1 : 0)
                 .ignoresSafeArea()
+            GeometryReader { geo in
             ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                // 大封面从卡片原位放大过来：手机 300 宽、iPad 420 宽居中，
-                // 不铺满全屏，预览图压过宽放太大会糊。
+            VStack(alignment: .leading, spacing: 10) {
+                // 大封面再小一号（哥哥 2026-12-29 定）：按屏幕高度算尺寸，
+                // 封面+标题+标签+下载按钮一个屏幕装下不用滑，下载钮不被底栏盖。
+                // 宽高都写死，不让封面图/预览层把高度撑过一屏（旧版只限宽不限高）。
+                let coverW = coverWidth(for: geo.size)
                 coverSection
-                    .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 300)
+                    .frame(width: coverW, height: coverW * 19.5 / 9)
                     .frame(maxWidth: .infinity, alignment: .center)
                 VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color(hex: "#38BDF8"))
+                        .frame(width: 4, height: 26)
                     Text(live.title)
                         .font(.title3).bold()
                         .foregroundStyle(.white)
@@ -3368,8 +3384,7 @@ private struct CatalogDetailView: View {
                             .font(.caption2).bold()
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .modifier(NativeClearGlass(shape: Capsule()))
                     }
                 }
                 Text(live.tags.map { "#\($0)" }.joined(separator: " ")
@@ -3391,11 +3406,14 @@ private struct CatalogDetailView: View {
                             Text("下载这张壁纸")
                         }
                     }
-                    .font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(ThemeManager.shared.accentGradient, in: Capsule())
-                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.35), radius: 12, y: 5)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    // 按钮大小固定：下载/已下载/下载中同尺寸不跳（哥哥 2026-12-29 定）。
+                    .frame(width: 260, height: 52)
+                    .modifier(NativeClearGlass(shape: Capsule()))
                 }
+                .frame(maxWidth: .infinity, alignment: .center)
                 .buttonStyle(PolishPressStyle())
                 .disabled(store.downloadingIDs.contains(live.id))
                 if isAdmin {
@@ -3425,8 +3443,9 @@ private struct CatalogDetailView: View {
                 .offset(y: chromeShown ? 0 : 18)
             }
             .padding(.horizontal)
-            .padding(.top, 56)
-            .padding(.bottom, 96)
+            .padding(.top, 48)
+            .padding(.bottom, 88)
+            }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -3490,15 +3509,16 @@ private struct CatalogDetailView: View {
         ZStack(alignment: .top) {
             ZStack {
                 heroCoverImage
-                // 就在封面上上滑跟手，不点按进全屏：拖多少预览视频走多少。
+                // 点封面播放/暂停预览（哥哥 2026-12-29 定：上滑预览去掉没用）。
                 if let coverVideoURL {
-                    CoverScrubView(videoURL: coverVideoURL)
+                    CoverTapPlayView(videoURL: coverVideoURL)
                 }
             }
-            .aspectRatio(9 / 13, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(alignment: .bottom) {
-                Text(coverVideoURL == nil ? "这张没有预览视频" : "上滑跟手")
+                Text(coverVideoURL == nil ? "这张没有预览视频" : "点封面播放")
                     .font(.caption2.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(.black.opacity(0.45), in: Capsule())
@@ -3507,7 +3527,10 @@ private struct CatalogDetailView: View {
                     .allowsHitTesting(false)
             }
             HStack {
-                // 收藏心在左上角，跟目录卡片一致。
+                // 左上下载次数小玻璃胶囊，新和次数一起显。
+                DownloadCountCapsule(count: store.effectiveDownloads(live), isNew: live.isNewArrival)
+                    .padding(.top, live.isNewArrival ? 6 : 0)
+                // 收藏心跟在胶囊旁边。
                 Button {
                     let adding = !favorites.isFavorite(live.id)
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
@@ -3528,7 +3551,7 @@ private struct CatalogDetailView: View {
                 .accessibilityLabel(favorites.isFavorite(live.id) ? "取消收藏" : "收藏")
                 if !live.previewURL.isEmpty, isImagePath(live.previewURL), URL(string: live.previewURL) != nil {
                     Button(action: onPreview) {
-                        Image(systemName: "photo")
+                        Image(systemName: "play.fill")
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(RoundGlassButtonStyle())
@@ -3637,69 +3660,68 @@ private struct CatalogDetailView: View {
     }
 }
 
-// MARK: - 封面原地 上滑跟手
+// MARK: - 封面点按播放
 
-/// 详情大封面原地 上滑跟手：不进全屏，手指在封面上上滑拖多少、
-/// 预览视频进度走多少（锁屏段到桌面帧），松手过阈值停桌面、没过回弹锁屏段，
-/// 从桌面往下滑能拖回来。右下截图钮截当前帧存相册，存图不带钮。
-private struct CoverScrubView: View {
+/// 详情大封面点按播放：点一下播预览视频，再点暂停，播完自动回头重播。
+/// 上滑跟手已去掉（哥哥 2026-12-29 定没用）。右下截图钮截当前帧存相册保留。
+private struct CoverTapPlayView: View {
     let videoURL: URL
     @State private var player: AVPlayer?
     @State private var duration: Double = 0
-    @State private var progress: Double = CoverScrubView.lockPoint
-    @State private var dragBase: Double?
     @State private var ready = false
+    @State private var playing = false
     @State private var toast = ""
     @State private var saving = false
-    @State private var seeking = false
-    @State private var pendingSeek: Double?
-
-    private static let lockPoint = 0.40
-    private static let endPoint = 0.995
-    private static let unlockThreshold = 0.85
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                if let player, ready {
-                    LockPreviewPlayerLayer(player: player)
+        ZStack {
+            if let player, ready {
+                LockPreviewPlayerLayer(player: player)
+            }
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { togglePlay() }
+            if !playing {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(.black.opacity(0.42), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
+                    .allowsHitTesting(false)
+            }
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await saveScreenshot() }
+                    } label: {
+                        Image(systemName: "camera")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(.black.opacity(0.38), in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saving || !ready)
+                    .opacity(saving || !ready ? 0.4 : 1)
+                    .accessibilityLabel("截图存相册")
                 }
-                Color.clear
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(swipeGesture(height: geo.size.height))
+            }
+            .padding(10)
+            if !toast.isEmpty {
                 VStack {
                     Spacer()
-                    HStack {
-                        Spacer()
-                        Button {
-                            Task { await saveScreenshot() }
-                        } label: {
-                            Image(systemName: "camera")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .background(.black.opacity(0.38), in: Circle())
-                                .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(saving || !ready)
-                        .opacity(saving || !ready ? 0.4 : 1)
-                        .accessibilityLabel("截图存相册")
-                    }
+                    Text(toast)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(.bottom, 44)
                 }
-                .padding(10)
-                if !toast.isEmpty {
-                    VStack {
-                        Spacer()
-                        Text(toast)
-                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(.black.opacity(0.65), in: Capsule())
-                            .padding(.bottom, 44)
-                    }
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
         }
         .task { await setupPlayer() }
@@ -3707,64 +3729,23 @@ private struct CoverScrubView: View {
             player?.pause()
             player?.replaceCurrentItem(with: nil)
             player = nil
+            playing = false
         }
+        .accessibilityLabel(playing ? "暂停预览" : "播放预览")
     }
 
-    private func swipeGesture(height: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                guard duration > 0, ready else { return }
-                if dragBase == nil { dragBase = progress }
-                let full = max(height * 1.5, 1)
-                let delta = Double(-value.translation.height / full)
-                    * (Self.endPoint - Self.lockPoint)
-                progress = min(max((dragBase ?? Self.lockPoint) + delta,
-                                   Self.lockPoint), Self.endPoint)
-                seek(toProgress: progress)
+    private func togglePlay() {
+        guard let player, ready else { return }
+        if playing {
+            player.pause()
+            playing = false
+        } else {
+            // 播到尾了就回头再播。
+            if duration > 0, player.currentTime().seconds >= duration - 0.1 {
+                player.seek(to: .zero)
             }
-            .onEnded { _ in
-                dragBase = nil
-                guard duration > 0, ready else { return }
-                animateProgress(to: progress >= Self.unlockThreshold
-                                ? Self.endPoint : Self.lockPoint)
-            }
-    }
-
-    private func animateProgress(to target: Double) {
-        let start = progress
-        let steps = 14
-        Task { @MainActor in
-            for i in 1...steps {
-                let t = Double(i) / Double(steps)
-                let eased = 1 - pow(1 - t, 3)
-                progress = start + (target - start) * eased
-                seek(toProgress: progress)
-                try? await Task.sleep(nanoseconds: 16_000_000)
-            }
-            progress = target
-            seek(toProgress: target)
-        }
-    }
-
-    /// 跟手关键：不连发精确 seek（远程视频每拖一格就取消重来，必然卡）。
-    /// 正在跳帧时只记最新目标，跳完立刻补到最新；容差放宽到约一帧。
-    private func seek(toProgress p: Double) {
-        guard let player, duration > 0 else { return }
-        if seeking {
-            pendingSeek = p
-            return
-        }
-        seeking = true
-        let time = CMTime(seconds: duration * p, preferredTimescale: 600)
-        let tol = CMTime(seconds: 0.04, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: tol, toleranceAfter: tol) { _ in
-            Task { @MainActor in
-                seeking = false
-                if let next = pendingSeek {
-                    pendingSeek = nil
-                    if abs(next - p) > 0.001 { seek(toProgress: next) }
-                }
-            }
+            player.play()
+            playing = true
         }
     }
 
@@ -3785,15 +3766,17 @@ private struct CoverScrubView: View {
             p.actionAtItemEnd = .pause
             player = p
             duration = seconds
-            progress = Self.lockPoint
-            seek(toProgress: progress)
             ready = true
+            NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: p.currentItem, queue: .main) { _ in
+                Task { @MainActor in playing = false }
+            }
             return
         }
     }
 
-
-    /// 预览视频先下到本地缓存：远程边下边拖必卡，本地文件拖动才跟手。
+    /// 预览视频先下到本地缓存，点播放不卡在远程加载。
     private static func cachedVideoFile(for url: URL) async -> URL? {
         let dir = FileManager.default.urls(for: .cachesDirectory,
                                            in: .userDomainMask).first?
@@ -3817,10 +3800,11 @@ private struct CoverScrubView: View {
         guard !saving, duration > 0 else { return }
         saving = true
         defer { saving = false }
-        var image = await currentFrameImage(url: videoURL)
+        let seconds = player?.currentTime().seconds ?? 0
+        var image = await currentFrameImage(url: videoURL, seconds: seconds)
         if image == nil,
            let fallback = CatalogStore.rawGitHubURL(from: videoURL.absoluteString) {
-            image = await currentFrameImage(url: fallback)
+            image = await currentFrameImage(url: fallback, seconds: seconds)
         }
         guard let image else {
             showToast("截图失败：画面还没加载出来")
@@ -3841,13 +3825,13 @@ private struct CoverScrubView: View {
         }
     }
 
-    private func currentFrameImage(url: URL) async -> UIImage? {
+    private func currentFrameImage(url: URL, seconds: Double) async -> UIImage? {
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let time = CMTime(seconds: duration * progress, preferredTimescale: 600)
+        let time = CMTime(seconds: max(seconds, 0), preferredTimescale: 600)
         guard let cg = try? await generator.image(at: time).image else { return nil }
         return UIImage(cgImage: cg)
     }
@@ -4093,7 +4077,7 @@ private struct RenameView: View {
         let updated = CatalogItem(
             id: live.id, title: newTitle, tags: live.tags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -4199,7 +4183,7 @@ private struct RetagView: View {
         let updated = CatalogItem(
             id: live.id, title: live.title, tags: parsedTags,
             thumbnailURL: live.thumbnailURL, previewURL: live.previewURL,
-            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+            packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
         let newItems = store.items.map { $0.id == item.id ? updated : $0 }
         do {
             try await store.pushCatalog(newItems, token: token)
@@ -5094,7 +5078,7 @@ private struct EditWallpaperView: View {
             let updated = CatalogItem(
                 id: live.id, title: title.trimmingCharacters(in: .whitespaces), tags: parsedTags,
                 thumbnailURL: thumbnailURL, previewURL: previewURL,
-                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt)
+                packageURL: live.packageURL, pinned: live.pinned, downloads: live.downloads, device: live.device, uuid: live.uuid, createdAt: live.createdAt, package2URL: live.package2URL, enc2: live.enc2, keyVersion: live.keyVersion)
             let newItems = store.items.map { $0.id == item.id ? updated : $0 }
             try await store.pushCatalog(newItems, token: token)
             if let newVideoName {

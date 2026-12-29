@@ -93,24 +93,19 @@ struct AppBackgroundView: View {
                 LinearGradient(colors: [Color(hex: "#0C1734"), Color(hex: "#15264C")],
                                startPoint: .top, endPoint: .bottom)
                 GeometryReader { geo in
-                    Circle().fill(Color(hex: "#2F6BFF8C")).frame(width: 400, height: 400).blur(radius: 85)
-                        .position(x: 30, y: 80)
-                    Circle().fill(Color(hex: "#00C2FF70")).frame(width: 380, height: 380).blur(radius: 85)
-                        .position(x: geo.size.width - 20, y: 180)
-                    Circle().fill(Color(hex: "#7A5CFF61")).frame(width: 400, height: 400).blur(radius: 90)
-                        .position(x: 20, y: geo.size.height - 70)
-                    Circle().fill(Color(hex: "#E05CFF47")).frame(width: 340, height: 340).blur(radius: 85)
-                        .position(x: geo.size.width - 10, y: geo.size.height * 0.52)
-                    Circle().fill(Color(hex: "#00C2FF40")).frame(width: 340, height: 340).blur(radius: 95)
-                        .position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
+                    // 光晕用径向渐变画，不用大半径模糊：iPad 横屏整屏五团 blur(85+)
+                    // 每页一份、切页时两页叠着算，主线程/GPU 被拖死（build65 iPad 卡死）。
+                    glow(Color(hex: "#2F6BFF8C")).position(x: 30, y: 80)
+                    glow(Color(hex: "#00C2FF70")).position(x: geo.size.width - 20, y: 180)
+                    glow(Color(hex: "#7A5CFF61")).position(x: 20, y: geo.size.height - 70)
+                    glow(Color(hex: "#E05CFF47")).position(x: geo.size.width - 10, y: geo.size.height * 0.52)
+                    glow(Color(hex: "#00C2FF40")).position(x: geo.size.width * 0.52, y: geo.size.height * 0.62)
                 }
                 if let image = Self.backgroundImage {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .contrast(1.35)
-                        .saturation(1.4)
-                        .blendMode(.screen)
+                        .opacity(0.55)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,6 +113,13 @@ struct AppBackgroundView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
+    }
+
+    private func glow(_ color: Color) -> some View {
+        Circle()
+            .fill(RadialGradient(colors: [color, color.opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: 260))
+            .frame(width: 520, height: 520)
     }
 }
 
@@ -155,6 +157,9 @@ struct ContentView: View {
             withAnimation(.easeOut(duration: 0.5)) {
                 phase = .main
             }
+            // 进软件自动播只在这里触发一次（没手动暂停过才接着听）。
+            // 不挂目录页 onAppear：之后切页、点目录按钮回页都不再自动开播。
+            CatalogMusicPlayer.shared.autoplayIfNeeded()
             // 等切页动画落稳了再查更新（动画没完就弹提示框，iPad 上可能弹不出来）。
             try? await Task.sleep(nanoseconds: 600_000_000)
             // 进主界面后查一次更新：有新版就弹检查更新弹窗，点“保存或分享安装包”直接下包。
@@ -205,7 +210,6 @@ struct ContentView: View {
                 if newValue == 0 && state.selectedTab == 0 {
                     // 布局切换不带动画（同左上角切换钮，真机动画收不了尾会乱）。
                     state.cycleCatalogLayout()
-                    ClickSound.shared.play()
                 } else {
                     state.selectedTab = newValue
                 }
@@ -233,6 +237,8 @@ struct ContentView: View {
                 // 不跑动画、不跑任务。切页会重建页面（@State 会丢），但重要数据都在
                 // AppState 里（包数据、包信息），重进还在。iPhone 不动，走原来的 TabView。
                 ZStack(alignment: .bottom) {
+                    // 不透明底：切页瞬间旧页没退干净也不透出目录卡片叠成一团。
+                    AppBackgroundView()
                     Group {
                         switch state.selectedTab {
                         case 0:
@@ -299,11 +305,10 @@ private struct FloatingTabPill: View {
                         // 已在目录页：点目录按钮就切换网格/列表，图标跟着换成当前模式那个。
                         // 布局切换不带动画（同左上角切换钮）。
                         state.cycleCatalogLayout()
-                        ClickSound.shared.play()
-                    } else {
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
-                            state.selectedTab = index
-                        }
+                        } else {
+                        // iPad 切页不带动画：整页切换动画会让旧页和新页叠着渲染，
+                        // 目录页两百多张卡一起重算，横屏直接卡死（build65 真机）。
+                        state.selectedTab = index
                         PolishHaptic.tap()
                     }
                 } label: {
@@ -366,10 +371,15 @@ struct RemoteVersion: Decodable {
     let support: [SupportRangeRow]?
     /// 教学视频（服务器配置，换视频改这里不用发新版）；没有就引导进群看。
     let tutorial: TutorialVideoConfig?
+    /// 目录配置（线路/包地址/钥匙规则/管理第二线，改配置不用编 App）。
+    let catalog: CatalogConfig?
+    /// 音源脚本（服务器配置，换源改这里不用发新版）；没有就用内置落雪兜底。
+    let musicSource: MusicSourceConfig?
 
     struct MirrorList: Decodable {
         let proxy: [String]?
         let cdn: [String]?
+        let names: [String]?
     }
 
     struct AppRelease: Decodable {
@@ -478,14 +488,24 @@ enum UpdateChecker {
             var best: RemoteVersion?
             for await remote in group {
                 guard let remote else { continue }
-                if best == nil || versionCode(remote.number) > versionCode(best!.number) {
+                // 同 number 取舍：先认带 musicSource 节的那份（只改音源
+                // 不升 number 时别被旧镜像盖掉），再比 cdn 条数。
+                let sameNumber = best != nil
+                    && versionCode(remote.number) == versionCode(best!.number)
+                let winsOnMusicSource = sameNumber
+                    && remote.musicSource != nil && best!.musicSource == nil
+                let winsOnCDN = sameNumber
+                    && (remote.musicSource != nil) == (best!.musicSource != nil)
+                    && (remote.mirrors?.cdn?.count ?? 0) > (best!.mirrors?.cdn?.count ?? 0)
+                if best == nil || versionCode(remote.number) > versionCode(best!.number)
+                    || winsOnMusicSource || winsOnCDN {
                     best = remote
                 }
             }
             return best
         }
         if let best {
-            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial)
+            MirrorConfig.save(proxy: best.mirrors?.proxy, cdn: best.mirrors?.cdn, names: best.mirrors?.names, api: best.api, music: best.music, downloadPage: best.downloadPage, support: best.support, tutorial: best.tutorial, catalog: best.catalog, musicSource: best.musicSource)
         }
         return best
     }

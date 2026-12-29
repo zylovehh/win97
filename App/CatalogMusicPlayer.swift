@@ -1,5 +1,5 @@
 // CatalogMusicPlayer.swift
-// 目录页歌单：服务器配置的歌（下载缓存） + 用户自己加的本地歌曲。
+// 目录页歌单：只留用户自己搜歌添加的在线歌 + 自己加的本地歌曲，不放默认歌。
 // 音量默认 10%（用户 2026-12-03 定）：播放器音量初始值就是 0.1，一打开就是 10%，
 // 不是满格；歌单里有音量滑块，随时调大调小，只影响这一次进 App；
 // 音量不存起来，每次进 App 都回到 10%。
@@ -9,29 +9,27 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import MediaPlayer
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 歌单里的一首歌：配置歌（服务器下发、下载缓存）或本地歌（用户从文件里加进来的）。
+/// 歌单里的一首歌：在线歌（用户搜歌添加）或本地歌（用户从文件里加进来的）。
 struct PlaylistTrack: Identifiable, Equatable {
     let id: String
     var title: String
     var artist: String
     /// 秒；0 表示还不知道（本地歌读不到时长时）。
     var duration: TimeInterval
-    /// 配置歌：Documents/RemoteMusic/ 缓存里的文件名。
-    /// 本地歌：Documents/LocalMusic/ 里的文件名。
+    /// 本地歌：Documents/LocalMusic/ 里的文件名；在线歌为空。
     let fileName: String
-    /// 本地歌为 true（能左滑删）；配置歌为 false。
+    /// 本地歌为 true；在线歌为 false。两者都能左滑删。
     let isLocal: Bool
-    /// 本地歌去重用（文件内容的 SHA256）；配置歌为空。
+    /// 本地歌去重用（文件内容的 SHA256）；在线歌为空。
     let sha256: String
-    /// 配置歌的远程地址（version.json 的 music 节）；本地歌为 nil。
-    /// 配置歌先下到 Documents/RemoteMusic/ 缓存再播。
-    var remoteURL: String? = nil
-    /// 专辑封面地址（配置歌）；本地歌优先读文件里自带的封面。
-    var artworkURL: String? = nil
+    /// 在线歌（搜歌添加）：只存歌名歌手和拿地址的把柄，点播时在线收听，不下载文件。
+    var onlineSong: FoundSong? = nil
+    var isOnline: Bool { onlineSong != nil }
 
     /// 时长文案（3:13 这种）；不知道就显示“–:––”。
     var durationText: String {
@@ -42,7 +40,7 @@ struct PlaylistTrack: Identifiable, Equatable {
 }
 
 /// 播放模式：循环播放（默认）、单曲循环、随机播放。点一下换一种，轮着切。
-/// 三种模式对整个歌单都起作用（配置歌 + 本地歌）；每次进 App 都回到默认的循环播放。
+/// 三种模式对整个歌单都起作用（在线歌 + 本地歌）；每次进 App 都回到默认的循环播放。
 enum PlayMode {
     /// 循环播放：一首接一首播，播到最后回到第一首（默认）。
     case repeatAll
@@ -78,6 +76,12 @@ enum PlayMode {
 }
 
 /// 本地歌索引：Documents/LocalMusic/index.json 里存的记录。
+/// 在线歌索引：只存把柄，播放时重新拿地址在线收听，不存音频文件。
+private struct OnlineTrackRecord: Codable {
+    var id: String
+    var song: FoundSong
+}
+
 private struct LocalTrackRecord: Codable {
     var id: String
     var fileName: String
@@ -87,26 +91,31 @@ private struct LocalTrackRecord: Codable {
     var sha256: String
 }
 
-/// 目录页的音乐播放器：配置歌 + 本地歌，播完自动下一首，循环播。
+/// 目录页的音乐播放器：只播用户自己添加的在线歌和本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
 final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    /// 全 App 共用一个播放器：不能挂在目录页里。iPad 自定义容器只渲染
+    /// 当前页，切到导入/管理页目录页就被拆掉，播放器跟着销毁、音乐就停
+    /// （哥哥真机 iPad 点导入/管理页音乐停）；手机 TabView 一般留着目录页，
+    /// 但页面被系统回收重建时同样会换新播放器、自动播放标记清零，
+    /// 点目录按钮回页就自己开播。共用一个，生命周期跟 App 一样长。
+    static let shared = CatalogMusicPlayer()
+
     /// 默认音量 10%（用户 2026-12-03 定）。
     static let defaultVolume: Double = 0.1
 
-    /// 服务器配置的歌曲（version.json 的 music 节，打开 App 拉到存本地）；
-    /// 排在歌单最前面，没缓存的先下载到本地再播。
-    /// 没拉到配置时用兜底歌（BMF），同样走下载缓存，包里不再带歌。
-    @Published private(set) var configTracks: [PlaylistTrack] = []
     /// 用户加的本地歌（Documents/LocalMusic/ 里）。
     @Published private(set) var localTracks: [PlaylistTrack] = []
+    /// 用户搜歌添加的在线歌（在线收听，不下载文件）。
+    @Published private(set) var onlineTracks: [PlaylistTrack] = []
     /// 正在播的那首（没播时为 nil）。
     @Published private(set) var currentTrack: PlaylistTrack?
     /// 正在播为 true，暂停/停了为 false。
     @Published private(set) var isPlaying = false
     /// 当前音量（0...1），音乐按钮的跳动幅度就从这里来；改它就同步改播放器的音量。
     @Published var volume: Double = defaultVolume {
-        didSet { player?.volume = Float(volume) }
+        didSet { player?.volume = Float(volume); streamPlayer?.volume = Float(volume) }
     }
     /// 音量表读数（0...1）：放歌时约 0.03 秒刷一次，读真实平均/峰值电平；
     /// 停了就回 0，按钮停在原位。
@@ -132,6 +141,12 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 拖进度条跳到指定秒数（没在播也能拖，拖完从那里接着播/停着）。
     func seek(to seconds: TimeInterval) {
+        if let streamPlayer {
+            let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+            streamPlayer.seek(to: target)
+            playbackPosition = max(0, seconds)
+            return
+        }
         guard let player else { return }
         let clamped = min(max(seconds, 0), max(player.duration - 0.5, 0))
         player.currentTime = clamped
@@ -142,6 +157,16 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published var playMode: PlayMode = .repeatAll
 
     private var player: AVAudioPlayer?
+    /// 在线收听播放器（搜歌添加的歌走它，边下边播不存文件）。
+    private var streamPlayer: AVPlayer?
+    private var streamEndObserver: NSObjectProtocol?
+    private var streamFailedObserver: NSObjectProtocol?
+    private var streamStatusObservation: NSKeyValueObservation?
+    /// 在线歌连着失败的次数：全歌单都失败就停，别无限轮着重试。
+    private var consecutiveOnlineFailures = 0
+    /// 播放失败的三秒提示（歌单页显示），别无声假装在播。
+    @Published private(set) var playbackNotice = ""
+    private var playbackNoticeTask: Task<Void, Never>?
     private var meterTimer: Timer?
     /// 最近一段电平的慢平均线：鼓点就是电平突然冲过这条线。
     private var meterBaseline: Double = 0
@@ -153,24 +178,20 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 断点续播上次存盘的时间：播的时候每 5 秒存一次，别太频繁。
     private var lastResumeSaveAt = Date.distantPast
 
-    /// 全部歌：配置歌在前，本地歌在后。
-    var allTracks: [PlaylistTrack] { configTracks + localTracks }
+    /// 全部歌：只留用户自己添加的——本地歌在前，在线歌在后；不放默认歌。
+    var allTracks: [PlaylistTrack] { localTracks + onlineTracks }
 
-    /// 配置歌缓存文件夹：Documents/RemoteMusic/，不存在就建一个。
-    private var remoteMusicDir: URL {
+    /// 默认歌已去掉：清掉以前缓存下来的默认歌文件，歌单里不再出现；
+    /// 用户自己添加的本地歌和在线歌不动。
+    private func clearLegacyDefaultSongCache() {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RemoteMusic", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    /// 把服务器配置的歌曲读进歌单（本地存的那份）。
-    private func loadConfigTracks() {
-        configTracks = MirrorConfig.music.enumerated().map { i, t in
-            let ext = (URL(string: t.url)?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? "mp3"
-            return PlaylistTrack(id: "config-\(i)-\(t.title)", title: t.title, artist: t.artist,
-                                 duration: t.duration ?? 0, fileName: "config-\(i).\(ext)",
-                                 isLocal: false, sha256: "", remoteURL: t.url, artworkURL: t.artwork)
+        try? FileManager.default.removeItem(at: dir)
+        // 上次播的是默认歌的话，断点也清掉，别下次进来还想接着播它。
+        if let id = UserDefaults.standard.string(forKey: "win97-last-track-id"),
+           id.hasPrefix("config-") {
+            UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
+            UserDefaults.standard.removeObject(forKey: "win97-last-position")
         }
     }
 
@@ -187,16 +208,22 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     override init() {
         super.init()
-        // 播歌要走播放声道：静音键拨了也能播。
+        // 播歌要走播放声道：静音键拨了也能播。init 只设类别不激活，
+        // 真正开播时 activateAudioSession 再激活（懒激活，别一进
+        // App 就抢音频会话把别的声音顶停）。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        loadConfigTracks()
+        observeAudioInterruptions()
+        clearLegacyDefaultSongCache()
         loadLocalTracks()
-        // 打开 App 拉一次服务器配置（version.json），拉到新歌单就刷新；
-        // 拉不到就用本地存的/兜底歌，不挡播放。
-        Task { [weak self] in
-            _ = await UpdateChecker.fetchRemoteVersion()
-            self?.loadConfigTracks()
+        loadOnlineTracks()
+        // 记住上次那首和位置（哥哥定：下次进来还是自己听的那首接着听）：
+        // 先把歌和进度摆回播放器，没暂停过就自动接着播（autoplayIfNeeded），
+        // 手动暂停过就停在那首那位置，点播放接着听不从头。
+        if let (track, position) = savedResume() {
+            currentTrack = track
+            playbackPosition = position
         }
+        setupRemoteCommands()
         // 切后台 / 被电话打断时，把当前那首歌 + 播到的位置存下来（断点续播用）。
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.saveResumeState() }
@@ -211,9 +238,67 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         player?.stop()
     }
 
+    /// 激活播放音频会话（类别 .playback + setActive）。
+    /// 只设类别不激活时会话是睡着的，切页/预览视频都可能把音乐顶停。
+    private func activateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+    }
+
+    /// 被打断前是不是正在播：打断结束系统说能续时，只续这种，
+    /// 用户自己暂停过的不擅自开播。
+    private var wasPlayingBeforeInterruption = false
+
+    /// 电话/别的 App 抢音频打断：记下当时在不在播，结束能续就接着播。
+    /// 以前没接这个通知，打断后音乐就停在那儿不回来了。
+    private func observeAudioInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            Task { @MainActor in
+                guard let self,
+                      let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                switch type {
+                case .began:
+                    self.wasPlayingBeforeInterruption = self.isPlaying
+                        && !UserDefaults.standard.bool(forKey: "win97-music-user-paused")
+                    if self.isPlaying {
+                        self.player?.pause()
+                        self.streamPlayer?.pause()
+                        self.isPlaying = false
+                        self.saveResumeState()
+                    }
+                case .ended:
+                    let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                    let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                        .contains(.shouldResume)
+                    guard shouldResume, self.wasPlayingBeforeInterruption,
+                          !UserDefaults.standard.bool(forKey: "win97-music-user-paused") else { return }
+                    self.wasPlayingBeforeInterruption = false
+                    self.activateAudioSession()
+                    if let streamPlayer = self.streamPlayer {
+                        streamPlayer.play()
+                    } else {
+                        self.player?.play()
+                    }
+                    self.isPlaying = true
+                    self.startMetering()
+                    self.updateNowPlaying()
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+
     // MARK: - 播放控制
 
-    /// 进软件就自己放：只在本次启动里放一次。
+    /// 进软件就自己放：只在本次启动里放一次，由主界面进场时调，
+    /// 不挂在目录页 onAppear 上——切页/点目录按钮回页不许触发自动播
+    /// （哥哥真机手机点目录按钮就自己播放音乐）。已在播的切页只是不断，
+    /// 暂停过的切页也不开播。
     /// 先看上次有没有没播完的歌（断点续播）：有就接着从那个位置播；
     /// 上次那首播完了、或者没存下来过，就跟以前一样从第一首播。
     private var didAutoplay = false
@@ -222,7 +307,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         didAutoplay = true
         // 上次手动暂停了就记住：这次进来不自动播，点播放才播。
         guard !UserDefaults.standard.bool(forKey: "win97-music-user-paused") else { return }
-        guard player == nil || !(player?.isPlaying ?? false) else { return }
+        guard !isPlaying else { return }
         if let (track, position) = savedResume(),
            let idx = allTracks.firstIndex(where: { $0.id == track.id }) {
             playTrack(at: idx, startPosition: position)
@@ -244,20 +329,38 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     /// 暂停/续播：没播过任何歌时从第一首开始播；停掉后按的那首就从那首续播。
     func togglePlayPause() {
+        if let streamPlayer {
+            if isPlaying {
+                streamPlayer.pause(); isPlaying = false
+                UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
+                resetMeter(); stopMetering()
+            } else {
+                activateAudioSession()
+                streamPlayer.play(); isPlaying = true
+                UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
+                startMetering()
+            }
+            updateNowPlaying()
+            return
+        }
         if let player, player.isPlaying {
             player.pause()
             isPlaying = false
             UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
+            updateNowPlaying()
             resetMeter()
             stopMetering()
         } else if let player {
+            activateAudioSession()
             player.play()
             isPlaying = true
             UserDefaults.standard.set(false, forKey: "win97-music-user-paused")
+            updateNowPlaying()
             startMetering()
         } else if let current = currentTrack,
                   let idx = allTracks.firstIndex(where: { $0.id == current.id }) {
-            playTrack(at: idx)
+            // 恢复的上次那首：从记住的位置接着播，不从头。
+            playTrack(at: idx, startPosition: playbackPosition)
         } else if let first = allTracks.first {
             play(first)
         }
@@ -307,12 +410,69 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         stopMetering()
         player?.stop()
         player = nil
+        streamPlayer?.pause()
+        streamPlayer = nil
+        clearStreamObservers()
         isPlaying = false
         currentTrack = nil
         currentArtwork = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         resetMeter()
         UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
         UserDefaults.standard.removeObject(forKey: "win97-last-position")
+    }
+
+    // MARK: - 系统原生播放控制（锁屏/控制中心）
+
+    /// 播放内核是系统 AVAudioPlayer；锁屏和控制中心用系统原生控件，
+    /// 歌名/歌手/进度报给系统，播放暂停上下首走系统远程命令。
+    /// 记住暂停等原有行为不变。
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isPlaying else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isPlaying else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playNext() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPrevious() }
+            return .success
+        }
+    }
+
+    private func updateNowPlaying() {
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: playbackPosition,
+        ]
+        if track.duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = track.duration
+        } else if let duration = player?.duration, duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        if let artwork = currentArtwork {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     // MARK: - 断点续播
@@ -322,7 +482,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 切后台、被电话打断、播的时候每 5 秒都会调一次。
     func saveResumeState() {
         guard let track = currentTrack else { return }
-        let position: TimeInterval = player?.currentTime ?? 0
+        let position: TimeInterval = playbackPosition
         if track.duration > 3, position >= track.duration - 3 {
             UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
             UserDefaults.standard.removeObject(forKey: "win97-last-position")
@@ -362,26 +522,12 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         var tried = 0
         while tried < allTracks.count {
             let track = allTracks[idx]
-            if let url = url(for: track), FileManager.default.fileExists(atPath: url.path) {
-                startPlayer(with: url, track: track, startPosition: startPosition)
+            if let song = track.onlineSong {
+                startOnlinePlayer(song: song, track: track, startPosition: startPosition)
                 return
             }
-            // 配置歌还没缓存：先下载，好了再播；下不下来就跳下一首。
-            if let remote = track.remoteURL, let remoteURL = URL(string: remote),
-               let dest = url(for: track) {
-                let nextIdx = (idx + 1) % allTracks.count
-                Task { [weak self] in
-                    guard let self else { return }
-                    if let (tmp, response) = try? await URLSession.shared.download(from: remoteURL),
-                       (response as? HTTPURLResponse)?.statusCode == 200 {
-                        try? FileManager.default.removeItem(at: dest)
-                        if (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil {
-                            self.startPlayer(with: dest, track: track, startPosition: startPosition)
-                            return
-                        }
-                    }
-                    if self.allTracks.count > 1 { self.playTrack(at: nextIdx) } else { self.stop() }
-                }
+            if let url = url(for: track), FileManager.default.fileExists(atPath: url.path) {
+                startPlayer(with: url, track: track, startPosition: startPosition)
                 return
             }
             idx = (idx + 1) % allTracks.count
@@ -395,6 +541,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     private func startPlayer(with url: URL, track: PlaylistTrack, startPosition: TimeInterval = 0) {
         stopMetering()
         resetMeter()
+        streamPlayer?.pause(); streamPlayer = nil
+        clearStreamObservers()
         player?.stop()
         guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
             stop()
@@ -403,6 +551,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         newPlayer.isMeteringEnabled = true
         newPlayer.volume = Float(volume)
         newPlayer.delegate = self
+        activateAudioSession()
         newPlayer.prepareToPlay()
         if startPosition > 0 {
             newPlayer.currentTime = startPosition
@@ -410,9 +559,108 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         newPlayer.play()
         player = newPlayer
         currentTrack = track
+        consecutiveOnlineFailures = 0
         isPlaying = true
+        updateNowPlaying()
         loadArtwork(for: track, fileURL: url)
         startMetering()
+    }
+
+    /// 播放失败提示：显示三秒自动消失，连着失败就重新计时。
+    private func showPlaybackNotice(_ message: String) {
+        playbackNoticeTask?.cancel()
+        playbackNotice = message
+        playbackNoticeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.playbackNotice = ""
+        }
+    }
+
+    /// 清掉在线流的结束/失败监听（换歌、停歌、失败时都走这里）。
+    private func clearStreamObservers() {
+        if let streamEndObserver { NotificationCenter.default.removeObserver(streamEndObserver) }
+        streamEndObserver = nil
+        if let streamFailedObserver { NotificationCenter.default.removeObserver(streamFailedObserver) }
+        streamFailedObserver = nil
+        streamStatusObservation?.invalidate()
+        streamStatusObservation = nil
+    }
+
+    /// 在线流播放失败：停下 isPlaying 并明说，别无声假装在播。
+    /// 当前歌保留，点播放会重新拿地址再试。
+    private func handleStreamFailure(trackID: String) {
+        guard currentTrack?.id == trackID, streamPlayer != nil else { return }
+        streamPlayer?.pause()
+        streamPlayer = nil
+        clearStreamObservers()
+        isPlaying = false
+        resetMeter(); stopMetering()
+        showPlaybackNotice("这首暂时放不了，换一首试试")
+        updateNowPlaying()
+    }
+
+    /// 在线收听：每次点播重新拿播放地址（地址会过期），边下边播不存文件。
+    private func startOnlinePlayer(song: FoundSong, track: PlaylistTrack, startPosition: TimeInterval = 0) {
+        stopMetering(); resetMeter()
+        player?.stop(); player = nil
+        streamPlayer?.pause(); streamPlayer = nil
+        clearStreamObservers()
+        currentTrack = track
+        playbackPosition = startPosition
+        Task { [weak self] in
+            // 只播这一首：拿不到地址就提示并下一首，绝不换同名别的版顶替
+            // （build68 哥哥真机：搜出来和唱的不一样，就是换歌顶替闹的）。
+            let (remote, likelyMember) = await OnlineSongFinder.playbackURL(for: song)
+            guard let self, self.currentTrack?.id == track.id else { return }
+            guard let remote else {
+                self.isPlaying = false
+                self.showPlaybackNotice(likelyMember
+                    ? "这首要会员，暂时放不了，换一首试试"
+                    : "这首暂时放不了，换一首试试")
+                self.consecutiveOnlineFailures += 1
+                if self.allTracks.count > 1,
+                   self.consecutiveOnlineFailures < self.allTracks.count {
+                    self.playNext()
+                } else {
+                    self.updateNowPlaying()
+                }
+                return
+            }
+            let asset = AVURLAsset(url: remote, options: [
+                "AVURLAssetHTTPHeaderFieldsKey": OnlineSongFinder.streamHeaders(for: remote),
+            ])
+            let item = AVPlayerItem(asset: asset)
+            let stream = AVPlayer(playerItem: item)
+            stream.volume = Float(self.volume)
+            self.streamPlayer = stream
+            self.clearStreamObservers()
+            self.streamEndObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.playNext() }
+            }
+            // 播放失败要停下并明说：item 状态变 failed、或播到一半断了，
+            // 都别让 isPlaying 假装还在播。
+            self.streamFailedObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleStreamFailure(trackID: track.id) }
+            }
+            self.streamStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                Task { @MainActor in self?.handleStreamFailure(trackID: track.id) }
+            }
+            if startPosition > 0 {
+                await stream.seek(to: CMTime(seconds: startPosition, preferredTimescale: 600))
+            }
+            guard self.currentTrack?.id == track.id, self.streamPlayer === stream else { return }
+            self.activateAudioSession()
+            stream.play()
+            self.consecutiveOnlineFailures = 0
+            self.isPlaying = true
+            self.currentArtwork = nil
+            self.updateNowPlaying()
+            self.startMetering()
+        }
     }
 
     /// 一首歌播完了（系统回调，比轮询 currentTime 靠谱）：播完就按当前模式走下一首，
@@ -422,11 +670,10 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         Task { @MainActor in self.playNext() }
     }
 
-    /// 读专辑封面：先读音频文件里自带的（本地歌多半有），没有再按封面地址下。
+    /// 读专辑封面：读音频文件里自带的（本地歌多半有）。
     /// 后台读，不卡播放；读回来时歌已经切走就丢掉，不串封面。
     private func loadArtwork(for track: PlaylistTrack, fileURL: URL) {
         currentArtwork = nil
-        let artworkURL = track.artworkURL.flatMap(URL.init(string:))
         Task { [weak self] in
             var image: UIImage?
             let asset = AVURLAsset(url: fileURL)
@@ -438,22 +685,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                     }
                 }
             }
-            if image == nil, let artworkURL,
-               let (data, response) = try? await URLSession.shared.data(from: artworkURL),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
-                image = UIImage(data: data)
-            }
             guard let self, self.currentTrack?.id == track.id else { return }
             self.currentArtwork = image
         }
     }
 
-    /// 一首歌的音频文件地址：配置歌走缓存，本地歌走 Documents/LocalMusic/。
+    /// 本地歌的音频文件地址：Documents/LocalMusic/。
     private func url(for track: PlaylistTrack) -> URL? {
-        if track.remoteURL != nil {
-            return remoteMusicDir.appendingPathComponent(track.fileName)
-        }
-        return localMusicDir.appendingPathComponent(track.fileName)
+        localMusicDir.appendingPathComponent(track.fileName)
     }
 
     // MARK: - 音量表（音乐按钮跳动 + 播完自动下一首 + 断点续播存盘）
@@ -486,6 +725,17 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 这里不再轮询 currentTime 去猜播没播完——轮询不准，播完会漏跳、播一首就停。
     /// 播着的时候每 5 秒存一次断点。
     private func updateMeter() {
+        if let streamPlayer {
+            guard isPlaying else { resetMeter(); stopMetering(); return }
+            let pos = CMTimeGetSeconds(streamPlayer.currentTime())
+            if pos.isFinite, abs(pos - playbackPosition) > 0.25 { playbackPosition = pos }
+            // 在线流读不到电平：律动轻轻起伏，按钮不装死。
+            wavePhase += 0.3
+            groove = 0.45 + 0.25 * sin(wavePhase)
+            level = groove
+            maybeSaveResume()
+            return
+        }
         guard let player else {
             resetMeter()
             return
@@ -671,9 +921,69 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         return "已加进歌单。"
     }
 
+
+    // MARK: - 在线歌（搜歌添加，在线收听不下载）
+
+    private var onlineIndexURL: URL { localMusicDir.appendingPathComponent("online-index.json") }
+    private var onlineRecords: [OnlineTrackRecord] = []
+
+    private func refreshOnlineTracks() {
+        onlineTracks = onlineRecords.map {
+            PlaylistTrack(id: $0.id, title: $0.song.title,
+                          artist: $0.song.artist.isEmpty ? "在线歌曲" : $0.song.artist,
+                          duration: $0.song.duration, fileName: "", isLocal: false,
+                          sha256: "", onlineSong: $0.song)
+        }
+    }
+
+    private func loadOnlineTracks() {
+        guard let data = try? Data(contentsOf: onlineIndexURL),
+              let records = try? JSONDecoder().decode([OnlineTrackRecord].self, from: data) else {
+            onlineRecords = []; onlineTracks = []; return
+        }
+        onlineRecords = records
+        refreshOnlineTracks()
+    }
+
+    private func saveOnlineIndex() {
+        guard let data = try? JSONEncoder().encode(onlineRecords) else { return }
+        try? data.write(to: onlineIndexURL, options: .atomic)
+    }
+
+    /// 点添加 = 加进歌单在线收听：先确认拿得到播放地址，存把柄进歌单，
+    /// 点播时在线播。不下载音频文件、不放服务器。加好自动播这首。
+    func addSearchedSong(_ song: FoundSong) async -> String {
+        if onlineTracks.contains(where: { $0.title == song.title && $0.artist == song.artist }) {
+            return "这首已经在歌单里了。"
+        }
+        // 只确认这一首能播才加：确属会员才报会员，其余报暂时放不了，
+        // 不换别的版顶替。
+        let (remote, likelyMember) = await OnlineSongFinder.playbackURL(for: song)
+        guard remote != nil else {
+            return likelyMember
+                ? "这首要会员，添加不了，换一首试试"
+                : "这首暂时放不了，换一首试试。"
+        }
+        let record = OnlineTrackRecord(id: "online-\(song.id)", song: song)
+        onlineRecords.append(record)
+        saveOnlineIndex()
+        refreshOnlineTracks()
+        if let track = onlineTracks.first(where: { $0.id == record.id }) {
+            play(track)
+        }
+        return "已加进歌单，在线播放。"
+    }
+
     /// 左滑删一首本地歌：从歌单里拿掉，文件也从 Documents/LocalMusic/ 里删掉；
-    /// 正在播的那首被删了就停掉（点别的歌再播）。配置歌不让删。
+    /// 正在播的那首被删了就停掉（点别的歌再播）。
     func removeLocalSong(_ track: PlaylistTrack) {
+        if track.isOnline {
+            if currentTrack?.id == track.id { stop() }
+            onlineRecords.removeAll { $0.id == track.id }
+            saveOnlineIndex()
+            refreshOnlineTracks()
+            return
+        }
         guard track.isLocal else { return }
         if currentTrack?.id == track.id { stop() }
         if let record = localRecords.first(where: { $0.id == track.id }) {
@@ -686,16 +996,392 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
 }
 
+
+// MARK: - 搜歌添加（用户自己搜、在线收听，不下载不经过服务器）
+
+/// 搜到的一首歌：点添加加进歌单在线收听，不下载文件。
+struct FoundSong: Identifiable, Equatable, Codable {
+    let id: String
+    var title: String
+    var artist: String
+    var duration: TimeInterval
+    /// 拿播放地址用的把柄（两条搜歌路各用各的，哪个有值用哪个）。
+    var fileHash: String = ""
+    var albumID: String = ""
+    var mixID: String = ""
+    var netID: Int64 = 0
+    /// 平台代码：kg 酷狗 / wy 网易 / tx QQ / kw 酷我 / mg 咪咕。
+    var source: String = ""
+    /// 平台歌曲把柄：tx/kw/mg 的 songmid（kw 是 rid，mg 是 copyrightId）。
+    var songmid: String = ""
+    var mediaMid: String = ""
+    var songId: Int64 = 0
+    var copyrightId: String = ""
+    var albumName: String = ""
+    var img: String = ""
+    /// 自定义音源脚本按这个平台代码拿地址；老歌单没存平台时按把柄推。
+    var sourceCode: String {
+        if !source.isEmpty { return source }
+        if !fileHash.isEmpty { return "kg" }
+        if netID > 0 { return "wy" }
+        return ""
+    }
+    var durationText: String {
+        guard duration > 0 else { return "–:––" }
+        let total = Int(duration.rounded())
+        return "\(total / 60):\(String(format: "%02d", total % 60))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, duration, fileHash, albumID, mixID, netID
+        case source, songmid, mediaMid, songId, copyrightId, albumName, img
+    }
+
+    init(id: String, title: String, artist: String, duration: TimeInterval,
+         fileHash: String = "", albumID: String = "", mixID: String = "", netID: Int64 = 0,
+         source: String = "", songmid: String = "", mediaMid: String = "",
+         songId: Int64 = 0, copyrightId: String = "", albumName: String = "", img: String = "") {
+        self.id = id; self.title = title; self.artist = artist; self.duration = duration
+        self.fileHash = fileHash; self.albumID = albumID; self.mixID = mixID; self.netID = netID
+        self.source = source; self.songmid = songmid; self.mediaMid = mediaMid
+        self.songId = songId; self.copyrightId = copyrightId
+        self.albumName = albumName; self.img = img
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        artist = try c.decode(String.self, forKey: .artist)
+        duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration) ?? 0
+        fileHash = try c.decodeIfPresent(String.self, forKey: .fileHash) ?? ""
+        albumID = try c.decodeIfPresent(String.self, forKey: .albumID) ?? ""
+        mixID = try c.decodeIfPresent(String.self, forKey: .mixID) ?? ""
+        netID = try c.decodeIfPresent(Int64.self, forKey: .netID) ?? 0
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
+        songmid = try c.decodeIfPresent(String.self, forKey: .songmid) ?? ""
+        mediaMid = try c.decodeIfPresent(String.self, forKey: .mediaMid) ?? ""
+        songId = try c.decodeIfPresent(Int64.self, forKey: .songId) ?? 0
+        copyrightId = try c.decodeIfPresent(String.self, forKey: .copyrightId) ?? ""
+        albumName = try c.decodeIfPresent(String.self, forKey: .albumName) ?? ""
+        img = try c.decodeIfPresent(String.self, forKey: .img) ?? ""
+    }
+}
+
+/// 在线搜歌：五平台只搜歌曲信息（歌名/歌手/时长/平台把柄），
+/// 拿播放地址只走落雪音源脚本这一条路，官方取流通道已删
+/// （哥哥真机：基本放不了、搜出来和唱的不一样）。
+/// 在线收听，不下载文件、不放服务器；拿不到地址界面明说换一首，
+/// 绝不换同名别的版顶替。
+enum OnlineSongFinder {
+    private static let browserUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    private static let pcUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+    private static func str(_ value: Any?) -> String {
+        if let s = value as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let n = value as? NSNumber { return n.stringValue }
+        return ""
+    }
+
+    private static func json(_ request: URLRequest) async -> Any? {
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+
+    private static func request(_ urlText: String, params: [String: String],
+                                headers: [String: String] = [:]) -> URLRequest? {
+        guard var comps = URLComponents(string: urlText) else { return nil }
+        comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = comps.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue(pcUA, forHTTPHeaderField: "User-Agent")
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        return request
+    }
+
+    // MARK: 搜歌（五平台并行，只拿歌曲信息）
+
+    static func search(_ keyword: String) async -> [FoundSong] {
+        let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return [] }
+        async let wy = searchWy(kw)
+        async let tx = searchTx(kw)
+        async let kwSongs = searchKw(kw)
+        async let kg = searchKg(kw)
+        async let mg = searchMg(kw)
+        let groups = await [wy, tx, kwSongs, kg, mg]
+        // 按平台轮着排：每平台第一条都在前面，哥哥点哪条播哪条对版。
+        var out: [FoundSong] = []
+        var seen = Set<String>()
+        for index in 0..<10 {
+            for group in groups where index < group.count {
+                let song = group[index]
+                if seen.insert(song.id).inserted { out.append(song) }
+            }
+        }
+        return out
+    }
+
+    private static func searchWy(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://music.163.com/api/cloudsearch/pc",
+                params: ["s": keyword, "type": "1", "offset": "0", "limit": "10"],
+                headers: ["Referer": "https://music.163.com/"]),
+              let obj = await json(request) as? [String: Any],
+              let songs = (obj["result"] as? [String: Any])?["songs"] as? [[String: Any]]
+        else { return [] }
+        return songs.compactMap { row in
+            let title = str(row["name"])
+            let id = (row["id"] as? NSNumber)?.int64Value ?? 0
+            guard !title.isEmpty, id > 0 else { return nil }
+            let artists = ((row["ar"] as? [[String: Any]]) ?? (row["artists"] as? [[String: Any]]) ?? [])
+                .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
+                .joined(separator: " / ")
+            let ms = (row["dt"] as? NSNumber)?.doubleValue ?? (row["duration"] as? NSNumber)?.doubleValue ?? 0
+            return FoundSong(id: "wy-\(id)", title: title, artist: artists,
+                             duration: ms > 1000 ? ms / 1000 : ms, netID: id, source: "wy",
+                             songmid: "\(id)",
+                             albumName: str((row["al"] as? [String: Any])?["name"]))
+        }
+    }
+
+    private static func searchTx(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
+                params: ["aggr": "1", "cr": "1", "flag_qc": "0", "p": "1", "n": "10",
+                         "w": keyword, "format": "json"],
+                headers: ["Referer": "https://y.qq.com/"]),
+              let obj = await json(request) as? [String: Any],
+              let list = ((obj["data"] as? [String: Any])?["song"] as? [String: Any])?["list"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songname"])
+            let mid = str(row["songmid"])
+            guard !title.isEmpty, !mid.isEmpty else { return nil }
+            let artists = ((row["singer"] as? [[String: Any]]) ?? [])
+                .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
+                .joined(separator: " / ")
+            return FoundSong(id: "tx-\(mid)", title: title, artist: artists,
+                             duration: (row["interval"] as? NSNumber)?.doubleValue ?? 0,
+                             source: "tx", songmid: mid,
+                             mediaMid: str(row["media_mid"] ?? row["strMediaMid"]),
+                             songId: (row["songid"] as? NSNumber)?.int64Value ?? 0,
+                             albumName: str(row["albumname"]))
+        }
+    }
+
+    private static func searchKw(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://search.kuwo.cn/r.s",
+                params: ["client": "kt", "all": keyword, "pn": "0", "rn": "10",
+                         "uid": "794762570", "ver": "kwplayer_ar_9.2.2.1", "vipver": "1",
+                         "show_copyright_off": "1", "newver": "1", "ft": "music",
+                         "cluster": "0", "strategy": "2012", "encoding": "utf8",
+                         "rformat": "json", "vermerge": "1", "mobi": "1", "issubtitle": "1"],
+                headers: ["User-Agent": "okhttp/3.10.0"]),
+              let obj = await json(request) as? [String: Any],
+              let list = obj["abslist"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["SONGNAME"])
+            let rid = str(row["MUSICRID"]).replacingOccurrences(of: "MUSIC_", with: "")
+            guard !title.isEmpty, !rid.isEmpty else { return nil }
+            return FoundSong(id: "kw-\(rid)", title: title, artist: str(row["ARTIST"]),
+                             duration: Double(str(row["DURATION"])) ?? 0,
+                             source: "kw", songmid: rid, albumName: str(row["ALBUM"]))
+        }
+    }
+
+    private static func searchKg(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://mobilecdn.kugou.com/api/v3/search/song",
+                params: ["format": "json", "keyword": keyword, "page": "1",
+                         "pagesize": "10", "showtype": "1"]),
+              let obj = await json(request) as? [String: Any],
+              let list = (obj["data"] as? [String: Any])?["info"] as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songname"])
+            let hash = str(row["hash"])
+            guard !title.isEmpty, !hash.isEmpty else { return nil }
+            return FoundSong(id: "kg-\(hash)", title: title, artist: str(row["singername"]),
+                             duration: (row["duration"] as? NSNumber)?.doubleValue ?? 0,
+                             fileHash: hash, mixID: str(row["album_audio_id"]),
+                             source: "kg", albumName: str(row["album_name"]))
+        }
+    }
+
+    private static func searchMg(_ keyword: String) async -> [FoundSong] {
+        guard let request = request("https://app.u.nf.migu.cn/pc/resource/song/item/search/v1.0",
+                params: ["text": keyword, "pageNo": "1", "pageSize": "10"],
+                headers: ["appid": "h5", "channel": "014X031", "subchannel": "014X031",
+                          "platform": "H5", "ua": "Android_migu", "version": "6.8.8",
+                          "Referer": "https://music.migu.cn/"]),
+              let list = await json(request) as? [[String: Any]]
+        else { return [] }
+        return list.compactMap { row in
+            let title = str(row["songName"])
+            let copyrightId = str(row["copyrightId"])
+            guard !title.isEmpty, !copyrightId.isEmpty else { return nil }
+            let artists = ((row["singerList"] as? [[String: Any]]) ?? [])
+                .compactMap { str($0["name"]).isEmpty ? nil : str($0["name"]) }
+                .joined(separator: " / ")
+            return FoundSong(id: "mg-\(copyrightId)", title: title, artist: artists,
+                             duration: (row["duration"] as? NSNumber)?.doubleValue ?? 0,
+                             source: "mg", songmid: copyrightId,
+                             songId: Int64(str(row["songId"])) ?? 0,
+                             copyrightId: copyrightId, albumName: str(row["album"]))
+        }
+    }
+
+    // MARK: 拿播放地址（只走落雪音源）
+
+    /// 拿一首歌的完整播放地址；拿不到返回 nil 并分清是不是会员问题，
+    /// 界面照这个明说（会员才报会员，其余报暂时放不了）。
+    static func playbackURL(for song: FoundSong) async -> (url: URL?, likelyMember: Bool) {
+        let outcome = await CustomSongSource.shared.playbackURL(for: song) { candidate in
+            await verifyStream(candidate, expectedDuration: song.duration)
+        }
+        return (outcome.url, outcome.failure == .member)
+    }
+
+    /// 在线流请求头：Referer 只给网易域名带，其他平台不带
+    /// （全平台都带网易 Referer 个别 CDN 会拒）。
+    static func streamHeaders(for url: URL) -> [String: String] {
+        var headers = ["User-Agent": browserUA]
+        let host = url.host?.lowercased() ?? ""
+        if host.hasSuffix("music.126.net") || host.hasSuffix("music.163.com") {
+            headers["Referer"] = "https://music.163.com/"
+        }
+        return headers
+    }
+
+    /// 验播放地址真能出声且是对版整首：只看响应头就取消下载，
+    /// 不把整首下完。查三样：状态/Content-Type、总大小下限、
+    /// 能拿到时长就与搜出时长比对（差 8 秒以上是不对版，换下一档）。
+    /// 总大小下限按时长×6000 字节（约 48kbps）：128k 整首约每秒
+    /// 16000 字节、64k 低码率约 8000，试听片段/残缺文件远低于下限，
+    /// 不误杀低码率整首。拿不到总大小/时长就不靠这两项拦。
+    private static func verifyStream(_ url: URL, expectedDuration: TimeInterval) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
+        for (field, value) in streamHeaders(for: url) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        guard let http = await StreamHeadProbe.head(request),
+              [200, 206].contains(http.statusCode) else { return false }
+        let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if type.contains("text/html") || type.contains("application/json") { return false }
+        if expectedDuration > 0, let total = totalSize(of: http),
+           Double(total) < expectedDuration * 6000 {
+            return false
+        }
+        if expectedDuration > 0,
+           let actual = await streamDuration(url),
+           abs(actual - expectedDuration) > 8 {
+            return false
+        }
+        return true
+    }
+
+    /// 响应头里的文件总大小：206 看 Content-Range 的总数，
+    /// 200 看 Content-Length；都拿不到返回 nil。
+    private static func totalSize(of http: HTTPURLResponse) -> Int64? {
+        if let range = http.value(forHTTPHeaderField: "Content-Range"),
+           let totalText = range.split(separator: "/").last,
+           let total = Int64(totalText.trimmingCharacters(in: .whitespaces)), total > 0 {
+            return total
+        }
+        if http.statusCode == 200, http.expectedContentLength > 0 {
+            return http.expectedContentLength
+        }
+        return nil
+    }
+
+    /// 读流的真实时长（最多等 4 秒）：读不到/超时返回 nil，
+    /// 调用方不靠时长拦，只靠总大小下限。
+    private static func streamDuration(_ url: URL) async -> TimeInterval? {
+        let asset = AVURLAsset(url: url, options: [
+            "AVURLAssetHTTPHeaderFieldsKey": streamHeaders(for: url),
+        ])
+        return await withTaskGroup(of: TimeInterval?.self) { group in
+            group.addTask {
+                guard let duration = try? await asset.load(.duration) else { return nil }
+                let seconds = CMTimeGetSeconds(duration)
+                return seconds.isFinite && seconds > 0 ? seconds : nil
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+}
+
+/// 只拿响应头的探针：头一到就取消任务，不下载音频本体
+/// （服务器忽略 Range 时也不会把整首下完）。
+private final class StreamHeadProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
+    private let lock = NSLock()
+    private var finished = false
+
+    static func head(_ request: URLRequest) async -> HTTPURLResponse? {
+        let probe = StreamHeadProbe()
+        let session = URLSession(configuration: .ephemeral, delegate: probe, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return await withCheckedContinuation { continuation in
+            probe.continuation = continuation
+            session.dataTask(with: request).resume()
+        }
+    }
+
+    private func finish(_ response: HTTPURLResponse?) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        finished = true
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(returning: response)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        finish(response as? HTTPURLResponse)
+        completionHandler(.cancel)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didCompleteWithError error: Error?) {
+        finish(nil)
+    }
+}
+
 // MARK: - 歌单（点音乐按钮弹出来的 sheet）
 
 /// 歌单：第一个正在播放卡里带播放控制（循环播放 / 上一曲 / 暂停 / 下一曲），下面是歌单
-/// （配置歌 + 本地歌合一组，本地歌左滑能删、配置歌不给删）、
+/// （只留用户自己添加的在线歌和本地歌，都能左滑删）、
 /// 添加本地歌曲、音量滑块（默认 10%，每次进 App 都回到 10%）。
 struct CatalogPlaylistView: View {
     @ObservedObject var player: CatalogMusicPlayer
     @Environment(\.dismiss) private var dismiss
     @State private var showingAudioPicker = false
     @State private var addMessage = ""
+    @State private var searchText = ""
+    @State private var foundSongs: [FoundSong] = []
+    @State private var searching = false
+    @State private var addingID = ""
+    @State private var searchMessage = ""
+    /// 会员歌添加不了的三秒提示（哥哥定：提示三秒自动消失，不占地方）。
+    @State private var toastMessage = ""
+    @State private var toastTask: Task<Void, Never>?
+    @State private var sourceLink = ""
+    @State private var sourceMessage = ""
+    @State private var sourceMeta: CustomSongSource.Meta?
+    @State private var showingSourcePicker = false
 
     var body: some View {
         NavigationStack {
@@ -705,26 +1391,151 @@ struct CatalogPlaylistView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
                 }
-                // 歌单：配置歌在前，本地歌在后，合在一组里；
-                // 本地歌下面那行小字还标“本地歌曲”，能认出来。
-                // 左滑删除只给本地歌：配置歌不给删。
+                // 歌单只留用户自己添加的：本地歌和搜歌添加的在线歌，合在一组里；
+                // 默认歌不再放。左滑都能删，本地歌文件也一起删。
                 Section("歌单") {
+                    if player.allTracks.isEmpty {
+                        Text("还没有歌，搜一首添加，或添加本地歌曲。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                    }
                     ForEach(player.allTracks) { track in
-                        if !track.isLocal {
-                            trackRow(track)
-                        } else {
-                            trackRow(track)
-                                // 左滑删除：往左一滑出红色的“删除”，点一下（或滑到底）就删掉，
-                                // 文件也一起删；删光了本地歌，这组里就只剩配置歌。
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        player.removeLocalSong(track)
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
-                                    }
+                        trackRow(track)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    player.removeLocalSong(track)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
                                 }
+                            }
+                    }
+                }
+
+                // 搜歌添加：用户自己搜歌，点添加进歌单在线播放，不下载不上传服务器。
+                Section {
+                    HStack(spacing: 10) {
+                        TextField("搜歌名或歌手", text: $searchText)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.search)
+                            .onSubmit { runSearch() }
+                        if searching {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("搜索") { runSearch() }
+                                .font(.subheadline.weight(.medium))
+                                .disabled(searchText.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                     }
+                    .padding(.vertical, 4)
+                    if !foundSongs.isEmpty {
+                        Button {
+                            foundSongs = []; searchText = ""; searchMessage = ""
+                        } label: {
+                            Label("关闭搜索结果", systemImage: "xmark.circle.fill")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    ForEach(foundSongs) { song in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(song.title).font(.subheadline).lineLimit(1)
+                                Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Text(song.durationText).font(.caption).foregroundStyle(.secondary)
+                            if addingID == song.id {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button {
+                                    addingID = song.id
+                                    searchMessage = "正在添加《\(song.title)》，在线收听…"
+                                    Task {
+                                        let result = await player.addSearchedSong(song)
+                                        addingID = ""
+                                        if result.contains("会员") {
+                                            searchMessage = ""
+                                            showToast("这首要会员，添加不了，换一首试试")
+                                        } else {
+                                            searchMessage = result
+                                        }
+                                    }
+                                } label: {
+                                    Label("添加", systemImage: "plus.circle.fill")
+                                        .font(.subheadline.weight(.medium))
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(!addingID.isEmpty)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    if !searchMessage.isEmpty {
+                        Text(searchMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("搜歌添加")
+                }
+                // 音源：默认落雪整合脚本运行时拉取；用户也能自己导入脚本
+                // （链接或文件）顶掉默认的，存本机，在线听不放服务器。
+                Section {
+                    if let meta = sourceMeta {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(meta.name).font(.subheadline).lineLimit(1)
+                                Text("已导入 · 支持 \(meta.platforms.joined(separator: "/"))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("移除") {
+                                Task {
+                                    sourceMessage = await CustomSongSource.shared.remove()
+                                    sourceMeta = nil
+                                }
+                            }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.vertical, 2)
+                    } else {
+                        Text("默认用落雪音源在线听。也可以导入自己的音源脚本顶掉默认的。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        TextField("粘贴音源脚本链接", text: $sourceLink)
+                            .textFieldStyle(.plain)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                        Button("导入") {
+                            let link = sourceLink
+                            sourceMessage = "正在导入音源…"
+                            Task {
+                                sourceMessage = await CustomSongSource.shared.importFromLink(link)
+                                sourceMeta = CustomSongSource.shared.currentMeta()
+                                if sourceMeta != nil { sourceLink = "" }
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .buttonStyle(.borderless)
+                        .disabled(sourceLink.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    .padding(.vertical, 4)
+                    Button {
+                        showingSourcePicker = true
+                    } label: {
+                        Label("从文件导入音源脚本", systemImage: "doc.badge.plus")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    if !sourceMessage.isEmpty {
+                        Text(sourceMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("音源")
                 }
                 Section {
                     Button {
@@ -744,27 +1555,23 @@ struct CatalogPlaylistView: View {
                             .listRowBackground(Color.clear)
                     }
                 }
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "speaker.fill")
-                            .foregroundStyle(.secondary)
-                        Slider(value: $player.volume, in: 0...1)
-                        Image(systemName: "speaker.wave.3.fill")
-                            .foregroundStyle(.secondary)
-                        Text("\(Int(player.volume * 100))%")
-                            .font(.caption)
-                            .frame(width: 36, alignment: .trailing)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Color.clear)
-                } header: {
-                    Text("音量")
-                } footer: {
-                    Text("每次进 App 默认回到 10%。")
-                }
             }
             // 液态玻璃：列表底色去掉，整张 sheet 透出后边的目录。
             .scrollContentBackground(.hidden)
+            .overlay(alignment: .bottom) {
+                if !toastMessage.isEmpty || !player.playbackNotice.isEmpty {
+                    Text(toastMessage.isEmpty ? player.playbackNotice : toastMessage)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(.black.opacity(0.72), in: Capsule())
+                        .padding(.bottom, 28)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: toastMessage)
+            .animation(.easeInOut(duration: 0.25), value: player.playbackNotice)
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("歌单")
             .navigationBarTitleDisplayMode(.inline)
@@ -780,12 +1587,49 @@ struct CatalogPlaylistView: View {
                 DocumentPicker(contentTypes: [.audio]) { url in
                     Task { addMessage = await player.addLocalSong(from: url) }
                 }
-            }        }
+            }
+            .sheet(isPresented: $showingSourcePicker) {
+                DocumentPicker(contentTypes: [.data, .text]) { url in
+                    sourceMessage = "正在导入音源…"
+                    Task {
+                        sourceMessage = await CustomSongSource.shared.importFromFile(url)
+                        sourceMeta = CustomSongSource.shared.currentMeta()
+                    }
+                }
+            }
+            .onAppear { sourceMeta = CustomSongSource.shared.currentMeta() }        }
         // 拉大档不用 .large：系统到大档会把玻璃底换成不透明黑。
         // 停在 92% 高度，拉大了还是半透明玻璃，透出后边的目录。
         .presentationDetents([.medium, .fraction(0.92)])
         .presentationDragIndicator(.visible)
         .modifier(SheetGlassBackground())
+    }
+
+
+    /// 三秒提示：显示后三秒自动消失；连点就重新计时。
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            toastMessage = ""
+        }
+    }
+
+    private func runSearch() {
+        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty, !searching else { return }
+        searching = true
+        searchMessage = ""
+        Task {
+            let results = await OnlineSongFinder.search(kw)
+            foundSongs = results
+            searching = false
+            if results.isEmpty {
+                searchMessage = "没搜到，换个歌名或歌手试试。"
+            }
+        }
     }
 
     /// 歌单里的一行：歌名+歌手+时长；正在播的那首右边有个蓝色声波，
@@ -799,7 +1643,7 @@ struct CatalogPlaylistView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.subheadline)
-                    Text(track.artist)
+                    Text(track.isOnline ? "\(track.artist) · 在线" : track.artist)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -811,16 +1655,20 @@ struct CatalogPlaylistView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            // 整行都能点：空白处、时长、歌手那片都算，不只点歌名。
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PolishPressStyle())
         .listRowBackground(player.currentTrack?.id == track.id
-                           ? ThemeManager.shared.accentColor.opacity(0.16) : Color.clear)
+                           ? Color.primary.opacity(0.08) : Color.clear)
         .accessibilityLabel("\(track.title)，\(track.artist)\(player.currentTrack?.id == track.id ? "，正在播放" : "")")
     }
 
     /// 播放控制：四个按钮并排——播放模式（只留图标：循环/单曲循环/随机，
     /// 点一下换一种，图标会变）、上一曲、暂停/续播、下一曲；
-    /// 对整个歌单都起作用（配置歌 + 本地歌），放在正在播放卡里。
+    /// 对整个歌单都起作用（在线歌 + 本地歌），放在正在播放卡里。
     /// 上一曲箭头朝左、字在右；下一曲字在左、箭头朝右，别画反。
     /// 暂停键夹在上一曲和下一曲中间：播着显示暂停、停了显示播放。
     private var playbackControls: some View {
@@ -830,7 +1678,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: player.playMode.icon)
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.7))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -842,6 +1690,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())
             }
@@ -851,11 +1700,10 @@ struct CatalogPlaylistView: View {
                 player.togglePlayPause()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 58, height: 58)
-                    .background(ThemeManager.shared.accentGradient, in: Circle())
-                    .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 12, y: 5)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PolishPressStyle())
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
@@ -864,6 +1712,7 @@ struct CatalogPlaylistView: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(Color.primary)
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())
             }
@@ -889,26 +1738,17 @@ struct CatalogPlaylistView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 64, height: 64)
-                            .clipShape(Circle())
-                        Circle().stroke(.white.opacity(0.35), lineWidth: 1)
-                        Circle().fill(.black.opacity(0.55)).frame(width: 14, height: 14)
-                        Circle().stroke(.white.opacity(0.5), lineWidth: 1).frame(width: 14, height: 14)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
-                        Circle()
-                            .fill(ThemeManager.shared.accentGradient)
-                        Circle().fill(.black.opacity(0.35)).frame(width: 22, height: 22)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.ultraThinMaterial)
                         Image(systemName: "music.note")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                            .scaleEffect(1 + player.groove * 0.1 + player.beatPulse * 0.05)
-                            .offset(y: -(player.groove * 2 + player.beatPulse))
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 64, height: 64)
-                .shadow(color: ThemeManager.shared.accentColor.opacity(0.45), radius: 14, y: 6)
-                // 暂停停在当前角度不跳回正位，续播接着转。
-                .rotationEffect(.degrees(player.playbackPosition * 18))
-                .animation(.linear(duration: 0.3), value: player.playbackPosition)
+                
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track?.title ?? "还没播放")
                         .font(.headline).lineLimit(1)
@@ -917,48 +1757,14 @@ struct CatalogPlaylistView: View {
                 }
                 Spacer()
             }
-            // 彩色频率波形（照哥哥发的视频）：整排细条从左到右走彩虹色，
-            // 大多是小点，左边一簇高条上下对称跳，强拍冲得高、弱段落回小点；
-            // 高度跟真实电平律动量和鼓点走，每根错开相位，停歌回一排暗小点。
-            GeometryReader { geo in
-                let count = max(24, Int(geo.size.width / 5.5))
-                HStack(alignment: .center, spacing: 3) {
-                    ForEach(0..<count, id: \.self) { i in
-                        let frac = Double(i) / Double(max(count - 1, 1))
-                        // 主峰在左侧约两成处（视频里高条就在那），另两个小峰在中右。
-                        let mainPeak = exp(-pow((frac - 0.20) / 0.045, 2))
-                        let midPeak = exp(-pow((frac - 0.55) / 0.06, 2)) * 0.35
-                        let sidePeak = exp(-pow((frac - 0.82) / 0.05, 2)) * 0.22
-                        let envelope = mainPeak + midPeak + sidePeak
-                        // 每根自己的相位和伪随机系数，跳起来不整齐划一。
-                        let hash = abs(sin(Double(i) * 12.9898) * 43758.5453)
-                            .truncatingRemainder(dividingBy: 1)
-                        let sway = 0.55 + 0.45 * sin(player.wavePhase * 1.4
-                            + Double(i) * 0.85 + hash * 6.28)
-                        let drive = player.isPlaying
-                            ? 0.15 + player.groove * 0.55 + player.beatPulse * 0.55
-                            : 0
-                        let wave = min(1, envelope * drive * sway
-                            + (player.isPlaying ? hash * player.groove * 0.10 : 0))
-                        Capsule()
-                            .fill(Color(hue: (frac * 1.55).truncatingRemainder(dividingBy: 1),
-                                        saturation: 0.75,
-                                        brightness: player.isPlaying ? 1 : 0.45))
-                            .frame(width: 2.5, height: max(3, 38 * wave))
-                    }
-                }
-                .frame(width: geo.size.width, height: 38)
-            }
-            .frame(height: 38)
-            .animation(.linear(duration: 0.05), value: player.wavePhase)
-            .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Slider(
                     value: Binding(
                         get: { min(player.playbackPosition, duration) },
                         set: { player.seek(to: $0) }),
                     in: 0...duration)
-                .tint(ThemeManager.shared.accentColor)
+                .tint(Color.primary.opacity(0.75))
+                .controlSize(.small)
                 .disabled(track == nil)
                 HStack {
                     Text(timeText(player.playbackPosition))
@@ -970,6 +1776,23 @@ struct CatalogPlaylistView: View {
             }
             Divider().opacity(0.25)
             playbackControls
+            // 音量放播放器卡里（哥哥定：不在歌单最下边），播放键下边一行。
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Slider(value: $player.volume, in: 0...1)
+                    .tint(Color.primary.opacity(0.75))
+                    .controlSize(.small)
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("\(Int(player.volume * 100))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, alignment: .trailing)
+            }
+            .accessibilityLabel("音量 \(Int(player.volume * 100))%，每次进 App 默认回到 10%")
         }
         .padding(14)
         .polishCard(cornerRadius: 20)
@@ -1005,7 +1828,7 @@ private struct EqualizerBar: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 1)
-            .fill(Color.accentColor)
+            .fill(Color.primary.opacity(0.7))
             .frame(width: 3, height: 14)
             .scaleEffect(y: scale, anchor: .center)
             .onAppear {

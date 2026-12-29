@@ -12,6 +12,442 @@ import CryptoKit
 import Security
 import UniformTypeIdentifiers
 
+/// 登入记住：账号密码存系统钥匙串（不存明文文件），用户和管理分开两条、互不覆盖。
+/// 退出登入不清钥匙串，下次打开自动填；验证码/临时密码不存。
+enum LoginKeychain {
+    static let userService = "win97-user-login"
+    static let adminService = "win97-admin-login"
+    /// 服务器登录/注册时发的账号钥匙（token）：单独一条，不跟记住的密码混。
+    static let catalogKeyService = "win97-catalog-key"
+    /// 服务器按账号发的包解密钥匙（BIZHIXIA2）：单独一条，退出登入清掉。
+    static let packageKeyService = "win97-package-key"
+
+    static func delete(service: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    static func save(service: String, account: String, password: String) {
+        let name = account.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !password.isEmpty else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var attrs = query
+        attrs[kSecAttrAccount as String] = name
+        attrs[kSecValueData as String] = Data(password.utf8)
+        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(attrs as CFDictionary, nil)
+    }
+
+    static func load(service: String) -> (account: String, password: String)? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let item = result as? [String: Any],
+              let data = item[kSecValueData as String] as? Data,
+              let password = String(data: data, encoding: .utf8), !password.isEmpty
+        else { return nil }
+        let account = item[kSecAttrAccount as String] as? String ?? ""
+        return (account, password)
+    }
+}
+
+/// 目录鉴权（build67）：注册/登录用户和管理登入都能拉目录、下载包，
+/// 不分会员等级。旧线关、只留香港线：catalog 和 .tendies 只走
+/// hk.zytendies.cc.cd，带服务器签发的令牌（Authorization: Bearer，
+/// 同时 X-Win97-Key 带同一把）；令牌只发香港域名，不发第三方镜像。
+/// 新包 BIZHIXIA2 加密、包名仍 .tendies：解密钥匙不在 App 里，
+/// 服务器按注册账号发（登录响应 packageKey 字段，或带令牌 POST
+/// 拿钥匙接口），存钥匙串；解密全在本机，下载时不整包试解。
+/// 没登入：目录空、拉不到包、也解不开新包。
+/// 过渡别锁死：服务器宽限期旧版无钥匙放行；本机已下载旧包照常解；
+/// 香港线连不上时有缓存目录先看缓存，不清目录。
+enum CatalogAuth {
+    static var isUserLoggedIn: Bool {
+        !(UserDefaults.standard.string(forKey: "win97-user-nick") ?? "").isEmpty
+    }
+    static var isAdminLoggedIn: Bool {
+        // 临时/验证码会话不算管理登入，别把管理号算进可拿钥匙集合。
+        if AccountStore.hasOwnerSession { return true }
+        if AccountStore.sessionIsTemp { return false }
+        // App 刚打开、AccountStore 还没恢复会话时，认存盘的主人登入。
+        return UserDefaults.standard.string(forKey: "zylove-current-user")
+            == AccountStore.ownerUsername
+    }
+    static var isLoggedIn: Bool { isUserLoggedIn || isAdminLoggedIn }
+
+    /// 请求 UA：Win97/<build>，服务器靠它分新旧版做过渡宽限和统计。
+    static var userAgent: String {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "67"
+        return "Win97/\(build)"
+    }
+
+    // MARK: 令牌（拉目录/下包用，服务器签发）
+
+    /// 登录/注册返回里服务器签发的令牌：token 为准，几种别名也认。
+    static func serverKey(from obj: [String: Any]?) -> String? {
+        for field in ["token", "authToken", "accessToken", "sessionToken"] {
+            if let value = obj?[field] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    /// 存令牌；这次没发就清掉旧的，免得串到上一个账号。
+    static func saveServerKey(_ key: String?, account: String) {
+        if let key, !key.isEmpty {
+            LoginKeychain.save(service: LoginKeychain.catalogKeyService,
+                               account: account, password: key)
+        } else {
+            LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        }
+    }
+
+    /// 退出一边只清那边的令牌/包钥匙：存的钥匙是哪个账号的就认哪个，
+    /// 另一边还登着且钥匙是那边的，不全清（清了那边下载又没钥匙）。
+    static func clearServerKey(account: String) {
+        let name = account.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        if let saved = LoginKeychain.load(service: LoginKeychain.catalogKeyService),
+           saved.account.lowercased() == name.lowercased() {
+            LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        }
+        if let saved = LoginKeychain.load(service: LoginKeychain.packageKeyService),
+           saved.account.lowercased() == name.lowercased() {
+            LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+        }
+    }
+
+    /// 存盘登入状态但钥匙串里没记住任何一边账号密码时（老版本登的、
+    /// 管理密码没存过等），本机没有任何办法向服务器换令牌/包钥匙，
+    /// 自动恢复无从下手，只能退出重登一次。记住过密码的走自动恢复，
+    /// 不会走到这句。
+    static var needsReloginForKey: Bool {
+        guard isLoggedIn else { return false }
+        if isAdminLoggedIn,
+           let admin = LoginKeychain.load(service: LoginKeychain.adminService),
+           !admin.account.isEmpty, !admin.password.isEmpty { return false }
+        if isUserLoggedIn,
+           let user = LoginKeychain.load(service: LoginKeychain.userService),
+           !user.account.isEmpty, !user.password.isEmpty { return false }
+        return true
+    }
+
+    /// 下载/拿钥匙失败时界面说的话：上面那种情况明说退出重登，
+    /// 别静默报包钥匙没拿到让人猜。
+    static var packageKeyFailureMessage: String {
+        needsReloginForKey
+            ? "请退出当前登入，重新登一次拿钥匙"
+            : "包钥匙没拿到，请重新登录后再下载。"
+    }
+
+    /// 现在能用的令牌：用户登入认用户那把，管理登入认管理那把
+    /// （管理登入时向服务器换的，见 refreshTokenIfNeeded）。
+    /// 登入着的账号集合：用户和管理可能同时登着，令牌/包钥匙
+    /// 存的是哪个账号就认哪个，不因优先顺序对不上被误判没钥匙。
+    static func loggedInAccounts() -> [String] {
+        var accounts: [String] = []
+        if isUserLoggedIn {
+            if let saved = LoginKeychain.load(service: LoginKeychain.userService),
+               !saved.account.isEmpty { accounts.append(saved.account) }
+            let stored = UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
+            if !stored.isEmpty { accounts.append(stored) }
+        }
+        if isAdminLoggedIn { accounts.append(AccountStore.ownerUsername) }
+        return accounts
+    }
+
+    static func currentToken() -> String? {
+        guard let saved = LoginKeychain.load(service: LoginKeychain.catalogKeyService),
+              !saved.password.isEmpty else { return nil }
+        guard loggedInAccounts().contains(where: {
+            $0.lowercased() == saved.account.lowercased()
+        }) else { return nil }
+        return saved.password
+    }
+
+    /// 当前登入账号：用户优先，其次管理员，临时登入没有服务器账号。
+    static func currentAccount() -> String {
+        if isUserLoggedIn {
+            if let saved = LoginKeychain.load(service: LoginKeychain.userService),
+               !saved.account.isEmpty { return saved.account }
+            return UserDefaults.standard.string(forKey: "win97-user-account") ?? ""
+        }
+        if isAdminLoggedIn {
+            return AccountStore.ownerUsername
+        }
+        return ""
+    }
+
+    /// 令牌过期时间（payload 里的 exp，秒）；解不出当已过期要换新。
+    private static func tokenExpiry(_ token: String) -> Date? {
+        let parts = token.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var b64 = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let exp = obj["exp"] as? Double else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
+    /// 令牌没了/快过期（3 天内）就用记住的账号密码向服务器换新，
+    /// 顺带拿包钥匙。换不到不报错：香港线宽限/缓存目录兜底，
+    /// 过渡期不把群友锁死。管理登入同样试（服务器有同名账号才换得到）。
+    static func refreshTokenIfNeeded() async {
+        guard isLoggedIn else { return }
+        if let token = currentToken(),
+           let expiry = tokenExpiry(token),
+           expiry.timeIntervalSinceNow > 3 * 86_400 {
+            // 令牌有效但包钥匙没拿到时立刻补拿，不受一小时节流挡
+            // （哥哥真机 build68：登入了下载还提示包钥匙没拿到）。
+            await refreshPackageKeyIfNeeded(force: currentPackageKey() == nil)
+            if currentPackageKey() != nil { return }
+            // 补拿不到就往下走重新登入换令牌+钥匙，不直接放弃。
+        }
+        // 用户和管理可能同时登着：两边记住的账号都试，
+        // 一边换不到换另一边，不因优先顺序卡死。
+        var attempts: [(credentials: (account: String, password: String), paths: [String])] = []
+        if isAdminLoggedIn,
+           let admin = LoginKeychain.load(service: LoginKeychain.adminService),
+           !admin.account.isEmpty, !admin.password.isEmpty {
+            // 管理登入是本机校验，服务器可能还没同名账号：登入拿不到
+            // 令牌时用同一账号密码自动注册开通，再拿令牌+包钥匙。
+            attempts.append((admin, ["/login", "/register"]))
+        }
+        if isUserLoggedIn,
+           let user = LoginKeychain.load(service: LoginKeychain.userService),
+           !user.account.isEmpty, !user.password.isEmpty,
+           !attempts.contains(where: { $0.credentials.account.lowercased() == user.account.lowercased() }) {
+            attempts.append((user, ["/login"]))
+        }
+        guard !attempts.isEmpty else {
+            await refreshPackageKeyIfNeeded(force: true)
+            return
+        }
+        for attempt in attempts {
+          for host in MirrorConfig.api {
+            for path in attempt.paths {
+              guard let url = URL(string: host + path) else { continue }
+              var req = URLRequest(url: url)
+              req.httpMethod = "POST"
+              req.timeoutInterval = 15
+              req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+              req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+              req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                  "account": attempt.credentials.account,
+                  "password": attempt.credentials.password,
+                  "device": DeviceIssuance.deviceCode])
+              guard let (data, response) = try? await URLSession.shared.data(for: req),
+                    (response as? HTTPURLResponse)?.statusCode == 200,
+                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    (obj["ok"] as? Int) == 1 else { continue }
+              saveServerKey(serverKey(from: obj), account: attempt.credentials.account)
+              savePackageKey(packageKeyString(from: obj), account: attempt.credentials.account)
+              await refreshPackageKeyIfNeeded(force: true)
+              return
+            }
+          }
+        }
+    }
+
+    // MARK: 包钥匙（BIZHIXIA2 解密用，服务器按账号发）
+
+    /// 登录响应/钥匙接口里包钥匙的字段名都认。
+    static func packageKeyString(from obj: [String: Any]?) -> String? {
+        for field in ["packageKey", "catalogKey", "decryptKey", "contentKey", "key"] {
+            if let value = obj?[field] as? String, decodePackageKey(value) != nil {
+                return value
+            }
+        }
+        return nil
+    }
+
+    /// 包钥匙解码：base64/base64url/hex 的 32 字节都认；
+    /// 不是 32 字节的当口令，SHA256 后作钥匙（服务器两种发法都接）。
+    static func decodePackageKey(_ text: String) -> Data? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var b64 = trimmed.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        if let data = Data(base64Encoded: b64), data.count == 32 { return data }
+        if trimmed.count == 64, trimmed.allSatisfy({ $0.isHexDigit }) {
+            var data = Data()
+            var index = trimmed.startIndex
+            while index < trimmed.endIndex {
+                let next = trimmed.index(index, offsetBy: 2)
+                guard let byte = UInt8(trimmed[index..<next], radix: 16) else { return nil }
+                data.append(byte)
+                index = next
+            }
+            if data.count == 32 { return data }
+        }
+        // 令牌长这样（v1.xxx.yyy）不是包钥匙，别误存。
+        if trimmed.hasPrefix("v1.") || trimmed.hasPrefix("wk_") { return nil }
+        return Data(SHA256.hash(data: Data(trimmed.utf8)))
+    }
+
+    static func savePackageKey(_ key: String?, account: String) {
+        guard let key, decodePackageKey(key) != nil else { return }
+        LoginKeychain.save(service: LoginKeychain.packageKeyService,
+                           account: account, password: key)
+    }
+
+    /// 本机存的包钥匙（32 字节）：账号对得上才给，退出登入就清掉。
+    static func currentPackageKey() -> Data? {
+        guard isLoggedIn,
+              let saved = LoginKeychain.load(service: LoginKeychain.packageKeyService)
+        else { return nil }
+        guard loggedInAccounts().contains(where: {
+            $0.lowercased() == saved.account.lowercased()
+        }) else { return nil }
+        return decodePackageKey(saved.password)
+    }
+
+    /// 没包钥匙时带令牌 POST 拿钥匙接口去拿（旧 GET 兜底接口
+    /// 服务器上不存在，api 线回网页、香港线 404，已删别白试）。
+    /// 拿不到不报错（服务器还没发钥匙的过渡期，旧包照常解）。
+    static func refreshPackageKeyIfNeeded(force: Bool = false) async {
+        guard currentPackageKey() == nil, let token = currentToken() else { return }
+        // 节流：服务器还没发包钥匙时别每次拉目录都挨个试接口拖慢；
+        // 下载真缺钥匙时 force 立刻拿。
+        let lastKey = "win97-package-key-last-try"
+        let last = UserDefaults.standard.double(forKey: lastKey)
+        if !force, Date().timeIntervalSince1970 - last < 3600 { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
+        let account = currentAccount()
+        // 服务器接口：POST 拿钥匙接口（地址读配置）带令牌。
+        // 连接中途断实测常见：同一地址网络失败/5xx 重试 2 次再换线；
+        // 200 没钥匙、401 令牌不对重试没用，直接换线/放弃。
+        for endpoint in MirrorConfig.api.map({ $0 + MirrorConfig.keyEndpoint }) {
+            guard let url = URL(string: endpoint) else { continue }
+            for _ in 0..<3 {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 15
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if status >= 500 { continue }
+                    if status == 401 {
+                        // 旧令牌已被服务器作废（过期时间还没到也一样）：
+                        // 清掉它，后面自动恢复靠记住的账号密码重新登入换新，
+                        // 不让哥哥手动退出重登。
+                        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+                        break
+                    }
+                    guard status == 200 else { break }
+                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let key = packageKeyString(from: obj) {
+                        savePackageKey(key, account: account)
+                        return
+                    }
+                    let text = String(decoding: data, as: UTF8.self)
+                    if decodePackageKey(text) != nil, !text.contains("<") {
+                        savePackageKey(text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                       account: account)
+                        return
+                    }
+                    break
+                } catch {
+                    continue
+                }
+            }
+        }
+    }
+
+    /// 下载缺钥匙/钥匙失效时自动恢复，不靠手动重新登入：
+    /// 先按现令牌补拿钥匙；补不到（旧令牌被作废）就清掉旧令牌和
+    /// 旧钥匙，凭钥匙串记住的账号密码重新登入（管理/用户双试，
+    /// 管理没服务器账号会自动注册开通）换新令牌+新钥匙。
+    /// forceRelogin=true 是钥匙在但解不开包（旧钥匙失效）时用：
+    /// 直接清掉重登换新。记住过密码才自动得起来；没记住的
+    /// （needsReloginForKey）返回 false，界面明说退出重登一次。
+    static func recoverPackageKeyAutomatically(forceRelogin: Bool = false) async -> Bool {
+        if !forceRelogin {
+            if currentPackageKey() != nil { return true }
+            await refreshTokenIfNeeded()
+            await refreshPackageKeyIfNeeded(force: true)
+            if currentPackageKey() != nil { return true }
+        }
+        LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+        LoginKeychain.delete(service: LoginKeychain.packageKeyService)
+        await refreshTokenIfNeeded()
+        await refreshPackageKeyIfNeeded(force: true)
+        return currentPackageKey() != nil
+    }
+
+    /// 管理号第二线：只有管理员登入且本机钥匙串存了 GitHub 钥匙
+    /// 才有，普通用户只有香港线。钥匙只读本机，配置不下发。
+    static func adminGitHubToken() -> String? {
+        guard isAdminLoggedIn else { return nil }
+        // AccountStore 钥匙串条目：service zylove-catalog-token / owner，
+        // 老服务名也认（老键名不动，改了老数据读不到）。
+        for service in ["zylove-catalog-token", "wallive-catalog-token"] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: "owner",
+                kSecReturnData as String: true,
+            ]
+            var result: AnyObject?
+            if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+               let data = result as? Data,
+               let token = String(data: data, encoding: .utf8), !token.isEmpty {
+                return token
+            }
+        }
+        return nil
+    }
+
+    /// 给管理第二线请求带 GitHub 钥匙（私有仓库 Contents 接口）。
+    static func applyAdmin(to request: inout URLRequest) -> Bool {
+        guard let token = adminGitHubToken() else { return false }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github.raw", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return true
+    }
+
+    /// 给香港线请求带令牌头。只发香港域名：令牌绝不发第三方镜像。
+    /// 没令牌也带 UA/账号/角色，服务器宽限期靠 UA 放行旧版/过渡。
+    static func apply(to request: inout URLRequest) {
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let host = request.url?.host?.lowercased() ?? ""
+        let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
+            URL(string: $0)?.host?.lowercased()
+        } + [MirrorConfig.hongKongHost])
+        guard isLoggedIn, configHosts.contains(host) else { return }
+        let account = currentAccount()
+        if !account.isEmpty {
+            request.setValue(account, forHTTPHeaderField: "X-Win97-Account")
+        }
+        request.setValue(isUserLoggedIn ? "user" : (account.isEmpty ? "temp" : "admin"),
+                         forHTTPHeaderField: "X-Win97-Role")
+        request.setValue(DeviceIssuance.deviceCode, forHTTPHeaderField: "X-Win97-Device")
+        if let token = currentToken() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(token, forHTTPHeaderField: "X-Win97-Key")
+        }
+    }
+}
+
 /// 管理员账号仓库：账号密码提前写好，只认这一个账号，没有注册。
 /// 临时密码：只存在内存里（不存手机、不用时不留痕），用一次就作废，
 /// 退出软件（进程没了）也就没了；只有主人的密码能一直用。
@@ -33,13 +469,13 @@ final class AccountStore: ObservableObject {
     static var tempPassword: String?
     /// 本次打开 App 的登入状态共用一份：导航栏登入后，扫描/导出等页面
     /// 直接认，不再重复要登入。退出软件就没了（主人登入另有存盘恢复）。
-    static var sessionUser: String?
-    static var sessionIsTemp = false
+    nonisolated(unsafe) static var sessionUser: String?
+    nonisolated(unsafe) static var sessionIsTemp = false
     /// 现在有没有人登着（主人或临时都算）。
-    static var hasSession: Bool { sessionUser != nil }
+    nonisolated static var hasSession: Bool { sessionUser != nil }
     /// 现在是不是主人本人登着（临时/验证码不算）。
     /// 各页面共用这一份判断，不各记各的，免得登了还被当没登。
-    static var hasOwnerSession: Bool { sessionUser == ownerUsername && !sessionIsTemp }
+    nonisolated static var hasOwnerSession: Bool { sessionUser == ownerUsername && !sessionIsTemp }
     /// 临时密码有没有设好（给界面显示用）。
     static var hasTempPassword: Bool { tempPassword != nil && !tempPassword!.isEmpty }
 
@@ -171,6 +607,10 @@ final class AccountStore: ObservableObject {
             Self.sessionUser = name
             Self.sessionIsTemp = false
             UserDefaults.standard.set(name, forKey: currentKey)
+            LoginKeychain.save(service: LoginKeychain.adminService, account: name, password: password)
+            // 管理登入立刻向服务器换令牌+包钥匙（没同名账号自动开通），
+            // 不等拉目录/下载时才发现钥匙没拿到。
+            Task { await CatalogAuth.refreshTokenIfNeeded() }
             return nil
         }
         // 临时密码：密码对上就放行，登进去这一刻密码就作废（只用一次）；
@@ -188,6 +628,8 @@ final class AccountStore: ObservableObject {
     }
 
     func logout() {
+        // 只清这一边的令牌/包钥匙，另一边还登着别全清。
+        CatalogAuth.clearServerKey(account: currentUser ?? "")
         currentUser = nil
         isTempSession = false
         Self.sessionUser = nil
@@ -516,6 +958,13 @@ private struct LoginPage: View {
                            title: "换一张壁纸，换一个心情",
                            subtitle: "你好我好大家好")
                     .staggerAppear(index: 0)
+                    .onAppear {
+                        if username.isEmpty, password.isEmpty,
+                           let saved = LoginKeychain.load(service: LoginKeychain.adminService) {
+                            username = saved.account
+                            password = saved.password
+                        }
+                    }
 
                 VStack(spacing: 14) {
                     FloatingLabelField(title: "账号", systemImage: "person.fill",
@@ -843,7 +1292,10 @@ enum DeviceIssuance {
         return SHA256.hash(data: Data((deviceCode + "|" + account).utf8)).map { String(format: "%02x", $0) }.joined()
     }
     /// 给下载的包打设备标记：加密包先解、打完再加密；失败原样返回不耽误安装。
+    /// BIZHIXIA2 新包打完仍封回 BIZHIXIA2（服务器钥匙），不降级成旧加密；
+    /// 解密全在本机，下载本身不等这一步。
     static func markDownloaded(_ package: Data) -> Data {
+        let serverEncrypted = ZyLoveCrypto.isServerEncrypted(package)
         let encrypted = ZyLoveCrypto.isZyLove(package)
         guard let plain = encrypted ? try? ZyLoveCrypto.decrypt(package) : package else { return package }
         let zip = ZipFoundationAdapter()
@@ -859,6 +1311,9 @@ enum DeviceIssuance {
             }
         }
         guard marked > 0, let rebuilt = try? zip.rebuild(entries: entries) else { return package }
+        if serverEncrypted {
+            return (try? ZyLoveCrypto.encryptServer(rebuilt)) ?? package
+        }
         return encrypted ? ((try? ZyLoveCrypto.encrypt(rebuilt)) ?? package) : rebuilt
     }
     private static func injectPNG(_ data: Data) -> Data? {
@@ -912,6 +1367,16 @@ struct UserLoginView: View {
                                ? "注册或登录后就能下载壁纸，登录状态存在本机。"
                                : "已经登录，可以去目录下载壁纸了。")
                     .staggerAppear(index: 0)
+                    .onAppear {
+                        if account.isEmpty, password.isEmpty {
+                            if let saved = LoginKeychain.load(service: LoginKeychain.userService) {
+                                account = saved.account
+                                password = saved.password
+                            } else if let old = UserDefaults.standard.string(forKey: "win97-user-account") {
+                                account = old
+                            }
+                        }
+                    }
 
                 if userNick.isEmpty {
                     VStack(spacing: 14) {
@@ -990,6 +1455,10 @@ struct UserLoginView: View {
                             Spacer(minLength: 0)
                         }
                         Button(role: .destructive) {
+                            // 只清用户这边的令牌/包钥匙，管理还登着别全清。
+                            CatalogAuth.clearServerKey(
+                                account: LoginKeychain.load(service: LoginKeychain.userService)?.account
+                                    ?? UserDefaults.standard.string(forKey: "win97-user-account") ?? "")
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
                                 userNick = ""
                                 message = ""
@@ -1095,6 +1564,10 @@ struct UserLoginView: View {
                 if (obj?["ok"] as? Int) == 1 {
                     userNick = obj?["nick"] as? String ?? account
                     UserDefaults.standard.set(account, forKey: "win97-user-account")
+                    LoginKeychain.save(service: LoginKeychain.userService, account: account, password: password)
+                    CatalogAuth.saveServerKey(CatalogAuth.serverKey(from: obj), account: account)
+                    CatalogAuth.savePackageKey(CatalogAuth.packageKeyString(from: obj), account: account)
+                    Task { await CatalogAuth.refreshPackageKeyIfNeeded() }
                     accountError = false
                     passwordError = false
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {

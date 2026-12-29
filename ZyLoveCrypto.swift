@@ -1,6 +1,9 @@
 // ZyLoveCrypto.swift
-// 干净重写：ZYLOVEv1 加密包的加解密。
-// 新包写 ZYLOVEv1 包头，旧版包头照样认、照样解，钥匙不变。
+// 干净重写：加密包加解密。
+// BIZHIXIA2（build67 起目录新包）：钥匙不在 App 里，香港服务器按注册
+// 账号发，登入拿钥匙存钥匙串，解密时现取；没登入/没钥匙解不开。
+// ZYLOVEv1/WALLIVE1（旧包、本地库存储）：照样认、照样解，过渡不锁死
+// 已下载的旧包和本地导入。本地新写仍写 v1（只存本机，不对外分发）。
 // 本文件不含任何广告 SDK、不含任何解锁/验证逻辑、不含 exploit 代码。
 
 import CryptoKit
@@ -49,15 +52,59 @@ public enum ZyLoveCrypto {
         case badMagic
         case tooShort
         case lengthMismatch
+        /// v2 包但本机没有服务器发的钥匙（没登入/钥匙被清）：解不开，
+        /// 调用方提示先注册/登录，不要当坏包删。
+        case noServerKey
     }
 
-    /// 新版包头魔数。
+    /// 本地包头魔数（旧目录包 + 本地库存储）。
     private static let newMagic = Data("ZYLOVEv1".utf8)
-    /// 旧版包头魔数：只用来认旧包，新包不再写它。
+    /// 更旧的包头魔数：只用来认旧包。
     private static let legacyMagic = Data("WALLIVE1".utf8)
+    /// 服务器钥匙包头魔数 BIZHIXIA2（build67 起目录 213 张全换这种，
+    /// 包名仍 .tendies 不变；格式与服务器 reencrypt 脚本一致）：
+    /// 头 36 字节 = 魔数 9 + keyVersion 2 字节大端 + flags 1 字节
+    /// + salt 16 字节 + 明文长度 8 字节大端，整头作 AAD；
+    /// 其后 nonce 12 + AES-256-GCM 密文 + tag 16。
+    /// 每包钥匙 = HKDF-SHA256(主钥匙, salt, info="BIZHIXIA2-key-v2")，
+    /// 主钥匙服务器按注册账号发（decryptKey，hex 32 字节），App 不内置。
+    /// 解密全在本机做，下载时不整包试解、不等服务器，不拖慢下载。
+    private static let serverHeaderSize = 36
 
-    /// 解密加密包 -> 明文 ZIP（新旧包头都认）。
+    /// 是不是服务器钥匙包（魔数读服务器配置，默认 BIZHIXIA2）。
+    public static func isServerEncrypted(_ data: Data) -> Bool {
+        let magic = Data(MirrorConfig.keyRule.magic.utf8)
+        return data.prefix(magic.count) == magic
+    }
+
+    /// 主钥匙 + salt 派生每包钥匙（info 读服务器配置钥匙规则）。
+    private static func serverPackageKey(master: Data, salt: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: master),
+            salt: salt,
+            info: Data(MirrorConfig.keyRule.info.utf8),
+            outputByteCount: 32)
+    }
+
+    /// 解密加密包 -> 明文 ZIP（BIZHIXIA2 用服务器钥匙，旧包用本地钥匙）。
     public static func decrypt(_ package: Data) throws -> Data {
+        if isServerEncrypted(package) {
+            guard package.count >= serverHeaderSize + 12 + 16 else { throw Error.tooShort }
+            guard let master = CatalogAuth.currentPackageKey() else {
+                throw Error.noServerKey
+            }
+            let header = package.prefix(serverHeaderSize)
+            let salt = header.dropFirst(12).prefix(16)
+            let body = package.dropFirst(serverHeaderSize)
+            let sealedBox = try AES.GCM.SealedBox(combined: body)
+            let plaintext = try AES.GCM.open(
+                sealedBox,
+                using: serverPackageKey(master: master, salt: Data(salt)),
+                authenticating: header)
+            let expectedLength = header.dropFirst(28).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            guard plaintext.count == expectedLength else { throw Error.lengthMismatch }
+            return plaintext
+        }
         guard package.count >= 32 + 12 + 16 else { throw Error.tooShort }
         let magic = package.prefix(8)
         guard magic == newMagic || magic == legacyMagic else { throw Error.badMagic }
@@ -68,6 +115,27 @@ public enum ZyLoveCrypto {
         let expectedLength = header.dropFirst(24).withUnsafeBytes { $0.load(as: UInt64.self).bigEndian }
         guard plaintext.count == expectedLength else { throw Error.lengthMismatch }
         return plaintext
+    }
+
+    /// 用服务器钥匙加密成 BIZHIXIA2 包（下载打标记后重封用，格式同服务器）。
+    /// 没钥匙抛 noServerKey，绝不退回本地钥匙把新包降级成旧加密。
+    public static func encryptServer(_ plaintext: Data) throws -> Data {
+        guard let master = CatalogAuth.currentPackageKey() else {
+            throw Error.noServerKey
+        }
+        var header = Data(MirrorConfig.keyRule.magic.utf8)
+        var version = UInt16(MirrorConfig.keyRule.keyVersion).bigEndian
+        header.append(Data(bytes: &version, count: 2))
+        header.append(0) // flags
+        let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+        header.append(salt)
+        var length = UInt64(plaintext.count).bigEndian
+        header.append(Data(bytes: &length, count: 8))
+        let sealedBox = try AES.GCM.seal(
+            plaintext,
+            using: serverPackageKey(master: master, salt: salt),
+            authenticating: header)
+        return header + sealedBox.combined!
     }
 
     /// 加密明文 ZIP -> ZYLOVEv1 包（与原包长度结构一致：32 + 12 + 明文 + 16）。
@@ -81,8 +149,9 @@ public enum ZyLoveCrypto {
         return header + sealedBox.combined!
     }
 
-    /// 快速判断：是否为加密包（只看魔数，不解密；新旧包头都算）。
+    /// 快速判断：是否为加密包（只看魔数，不解密；v2/v1/旧包头都算）。
     public static func isZyLove(_ data: Data) -> Bool {
+        if isServerEncrypted(data) { return true }
         let magic = data.prefix(8)
         return magic == newMagic || magic == legacyMagic
     }

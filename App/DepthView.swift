@@ -56,24 +56,6 @@ struct DepthView: View {
                     .polishCard(cornerRadius: 14)
                 }
                 .buttonStyle(PolishPressStyle())
-                // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("刷入记录").font(.headline)
-                    NavigationLink {
-                        ReceiptManageView()
-                    } label: {
-                        HStack(spacing: 10) {
-                            PolishIconBadge(systemName: "square.stack.3d.up")
-                            Text("管理刷入的壁纸").foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        .padding(12)
-                        .polishCard(cornerRadius: 14)
-                    }
-                    .buttonStyle(PolishPressStyle())
-                }
                 // 群友上传壁纸：所有人可用，不走管理员门控。
                 Button {
                     showSubmit = true
@@ -94,14 +76,12 @@ struct DepthView: View {
                 .sheet(isPresented: $showSubmit) {
                     SubmitWallpaperView()
                 }
-                // 下载排行公开入口：不用登入也能看；管理员区原入口保留，
-                // 两处进的是同一看板、同一数据。
+                // 下载排行公开入口：不用登入也能看，只留这一处；导出区不再重复放入口（哥哥 2026-12-28 定）。
                 NavigationLink(destination: DownloadRankingView()) {
                     HStack {
                         PolishIconBadge(systemName: "chart.bar")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("下载排行").font(.headline)
-                            Text("按下载次数排行，不用登入也能看").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -110,6 +90,41 @@ struct DepthView: View {
                     .polishCard()
                 }
                 .buttonStyle(PolishPressStyle())
+                // 扫描（原清理缓存）：所有人可见，不走管理员门控；
+                // 进页面不自动扫，点了「扫描」才扫。
+                NavigationLink(destination: CacheCleanerView()) {
+                    HStack {
+                        PolishIconBadge(systemName: "magnifyingglass")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("扫描").font(.headline)
+                            Text("扫描各 App 的缓存和临时文件，点了才扫").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                    }
+                    .padding(12)
+                    .polishCard()
+                }
+                .buttonStyle(PolishPressStyle())
+                // 管理已装壁纸 + 导出已装壁纸挨着放在下边（哥哥 2026-12-29 定）。
+                // 刷入记录（参照做法入口）：管理页里看装过哪些、按回执删。
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("刷入记录").font(.headline)
+                    NavigationLink {
+                        ReceiptManageView()
+                    } label: {
+                        HStack(spacing: 10) {
+                            PolishIconBadge(systemName: "square.stack.3d.up")
+                            Text("管理已装壁纸").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .polishCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(PolishPressStyle())
+                }
                 // 管理员区：导出已装壁纸 + 批量导入壁纸包（都从状态页搬过来 / 新加）。
                 // 登入状态读共用 store：在导航栏登过，这里直接认；登入一成功入口立刻换成导出。
                 if accountStore.currentUser != nil {
@@ -119,21 +134,6 @@ struct DepthView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("导出已装壁纸").font(.headline)
                                 Text("把已装壁纸导出为 .tendies").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                        }
-                        .padding(12)
-                        .polishCard()
-                    }
-                    .buttonStyle(PolishPressStyle())
-                    // 下载排行看板（公开入口+管理员区同一看板）：按下载次数看哪张最受欢迎。
-                    NavigationLink(destination: DownloadRankingView()) {
-                        HStack {
-                            PolishIconBadge(systemName: "chart.bar")
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("下载排行").font(.headline)
-                                Text("按下载次数排行，置顶的标出来").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
@@ -165,26 +165,12 @@ struct DepthView: View {
                         }
                     }
                 }
-                // 扫描（原清理缓存）：所有人可见，不走管理员门控；
-                // 进页面不自动扫，点了「扫描」才扫。
-                NavigationLink(destination: CacheCleanerView()) {
-                    HStack {
-                        PolishIconBadge(systemName: "magnifyingglass")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("扫描").font(.headline)
-                            Text("扫描各 App 的缓存和临时文件，点了才扫").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
-                    }
-                    .padding(12)
-                    .polishCard()
-                }
-                .buttonStyle(PolishPressStyle())
                 // QQ 群：企鹅图标 + “壁纸交流群”流光字，点整条都进群。
                 QQGroupBar()
             }
             .padding()
+            .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 760 : .infinity)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, UIDevice.current.userInterfaceIdiom == .pad ? 76 : 0)
             }
             .background(AppBackgroundView())
@@ -324,7 +310,7 @@ private enum ManagedWallpaperStore {
     }
 }
 
-/// 管理刷入的壁纸（参照做法页，V1.44 起）：列表不再来自回执账本，
+/// 管理已装壁纸（参照做法页，V1.44 起）：列表不再来自回执账本，
 /// 而是每次进来实时扫本机商店（逃逸只读翻 PRBPosterExtensionDataStore
 /// 全部版本/扩展的 descriptors），在册就列，不管是谁刷的、有没有回执；
 /// 删除也按扫到的当前路径来，回执对上的删完顺手清账。实时扫没成
@@ -521,7 +507,7 @@ private struct ReceiptManageView: View {
             .padding()
         }
         .background(AppBackgroundView())
-        .navigationTitle("管理刷入的壁纸")
+        .navigationTitle("管理已装壁纸")
         .onAppear { scan(forceReload: false) }
         .refreshable { scan(forceReload: true) }
         .sheet(item: $detailEntry) { entry in
@@ -885,7 +871,10 @@ private struct DownloadRankingView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .polishCard()
-                if store.loading && ranked.isEmpty {
+                if store.needsLogin && ranked.isEmpty {
+                    Text("先注册或登录，再看下载排行。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if store.loading && ranked.isEmpty {
                     ProgressView("拉目录中…")
                 }
                 ForEach(Array(ranked.enumerated()), id: \.element.id) { index, item in

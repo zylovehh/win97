@@ -677,19 +677,19 @@ enum RestoreTest {
         // 没这个文件照样能用，直接删掉，省得图库按旧 id 找条目。
         try? fm.removeItem(at: copyDir.appendingPathComponent(
             "com.apple.posterkit.provider.identifierURL.suggestionMetadata.plist"))
-        // V2.7（Camlo 规范化）：缺的种子 plist 就地补齐（角色 sidecar、
+        // V2.7（别家同款规范化）：缺的种子 plist 就地补齐（角色 sidecar、
         // providerInfo、运行时快照、titleStyle 等）、清异机 .atx、去硬件锁、
         // 修 logicalScreenClass、浮动层 Clownfish 迁移。建议元数据上面已按
-        // V1.11 直接删掉（Camlo 只删撞号的，我们删得更彻底——里面嵌着旧 id，
+        // V1.11 直接删掉（别家同款只删撞号的，我们删得更彻底——里面嵌着旧 id，
         // 留着系统会按旧 id 找条目出黑卡片），规范化里不再碰它。
         normalizeDescriptorForCurrentOS(in: copyDir, log: log)
         log("备料完成。")
         return PreparedStage(dir: copyDir, uuid: descriptorUUID, numericId: numericId)
     }
 
-    // MARK: - 描述符规范化（V2.7，Camlo normalizeDescriptorForCurrentOS 同款做法）
+    // MARK: - 描述符规范化（V2.7，别家同款 normalizeDescriptorForCurrentOS 同款做法）
 
-    /// 装前规范化（照 Camlo `normalizeDescriptorForCurrentOS` 的做法重写，
+    /// 装前规范化（照别家同款 `normalizeDescriptorForCurrentOS` 的做法重写，
     /// 只针对 CollectionsPoster 描述符）：
     /// 1. 清掉 __MACOSX / .DS_Store / .lock / ._* 杂文件；
     /// 2. 缺了补角色 sidecar（PRPosterRoleLockScreen）、providerInfo；
@@ -789,7 +789,7 @@ enum RestoreTest {
         }
     }
 
-    /// 种子文件缺了才补一份（Camlo seedFileIfMissing 同款）。
+    /// 种子文件缺了才补一份（别家同款 seedFileIfMissing 同款）。
     private static func seedDescriptorFileIfMissing(
         _ name: String, to dest: URL,
         log: @escaping (String) -> Void = { InstallLog.shared.append($0) }
@@ -803,7 +803,7 @@ enum RestoreTest {
         }
     }
 
-    /// Clownfish 迁移（照 Camlo `migrateClockDepthBundleNames` 的做法重写）：
+    /// Clownfish 迁移（照别家同款 `migrateClockDepthBundleNames` 的做法重写）：
     /// 浮动层有镂空（main.caml 里有 float_lock / float_unlock / cutout_、
     /// Floating 视图，或浮动 .ca 里超过 2 层、或 assets 里有 cutout 文件）
     /// 但名字里没 Clownfish 的，.wallpaper 目录名插 _Clownfish，并同步
@@ -904,7 +904,7 @@ enum RestoreTest {
     }
 
     /// 在名字第一个 "-" 前（没有则在最后一个 "." 前）插 _Clownfish
-    ///（Camlo insertClownfishToken 同款）；已带标记的原样返回。
+    ///（别家同款 insertClownfishToken 同款）；已带标记的原样返回。
     private static func insertClownfishToken(into bundleName: String) -> String {
         if bundleName.localizedStandardContains("Clownfish") { return bundleName }
         if let dashIdx = bundleName.firstIndex(of: "-") {
@@ -920,7 +920,7 @@ enum RestoreTest {
         return "\(bundleName)_Clownfish"
     }
 
-    /// 这个 .ca 包里有没有浮动镂空（Camlo caBundleHasFloatingCutout 同款）：
+    /// 这个 .ca 包里有没有浮动镂空（别家同款 caBundleHasFloatingCutout 同款）：
     /// main.caml 里有 float_lock / float_unlock / cutout_、Floating 视图，
     /// 或浮动 .ca 里超过 2 层、或 assets 里有 cutout 文件。
     private static func caBundleHasFloatingCutout(at caURL: URL) -> Bool {
@@ -955,7 +955,7 @@ enum RestoreTest {
     /// 2. 包里的描述符目录（descriptors/<UUID>/，跟描述符直写装好的实物同款形状：
     ///    侧标文件 + providerInfo.plist + versions/1）拷副本，三个身份字段
     ///    （描述符 sidecar、userInfo、Wallpaper.plist）对齐同一个新数字 id，
-    ///    再按 Camlo 规范化（补种子 plist、清异机 .atx、去硬件锁、Clownfish 迁移）；
+    ///    再按别家同款规范化（补种子 plist、清异机 .atx、去硬件锁、Clownfish 迁移）；
     /// 3. 只写一个目录：Extensions/com.apple.WallpaperKit.CollectionsPoster/
     ///    descriptors/<全新随机UUID>（重装沿用映射里的 UUID，原位覆盖）；
     /// 4. 刷新组合拳：清 GalleryCache + 写偏好 + 发 PBF 通知，界面层接着
@@ -1083,8 +1083,8 @@ enum RestoreTest {
             }
         }
 
-        // 3. 只写一个目录：主扩展 descriptors/<全新随机UUID>（V2.7，Camlo/
-        //    Placard 同款：每次装都起全新随机大写 UUID 当文件夹名，不用包里
+        // 3. 只写一个目录：主扩展 descriptors/<全新随机UUID>（V2.7，别家同款
+        //    别家同款同款：每次装都起全新随机大写 UUID 当文件夹名，不用包里
         //    原 UUID 直接落盘——原 UUID 可能是原机旧号，系统会认成旧的或冲突。
         //    同一个包重装时沿用上次记下的 UUID，原位覆盖、不重复建卡）。
         try checkCancelled(isCancelled)
@@ -1191,7 +1191,7 @@ enum RestoreTest {
             }
         }
 
-        // 4. 刷新组合拳（V2.7，Camlo refreshGalleryCacheNonDestructive 同款，
+        // 4. 刷新组合拳（V2.7，别家同款 refreshGalleryCacheNonDestructive 同款，
         //    逃逸还开着的时候做）：①清 GalleryCache 内容（只清缓存、不动
         //    描述符）；②写偏好（PBF 两键 + 26.4+ 持久化键，合并不覆盖）；
         //    ③发两个 PBF 系统通知。桌面注销那步在界面层装完自动走（WebKit
@@ -2789,13 +2789,13 @@ enum RestoreTest {
         }
     }
 
-    // MARK: - V2.7 刷新组合拳（Camlo refreshGalleryCacheNonDestructive 同款）
+    // MARK: - V2.7 刷新组合拳（别家同款 refreshGalleryCacheNonDestructive 同款）
 
     /// 安装文件夹 UUID 映射键：包里原 UUID → 这次装的文件夹 UUID。
     private static let installUUIDMapKey = "win97.install.uuidMap"
 
     /// 这次装的文件夹 UUID：同一个包重装沿用上次记下的（原位覆盖、不重复
-    /// 建卡）；新包起个全新随机大写 UUID（Camlo / Placard 同款）。
+    /// 建卡）；新包起个全新随机大写 UUID（别家同款 同款）。
     private static func installedUUID(forOriginal originalUUID: String) -> String {
         let map = UserDefaults.standard.dictionary(forKey: installUUIDMapKey) as? [String: String] ?? [:]
         if let existing = map[originalUUID], !existing.isEmpty {
@@ -2808,7 +2808,60 @@ enum RestoreTest {
         return fresh
     }
 
-    /// 清 GalleryCache 内容（Camlo 那步的第一步）：只删
+    /// 清除已安装（不用配对）：走安装同款无配对路——拿通行证进壁纸库，
+    /// 清图库缓存 + 写偏好 + 发通知，让系统重新索引。不删描述符，
+    /// 先在锁屏图库删掉那张再点它，图库里那条才会刷新掉。
+    /// 返回 (成没成, 大白话结果)。
+    static func clearInstalledNoPairing() -> (Bool, String) {
+        let fm = FileManager.default
+        let health = DirectWriteEscape.groupHealth()
+        var escapeHandle: Int64? = nil
+        var sideDoorRestore: (() -> Void)? = nil
+        defer { sideDoorRestore?(); DirectWriteEscape.release(escapeHandle) }
+        var container: String? = nil
+        if let cached = cachedContainerPath() {
+            let esc = DirectWriteEscape.consume(target: cached, requireWrite: false, quiet: true)
+            if let h = esc.handle {
+                var isStoreDir: ObjCBool = false
+                if fm.fileExists(atPath: cached + PosterBoard.storeRoot, isDirectory: &isStoreDir),
+                   isStoreDir.boolValue {
+                    escapeHandle = h
+                    container = cached
+                } else {
+                    DirectWriteEscape.release(h)
+                    clearContainerCache()
+                }
+            } else {
+                clearContainerCache()
+            }
+        }
+        if container == nil {
+            let workDir = fm.temporaryDirectory
+                .appendingPathComponent("win97-clear-\(UUID().uuidString)")
+            try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: workDir) }
+            if let found = discoverAndReadDirect(workDir: workDir, groupPath: health.containerPath) {
+                escapeHandle = found.handle
+                container = found.container
+                sideDoorRestore = found.restore
+            }
+        }
+        guard let container else {
+            return (false, "没找到壁纸库，清除没成。不用配对这条路在这台手机上没走通，先重启手机再试；还不行把日志发出来查。")
+        }
+        if sideDoorRestore == nil { saveContainerPath(container) }
+        let generation = chooseWriteGeneration(container: container)
+        let galleryCleared = clearGalleryCache(container: container, storeVersion: generation)
+        let prefsWritten = writePosterBoardPreferencesNoPairing(container: container)
+        let notified = notifyPosterBoardReread()
+        InstallLog.shared.append("清除已安装（不用配对）：缓存清了=\(galleryCleared)，偏好写了=\(prefsWritten)，通知发了=\(notified)。")
+        if galleryCleared && prefsWritten {
+            return (true, "已重索引：先在锁屏图库删掉那张再点它，去图库看看那张还在不在。")
+        }
+        return (false, "清除没全成：\(galleryCleared ? "" : "图库缓存没清掉 ")\(prefsWritten ? "" : "偏好没写进去")，去图库看看；还不行把日志发出来查。")
+    }
+
+    /// 清 GalleryCache 内容（别家同款那步的第一步）：只删
     /// `<商店>/<代际>/GalleryCache` 里面的东西，不动目录本身、不动描述符。
     /// 逃逸开着时直接用 FileManager 删。目录本来就没有也算清过。
     private static func clearGalleryCache(container: String, storeVersion: Int) -> Bool {
@@ -2832,13 +2885,13 @@ enum RestoreTest {
         return true
     }
 
-    /// 无配对写一次 PosterBoard 偏好（Camlo 那步的第二步，逃逸开着时直接
+    /// 无配对写一次 PosterBoard 偏好（别家同款那步的第二步，逃逸开着时直接
     /// 用 FileManager 写，不走配对隧道）：先读容器里已有的偏好文件合并
     /// 不覆盖，再写 PBF_LOCALE_DID_CHANGE=false、PBF_RESET_FILE_PROTECTIONS=true；
     /// iOS 26.4+ 再补 PersistedPosterContainerBundleIdentifiers
     ///（+ CollectionsPosterApp）与 CompletedPosterBundleIdentifierMigrations（6 条）。
     /// 注意：配对路那个 writePosterBoardPreferences 写的是 LOCALE=true，
-    /// 这里照 Camlo 写 false——两条路各走各的，别混。
+    /// 这里照别家同款写 false——两条路各走各的，别混。
     private static func writePosterBoardPreferencesNoPairing(container: String) -> Bool {
         let fm = FileManager.default
         let prefsDir = URL(fileURLWithPath: container).appendingPathComponent("Library/Preferences")

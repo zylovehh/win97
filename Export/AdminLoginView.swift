@@ -24,10 +24,12 @@ struct AdminLoginView: View {
                 .font(.title2.weight(.semibold))
             VStack(spacing: 12) {
                 TextField("账号", text: $username)
+                    .textContentType(.username)
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 SecureField("密码", text: $password)
+                    .textContentType(.password)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(login)
             }
@@ -70,6 +72,13 @@ struct AdminLoginView: View {
             Spacer(minLength: 0)
         }
         .padding(32)
+        .onAppear {
+            if password.isEmpty,
+               let saved = LoginKeychain.load(service: LoginKeychain.adminService) {
+                username = saved.account
+                password = saved.password
+            }
+        }
     }
 
     private func login() {

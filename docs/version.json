@@ -14,9 +14,9 @@
     "tag": "令牌助手 V1.0.3"
   },
   "installer": {
-    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.1-unsigned.ipa",
-    "number": 3.201,
-    "tag": "V3.2.1"
+    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.3-unsigned.ipa",
+    "number": 3.203,
+    "tag": "V3.2.3"
   },
   "mirrors": {
     "proxy": [],
@@ -27,8 +27,8 @@
       "香港服务器"
     ]
   },
-  "number": 3.201,
-  "tag": "V3.2.1",
+  "number": 3.203,
+  "tag": "V3.2.3",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
     "number": 1.4,
@@ -115,7 +115,16 @@
     "title": "教学视频",
     "url": "https://www.zytendies.cc.cd/win97/tutorial-meimei-v5-20261219.mp4"
   },
-  "configUpdatedAt": 1798484950,
+  "musicSource": {
+    "enabled": true,
+    "name": "落雪音源",
+    "scriptUrls": [
+      "https://raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js",
+      "https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js"
+    ],
+    "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
+  },
+  "configUpdatedAt": 1798512735,
   "catalog": {
     "routes": [
       "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",

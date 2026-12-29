@@ -30,6 +30,11 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
     /// 同名可能是不同包、不同名可能是同一个包，只比名字会认错。
     /// 老目录表没有这字段时为 nil，比不上就跳过，不拦着用。
     let uuid: String?
+    /// 新加密包地址（BIZHIXIA2，香港 wallpapers2 直链）：新版优先下它，
+    /// 没有的条目走 package 旧地址（双轨过渡，旧版 App 不受影响）。
+    let package2URL: String?
+    let enc2: String?
+    let keyVersion: Int?
     /// 上架时间（秒级时间戳）：管理员在 App 内上传时自动写入。
     /// 老目录表没有这字段时为 nil——不知道上架时间就不标「新上架」，
     /// 不拿下载数 0 冒充新（build54 全目录 0 次、全标新上架就是这么来的）。
@@ -54,9 +59,11 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, tags, pinned, downloads, device, uuid, createdAt, addedAt, created, date
+        case enc2, keyVersion
         case thumbnailURL = "thumbnail"
         case previewURL = "preview"
         case packageURL = "package"
+        case package2URL = "package2"
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +80,10 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
         downloads = try c.decodeIfPresent(Int.self, forKey: .downloads) ?? 0
         device = try c.decodeIfPresent(String.self, forKey: .device) ?? "iphone"
         uuid = try c.decodeIfPresent(String.self, forKey: .uuid)
+        package2URL = try c.decodeIfPresent(String.self, forKey: .package2URL)
+            .map(Self.encodedURL)
+        enc2 = try c.decodeIfPresent(String.self, forKey: .enc2)
+        keyVersion = try c.decodeIfPresent(Int.self, forKey: .keyVersion)
         // 上架时间认几种写法：createdAt/addedAt/created/date，数字（秒或毫秒
         // 时间戳）或 ISO8601 字符串都行；都没有就是 nil，不编造日期。
         createdAt = Self.decodeCreatedAt(c)
@@ -103,7 +114,7 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
     }
 
     /// 管理员改目录时直接拼一张新卡（改置顶、增加都用这个，不走解码）。
-    init(id: String, title: String, tags: [String], thumbnailURL: String, previewURL: String, packageURL: String, pinned: Bool, downloads: Int, device: String = "iphone", uuid: String? = nil, createdAt: Double? = nil) {
+    init(id: String, title: String, tags: [String], thumbnailURL: String, previewURL: String, packageURL: String, pinned: Bool, downloads: Int, device: String = "iphone", uuid: String? = nil, createdAt: Double? = nil, package2URL: String? = nil, enc2: String? = nil, keyVersion: Int? = nil) {
         self.id = id
         self.title = title
         self.tags = tags
@@ -115,6 +126,9 @@ struct CatalogItem: Identifiable, Decodable, Equatable {
         self.device = device
         self.uuid = uuid
         self.createdAt = createdAt
+        self.package2URL = package2URL
+        self.enc2 = enc2
+        self.keyVersion = keyVersion
     }
 }
 
@@ -145,7 +159,7 @@ struct DownloadedItem: Identifiable, Codable, Equatable {
     let downloadedAt: Date
 }
 
-/// 多镜像线路（照 Camlo 的做法搬过来：CloudGalleryManager.buildRepoURLs）。
+/// 多镜像线路（照别家同款的做法搬过来）。
 /// GitHub 上的一个文件，按地区排 7 条线路，一条挂了自动试下一条：
 /// 国内（中国）优先走代理镜像——GitHub 原站在国内经常慢甚至打不开；
 /// 国外优先走原站和 jsDelivr——本机实测原站和 Fastly 最快（0.8 秒）。
@@ -153,16 +167,46 @@ struct DownloadedItem: Identifiable, Codable, Equatable {
 /// 拉不到用内置兜底。以后哪条镜像挂了，改服务器配置就行，不用发新版。
 /// proxy：前缀 + raw 直链；cdn：前缀 + 用户/仓库@分支/路径。
 enum MirrorConfig {
+    /// 香港服务器线：目录和包的第一线（服务器直出、不缓存旧表）。
+    /// 配置里有没有、排第几都不管，App 这边永远把它钉在第一，
+    /// 旧配置缓存抢不走第一位；其余线照配置顺序跟在后边兜底。
+    static let hongKongCDN = "https://hk.zytendies.cc.cd/gh/"
+    static let hongKongHost = "hk.zytendies.cc.cd"
     static let fallbackProxy = ["https://gh-proxy.com/", "https://ghproxy.net/"]
-    static let fallbackCDN = ["https://cdn.zytendies.cc.cd/gh/", "https://jsd.onmicrosoft.cn/gh/",
+    static let fallbackCDN = [hongKongCDN, "https://cdn.zytendies.cc.cd/gh/",
+                              "https://jsd.onmicrosoft.cn/gh/",
                               "https://cdn.jsdelivr.net/gh/", "https://fastly.jsdelivr.net/gh/"]
     static var proxy: [String] {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-proxy") ?? []
         return saved.isEmpty ? fallbackProxy : saved
     }
-    static var cdn: [String] {
+    /// 配置下发的原始线路（没钉香港之前）。
+    private static var configuredCDN: [String] {
         let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-cdn") ?? []
         return saved.isEmpty ? fallbackCDN : saved
+    }
+    static var cdn: [String] {
+        [hongKongCDN] + configuredCDN.filter { $0 != hongKongCDN }
+    }
+    static let fallbackNames = ["香港", "腾讯加速", "国内", "jsDelivr", "Fastly"]
+    /// 线路显示名（version.json mirrors.names，与 cdn 一一对应）；没存过用内置名。
+    /// 香港钉第一后名字跟着挪，测速页显示不串行。
+    static var names: [String] {
+        let base = configuredCDN
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-mirror-names") ?? []
+        var baseNames: [String]
+        if saved.count == base.count {
+            baseNames = saved
+        } else if base == fallbackCDN {
+            baseNames = fallbackNames
+        } else {
+            baseNames = base.map { URL(string: $0)?.host ?? $0 }
+        }
+        if let i = base.firstIndex(of: hongKongCDN) {
+            let hkName = baseNames.remove(at: i)
+            return [hkName.isEmpty ? "香港" : hkName] + baseNames
+        }
+        return ["香港"] + baseNames
     }
     /// 注册/登录/投稿服务器地址：优先读服务器 version.json 里 api 那节
     /// （每次打开 App 查更新时拉到就存本地），拉不到用内置兜底。
@@ -210,6 +254,16 @@ enum MirrorConfig {
     /// 教学视频（服务器配置）：version.json 的 tutorial 节，标题 + 地址。
     /// 地址可以是 mp4 直链（App 内直接播），也可以是抖音等页面链接（跳过去看）。
     /// 以后换教学视频只改服务器配置，不用发新版；没配置时教学页引导进群看。
+    /// 音源脚本（服务器配置）：version.json 的 musicSource 节。
+    /// enabled 开且 scriptUrl/scriptUrls 有地址就用配置的脚本；
+    /// 没配/配错用 App 内置落雪整合脚本地址兜底，enabled=false 真关停。
+    /// 换源只改配置不用编包。
+    static var musicSource: MusicSourceConfig? {
+        guard let data = UserDefaults.standard.data(forKey: "win97-music-source"),
+              let config = try? JSONDecoder().decode(MusicSourceConfig.self, from: data)
+        else { return nil }
+        return config
+    }
     static var tutorial: TutorialVideoConfig? {
         guard let data = UserDefaults.standard.data(forKey: "win97-tutorial-video"),
               let config = try? JSONDecoder().decode(TutorialVideoConfig.self, from: data),
@@ -222,13 +276,105 @@ enum MirrorConfig {
               !rows.isEmpty, rows.allSatisfy({ !$0.version.isEmpty }) else { return fallbackSupport }
         return rows
     }
+    // MARK: 目录线路与钥匙规则（服务器配置，改线换地址不用编 App）
+    // version.json 加一节即可，例如：
+    // "catalog": {
+    //   "lines": [{"name":"香港","base":"https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main"}],
+    //   "keyRule": {"magic":"BIZHIXIA2","keyVersion":2,"info":"BIZHIXIA2-key-v2"}
+    // }
+    // 没配/配错就用内置香港线 + BIZHIXIA2 规则，过渡不锁死。
+    static var catalogLines: [CatalogLineConfig] {
+        guard let data = UserDefaults.standard.data(forKey: "win97-catalog-lines"),
+              let lines = try? JSONDecoder().decode([CatalogLineConfig].self, from: data) else {
+            return [CatalogLineConfig(name: "香港",
+                base: "https://\(hongKongHost)/gh/zylovehh/win97-catalog@main")]
+        }
+        let valid = lines.filter { $0.base.hasPrefix("https://") }
+        return valid.isEmpty
+            ? [CatalogLineConfig(name: "香港",
+                base: "https://\(hongKongHost)/gh/zylovehh/win97-catalog@main")]
+            : valid
+    }
+    /// 目录地址顺序（配置 routes，完整 catalog.json 地址）。
+    static var catalogRoutes: [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "win97-catalog-routes") ?? []
+        let valid = saved.filter { $0.hasPrefix("https://") }
+        return valid.isEmpty
+            ? ["https://\(hongKongHost)/gh/zylovehh/win97-catalog@main/catalog.json",
+               "https://\(hongKongHost)/catalog.json"]
+            : valid
+    }
+    static var packageBase: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-package-base") ?? ""
+        return saved.hasPrefix("https://") ? saved
+            : "https://\(hongKongHost)/gh/zylovehh/win97-catalog@main/wallpapers/"
+    }
+    static var package2Base: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-package2-base") ?? ""
+        return saved.hasPrefix("https://") ? saved
+            : "https://\(hongKongHost)/wallpapers2/"
+    }
+    static var keyEndpoint: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-key-endpoint") ?? ""
+        return saved.hasPrefix("/") ? saved : "/decrypt-key"
+    }
+    static var adminRepo: CatalogAdminRepo {
+        guard let data = UserDefaults.standard.data(forKey: "win97-admin-repo"),
+              let repo = try? JSONDecoder().decode(CatalogAdminRepo.self, from: data)
+        else {
+            return CatalogAdminRepo(owner: "zylovehh", repo: "win97-catalog",
+                branch: "main",
+                apiBase: "https://api.github.com/repos/zylovehh/win97-catalog/contents/")
+        }
+        return repo
+    }
+    static var keyRule: CatalogKeyRule {
+        guard let data = UserDefaults.standard.data(forKey: "win97-catalog-key-rule"),
+              let rule = try? JSONDecoder().decode(CatalogKeyRule.self, from: data),
+              !rule.magic.isEmpty else {
+            return CatalogKeyRule(magic: "BIZHIXIA2", keyVersion: 2, info: "BIZHIXIA2-key-v2")
+        }
+        return rule
+    }
+
     /// 存服务器下发的镜像列表（空的/不像地址的不存，免得配置写错把线路全弄没）。
-    static func save(proxy: [String]?, cdn: [String]?, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil) {
+    static func save(proxy: [String]?, cdn: [String]?, names: [String]? = nil, api: [String]? = nil, music: [MusicConfigTrack]? = nil, downloadPage: String? = nil, support: [SupportRangeRow]? = nil, tutorial: TutorialVideoConfig? = nil, catalog: CatalogConfig? = nil, musicSource: MusicSourceConfig? = nil) {
+        if let catalog {
+            if let routes = catalog.routes, !routes.isEmpty,
+               routes.allSatisfy({ $0.hasPrefix("https://") }) {
+                UserDefaults.standard.set(routes, forKey: "win97-catalog-routes")
+            }
+            if let base = catalog.packageBase, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-package-base")
+            }
+            if let base = catalog.package2Base, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-package2-base")
+            }
+            if let endpoint = catalog.keyEndpoint, endpoint.hasPrefix("/") {
+                UserDefaults.standard.set(endpoint, forKey: "win97-key-endpoint")
+            }
+            if let repo = catalog.adminRepo,
+               let data = try? JSONEncoder().encode(repo) {
+                UserDefaults.standard.set(data, forKey: "win97-admin-repo")
+            }
+            if let lines = catalog.resolvedLines, !lines.isEmpty,
+               lines.allSatisfy({ $0.base.hasPrefix("https://") }),
+               let data = try? JSONEncoder().encode(lines) {
+                UserDefaults.standard.set(data, forKey: "win97-catalog-lines")
+            }
+            if let rule = catalog.resolvedKeyRule, !rule.magic.isEmpty,
+               let data = try? JSONEncoder().encode(rule) {
+                UserDefaults.standard.set(data, forKey: "win97-catalog-key-rule")
+            }
+        }
         if let proxy, !proxy.isEmpty, proxy.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(proxy, forKey: "win97-mirror-proxy")
         }
         if let cdn, !cdn.isEmpty, cdn.allSatisfy({ $0.hasPrefix("https://") }) {
             UserDefaults.standard.set(cdn, forKey: "win97-mirror-cdn")
+            if let names, names.count == cdn.count, names.allSatisfy({ !$0.isEmpty }) {
+                UserDefaults.standard.set(names, forKey: "win97-mirror-names")
+            }
         }
         if let api, !api.isEmpty, api.allSatisfy({ $0.hasPrefix("https://") }) {
             // 去掉末尾斜杠，免得拼地址时出现双斜杠。
@@ -243,6 +389,9 @@ enum MirrorConfig {
            let data = try? JSONEncoder().encode(music) {
             UserDefaults.standard.set(data, forKey: "win97-music-tracks")
         }
+        if let musicSource, let data = try? JSONEncoder().encode(musicSource) {
+            UserDefaults.standard.set(data, forKey: "win97-music-source")
+        }
         if let tutorial, tutorial.url.hasPrefix("https://"),
            let data = try? JSONEncoder().encode(tutorial) {
             UserDefaults.standard.set(data, forKey: "win97-tutorial-video")
@@ -255,6 +404,96 @@ enum MirrorConfig {
     }
 }
 
+/// 目录一条线（服务器配置）：名字 + 根地址（后面拼 /catalog.json、
+/// /wallpapers/xxx.tendies）。改线换域名只改 version.json。
+struct CatalogLineConfig: Codable, Equatable {
+    var name: String
+    var base: String
+}
+
+/// 钥匙规则（服务器配置）：包魔数、钥匙版本、HKDF info。
+/// 换加密名字/轮换钥匙只改配置 + 服务器重加密，不用编 App。
+struct CatalogKeyRule: Codable, Equatable {
+    var magic: String
+    var keyVersion: Int
+    var info: String
+    enum CodingKeys: String, CodingKey { case magic, keyVersion, version, info }
+    init(magic: String, keyVersion: Int, info: String) {
+        self.magic = magic; self.keyVersion = keyVersion; self.info = info
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        magic = try c.decodeIfPresent(String.self, forKey: .magic) ?? "BIZHIXIA2"
+        keyVersion = try c.decodeIfPresent(Int.self, forKey: .keyVersion)
+            ?? c.decodeIfPresent(Int.self, forKey: .version) ?? 2
+        info = try c.decodeIfPresent(String.self, forKey: .info)
+            ?? "BIZHIXIA2-key-v\(keyVersion)"
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(magic, forKey: .magic)
+        try c.encode(keyVersion, forKey: .keyVersion)
+        try c.encode(info, forKey: .info)
+    }
+}
+
+/// 管理号第二线配置：私有仓库 Contents 接口（只有管理员+本机
+/// GitHub 钥匙时才用，配置里不下发任何钥匙值）。
+struct CatalogAdminRepo: Codable, Equatable {
+    var owner: String
+    var repo: String
+    var branch: String
+    var apiBase: String
+}
+
+/// version.json 的 catalog 节（服务器正本 schema）：
+/// routes 目录地址顺序、packageBase 旧包地址、package2Base 新包地址、
+/// enc/keyVersion 钥匙规则、keyEndpoint 拿钥匙接口、adminRepo 管理第二线。
+/// 旧写法 lines/bases/hosts/keyRule 也认，改配置不用编 App。
+struct CatalogConfig: Decodable {
+    var routes: [String]?
+    var packageBase: String?
+    var package2Base: String?
+    var enc: String?
+    var keyVersion: Int?
+    var keyEndpoint: String?
+    var adminRepo: CatalogAdminRepo?
+    var lines: [CatalogLineConfig]?
+    var bases: [String]?
+    var hosts: [String]?
+    var keyRule: CatalogKeyRule?
+    var resolvedLines: [CatalogLineConfig]? {
+        if let routes, !routes.isEmpty {
+            return routes.map { route in
+                let base = route.hasSuffix("/catalog.json")
+                    ? String(route.dropLast("/catalog.json".count)) : route
+                return CatalogLineConfig(
+                    name: URL(string: base)?.host ?? base,
+                    base: base.hasSuffix("/") ? String(base.dropLast()) : base)
+            }
+        }
+        if let lines, !lines.isEmpty {
+            return lines.map {
+                CatalogLineConfig(name: $0.name,
+                    base: $0.base.hasSuffix("/") ? String($0.base.dropLast()) : $0.base)
+            }
+        }
+        let raw = bases ?? hosts
+        guard let raw, !raw.isEmpty else { return nil }
+        return raw.map { base in
+            let clean = base.hasSuffix("/") ? String(base.dropLast()) : base
+            return CatalogLineConfig(name: URL(string: clean)?.host ?? clean, base: clean)
+        }
+    }
+    var resolvedKeyRule: CatalogKeyRule? {
+        if let keyRule { return keyRule }
+        guard let enc, !enc.isEmpty else { return nil }
+        let version = keyVersion ?? 2
+        return CatalogKeyRule(magic: enc, keyVersion: version,
+                              info: "\(enc)-key-v\(version)")
+    }
+}
+
 /// 服务器配置里的一首目录歌曲（version.json 的 music 节）。
 struct MusicConfigTrack: Codable, Equatable {
     var title: String
@@ -264,6 +503,26 @@ struct MusicConfigTrack: Codable, Equatable {
     var duration: Double?
     /// 专辑封面地址；没写就读音频文件里自带的，再没有转盘显示音符。
     var artwork: String?
+}
+
+/// 服务器配置里的音源脚本（version.json 的 musicSource 节）：
+/// enabled 开、scriptUrl 或 scriptUrls 给脚本直链，App 拉配置自动加载，
+/// 换源只改这里不用编包。没配这节/地址空走内置落雪兜底；
+/// enabled=false 是真关停默认音源，不回落兜底地址。
+struct MusicSourceConfig: Codable, Equatable {
+    var enabled: Bool?
+    var name: String?
+    var scriptUrl: String?
+    var scriptUrls: [String]?
+    var note: String?
+    var resolvedScriptURLs: [String] {
+        guard enabled != false else { return [] }
+        var urls = (scriptUrls ?? []).filter { $0.hasPrefix("https://") }
+        if let scriptUrl, scriptUrl.hasPrefix("https://"), !urls.contains(scriptUrl) {
+            urls.insert(scriptUrl, at: 0)
+        }
+        return urls
+    }
 }
 
 /// 服务器配置里的教学视频（version.json 的 tutorial 节）。
@@ -297,28 +556,31 @@ enum MirrorRoutes {
     /// slug 是 "用户/仓库"，branch 是分支，path 是仓库里的相对路径。
     static func repoFileURLs(slug: String, branch: String, path: String) -> [URL] {
         let cleanPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // 目录仓库转私有、旧镜像线去掉：目录/包/封面/预览只走
+        // 服务器配置的目录线（默认香港线，改线不用编 App）。
+        if slug == "zylovehh/win97-catalog" {
+            return MirrorConfig.catalogLines.compactMap {
+                URL(string: "\($0.base)/\(cleanPath)")
+            }
+        }
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)/\(cleanPath)"
         let proxies = MirrorConfig.proxy.map { "\($0)\(raw)" }
-        let cdns = MirrorConfig.cdn.map { "\($0)\(slug)@\(branch)/\(cleanPath)" }
-        // 七牛云（win97-catalog 专属国内加速）：测试域名是 HTTP，得配 ATS 例外；
-        // 国内优先走它，断了自动切回原来那 7 条；国外不用它。
-        // 注意：七牛云空间里必须已经传好目录文件，没传好之前别推这版（会先 404 再回落）。
-        let qiniuPath = cleanPath.hasPrefix("wallpapers/") ? String(cleanPath.dropFirst("wallpapers/".count)) : cleanPath
-        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com/\(qiniuPath)"
-        let ordered: [String]
-        if prefersCNMirror {
-            // 七牛云只镜像 win97-catalog 这个仓库（main 分支），别的仓库不加。
-            if slug == "zylovehh/win97-catalog", branch == "main" {
-                ordered = cdns + proxies + [qiniu, raw]
-            } else {
-                ordered = proxies + cdns + [raw]
-            }
-        } else {
-            ordered = [raw] + cdns + proxies
-        }
+        // 非目录仓库（App 本体 version.json/IPA，仍公开）：配置线兜底，
+        // 过渡不锁死查更新；香港线只镜像目录，不加进来白试 404。
+        let cdns = MirrorConfig.cdn
+            .filter { $0 != MirrorConfig.hongKongCDN }
+            .map { "\($0)\(slug)@\(branch)/\(cleanPath)" }
+        let ordered = prefersCNMirror ? proxies + cdns + [raw] : [raw] + cdns + proxies
         var ordered2 = ordered
+        // 手动选的线排第二：香港线第一是定死的（目录/包先走香港），
+        // 测速探针也不能把香港挤下去；手动线紧跟其后照样优先于其余线。
         if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
+           !pref.contains(MirrorConfig.hongKongHost),
            let i = ordered2.firstIndex(where: { $0.contains(pref) }) {
+            let picked = ordered2.remove(at: i)
+            ordered2.insert(picked, at: ordered2.first?.contains(MirrorConfig.hongKongHost) == true ? 1 : 0)
+        }
+        if let i = ordered2.firstIndex(where: { $0.contains(MirrorConfig.hongKongHost) }), i > 0 {
             ordered2.insert(ordered2.remove(at: i), at: 0)
         }
         var seen = Set<String>()
@@ -330,19 +592,15 @@ enum MirrorRoutes {
 
     /// 一个仓库的根地址（不带具体文件），按地区排好序，供目录表这类按根拼地址的调用方用。
     static func repoBaseURLs(slug: String, branch: String) -> [String] {
+        if slug == "zylovehh/win97-catalog" {
+            return MirrorConfig.catalogLines.map(\.base)
+        }
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)"
         let proxies = MirrorConfig.proxy.map { "\($0)\(raw)" }
-        let cdns = MirrorConfig.cdn.map { "\($0)\(slug)@\(branch)" }
-        // 七牛云（同上）：只镜像 win97-catalog/main，国内优先。
-        let qiniu = "http://tpgz89ph6.hd-bkt.clouddn.com"
-        if prefersCNMirror {
-            if slug == "zylovehh/win97-catalog", branch == "main" {
-                return cdns + proxies + [qiniu, raw]
-            }
-            return proxies + cdns + [raw]
-        } else {
-            return [raw] + cdns + proxies
-        }
+        let cdns = MirrorConfig.cdn
+            .filter { $0 != MirrorConfig.hongKongCDN }
+            .map { "\($0)\(slug)@\(branch)" }
+        return prefersCNMirror ? proxies + cdns + [raw] : [raw] + cdns + proxies
     }
 
     /// 一个现成的下载地址（jsDelivr / raw / 镜像代理形式都认），拆出仓库、分支、路径，
@@ -363,9 +621,14 @@ enum MirrorRoutes {
         guard urls.count > 1 else { return urls }
         var rest = urls
         var head: [URL] = []
+        // 香港线钉第一、不参与测速重排：下载先走香港带钥匙，
+        // 香港挂了才按测速快慢试其余线（过渡期兜底）。
+        if let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
+            head = [rest.remove(at: i)]
+        }
         if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
            let i = rest.firstIndex(where: { $0.absoluteString.contains(pref) }) {
-            head = [rest.remove(at: i)]
+            head.append(rest.remove(at: i))
         }
         let scored = await withTaskGroup(of: (URL, TimeInterval).self) { group in
             for url in rest {
@@ -391,6 +654,7 @@ enum MirrorRoutes {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 5
         request.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
+        CatalogAuth.apply(to: &request)
         let start = Date()
         var score = TimeInterval.infinity
         if let (data, response) = try? await URLSession.shared.data(for: request),
@@ -451,11 +715,9 @@ final class CatalogStore: ObservableObject {
     /// 国内优先走代理镜像（GitHub 原站在国内经常慢），国外优先走原站和 jsDelivr。
     /// 改仓库名或分支要同步改这里。
     static var catalogHosts: [String] {
-        var hosts = MirrorRoutes.repoBaseURLs(slug: "zylovehh/win97-catalog", branch: "main")
-        if let custom = UserDefaults.standard.string(forKey: "win97-catalog-server"), !custom.isEmpty {
-            hosts.insert(custom.trimmingCharacters(in: CharacterSet(charactersIn: "/")), at: 0)
-        }
-        return hosts
+        // 目录只走服务器配置的目录线（默认香港，改线不用编 App），
+        // 公开镜像不再兜底。管理号另有私有仓库第二线（见 fetch）。
+        MirrorConfig.catalogLines.map(\.base)
     }
 
     /// 目录表地址（主线路；实际拉取在 fetch 里按 catalogHosts 顺序尝试）。
@@ -466,7 +728,8 @@ final class CatalogStore: ObservableObject {
     static let catalogPath = "catalog.json"
     static let wallpapersDir = "wallpapers"
     /// 新壁纸写进目录表的地址前缀（大文件走 Fastly 加速；下载实际按目录表里的地址走）。
-    static let wallpapersRawBase = "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/wallpapers/"
+    /// 新条目地址前缀读服务器配置 packageBase（改线不用编 App）。
+    static var wallpapersRawBase: String { MirrorConfig.packageBase }
 
     @Published private(set) var items: [CatalogItem] = []
     @Published private(set) var downloaded: [DownloadedItem] = []
@@ -478,6 +741,9 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var downloadingIDs: Set<String> = []
     @Published var errorMessage = ""
     @Published private(set) var loading = false
+    /// 没登入（或登录已失效）：目录空着，界面提示先注册/登录。
+    /// 注册用户和管理登入都算登入，不分会员等级。
+    @Published private(set) var needsLogin = false
     /// 目录表里要求的最低 App 版本（没有就不拦；发新版时跟着版本号一起提）。
     private(set) var minAppVersion: Double?
 
@@ -505,7 +771,11 @@ final class CatalogStore: ObservableObject {
     init() {
         loadDownloaded()
         loadLocalDownloadCounts()
-        loadCachedCatalog()
+        if CatalogAuth.isLoggedIn {
+            loadCachedCatalog()
+        } else {
+            needsLogin = true
+        }
     }
 
     /// 一张壁纸显示用的下载次数：目录表数字和后台汇总取大者，再加本机计数。
@@ -541,6 +811,7 @@ final class CatalogStore: ObservableObject {
             req.httpMethod = "POST"
             req.timeoutInterval = 10
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            CatalogAuth.apply(to: &req)
             req.httpBody = try? JSONSerialization.data(withJSONObject: [
                 "id": item.id, "title": item.title, "device": item.device])
             guard let (data, response) = try? await URLSession.shared.data(for: req),
@@ -573,6 +844,7 @@ final class CatalogStore: ObservableObject {
             guard let url = URL(string: host + "/download-counts") else { continue }
             var req = URLRequest(url: url)
             req.timeoutInterval = 10
+            CatalogAuth.apply(to: &req)
             guard let (data, response) = try? await URLSession.shared.data(for: req),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -622,78 +894,106 @@ final class CatalogStore: ObservableObject {
         downloadedDirectory.appendingPathComponent(record.fileName)
     }
 
-    /// 拉目录表：按线路顺序尝试（仓库直链 → Fastly → Gcore），
-    /// 第一条通的生效；全失败就留空 + 报错文案，绝不崩。
+    /// 拉目录表：没登入不拉、目录空着提示注册；登入了只走香港线
+    /// 带令牌拉（旧线关）。401 先换新令牌重试一次，还不行提示
+    /// 重新登录；香港连不上但有缓存目录就先看缓存，过渡不锁死群友。
     func fetch() async {
-        // 每次刷新目录都拉最新下载总数，和目录表并行拉；
-        // 目录表全线路失败也不耽误计数刷新。
+        guard CatalogAuth.isLoggedIn else {
+            items = []
+            needsLogin = true
+            loading = false
+            errorMessage = ""
+            return
+        }
+        needsLogin = false
+        await CatalogAuth.refreshTokenIfNeeded()
         Task { await fetchRemoteDownloadCounts() }
-        // 有缓存旧表先显示着，后台拉新表，不转圈挡画面。
         loading = items.isEmpty
         defer { loading = false }
-        // 各线路同时拉，不挨个等：慢的那条不拖目录刷新。
-        // 回来的里面取张数最多的，张数一样取预览视频多的（旧缓存里新视频是空的）。
         let ts = String(Int(Date().timeIntervalSince1970))
-        let urls: [URL] = Self.catalogHosts.compactMap { host in
-            guard var components = URLComponents(string: host + "/" + Self.catalogPath) else { return nil }
+        // 目录地址读服务器配置 routes（完整地址，改线不用编 App）。
+        let urls: [URL] = MirrorConfig.catalogRoutes.compactMap { route in
+            guard var components = URLComponents(string: route) else { return nil }
             components.queryItems = [URLQueryItem(name: "ts", value: ts)]
             return components.url
         }
+        var authFailed = false
         var lastError: Error?
-        var bestDoc: CatalogDocument?
-        var bestData: Data?
-        await withTaskGroup(of: Result<(CatalogDocument, Data), Error>.self) { group in
+        for attempt in 0..<2 {
             for url in urls {
-                group.addTask {
-                    do {
-                        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-                        request.timeoutInterval = 15
-                        let (data, response) = try await URLSession.shared.data(for: request)
-                        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                            throw CatalogError.notFound
-                        }
-                        return .success((try JSONDecoder().decode(CatalogDocument.self, from: data), data))
-                    } catch {
-                        return .failure(error)
-                    }
+                let (doc, data, status, error) = await Self.fetchCatalog(from: url)
+                if let doc, let data {
+                    applyCatalog(doc, data: data)
+                    return
                 }
+                if status == 401 || status == 403 { authFailed = true }
+                lastError = error ?? lastError
             }
-            for await result in group {
-                switch result {
-                case .success(let (doc, data)):
-                    let previewCount = doc.items.filter { !$0.previewURL.isEmpty }.count
-                    let bestPreviewCount = bestDoc?.items.filter { !$0.previewURL.isEmpty }.count ?? -1
-                    let stamp = doc.updatedAt ?? 0
-                    let bestStamp = bestDoc?.updatedAt ?? 0
-                    if bestDoc == nil || stamp > bestStamp
-                        || (stamp == bestStamp && doc.items.count > bestDoc!.items.count)
-                        || (stamp == bestStamp && doc.items.count == bestDoc!.items.count && previewCount > bestPreviewCount) {
-                        bestDoc = doc
-                        bestData = data
-                    }
-                case .failure(let error):
-                    lastError = error
-                }
+            // 401 可能是令牌过期：换新令牌再试一次，别直接把人挡住。
+            if authFailed && attempt == 0 {
+                LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+                await CatalogAuth.refreshTokenIfNeeded()
+                authFailed = false
+                continue
             }
+            break
         }
-        if let bestDoc, let bestData {
-            // 目录只给最新版：表里写了最低版本，低于它的 App 不显示目录。
-            let min = Self.readMinAppVersion(from: bestData)
-            minAppVersion = min
-            if let min, UpdateChecker.versionCode(UpdateChecker.localVersionNumber()) < UpdateChecker.versionCode(min) {
-                items = []
-                errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
+        // 管理号第二线：香港线拉不到时，管理员用本机 GitHub 钥匙
+        // 拉私有仓库 catalog.json；普通用户没这条线。
+        if let adminURL = URL(string: MirrorConfig.adminRepo.apiBase
+                + "catalog.json?ref=" + MirrorConfig.adminRepo.branch) {
+            var request = URLRequest(url: adminURL, cachePolicy: .reloadIgnoringLocalCacheData)
+            request.timeoutInterval = 20
+            if CatalogAuth.applyAdmin(to: &request),
+               let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               let doc = try? JSONDecoder().decode(CatalogDocument.self, from: data) {
+                applyCatalog(doc, data: data)
                 return
             }
-            items = Self.sortedItems(bestDoc.items)
-            errorMessage = ""
-            try? bestData.write(to: catalogCacheURL, options: .atomic)
+        }
+        if items.isEmpty {
+            if authFailed {
+                needsLogin = true
+                errorMessage = "登录已失效，请重新登录后再看目录。"
+            } else {
+                errorMessage = "目录没拉到：\(lastError?.localizedDescription ?? "香港线不可用")"
+            }
+        } else if !authFailed {
+            // 有缓存目录先看着，香港线恢复了下拉刷新就能更新。
+            errorMessage = "香港线暂时连不上，先看本机缓存目录。"
+        }
+    }
+
+    /// 拉一次目录表：带账号钥匙（自家域名才带，见 CatalogAuth）。
+    /// 返回（表， 原始数据， 状态码， 错误），失败时表为空。
+    private static func fetchCatalog(from url: URL) async -> (CatalogDocument?, Data?, Int, Error?) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.timeoutInterval = 15
+        CatalogAuth.apply(to: &request)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { return (nil, nil, status, CatalogError.notFound) }
+            return (try JSONDecoder().decode(CatalogDocument.self, from: data), data, status, nil)
+        } catch {
+            return (nil, nil, 0, error)
+        }
+    }
+
+    /// 拉到的目录表上屏 + 存缓存；表里要求更高版本时目录空着提示更新。
+    private func applyCatalog(_ doc: CatalogDocument, data: Data) {
+        let min = Self.readMinAppVersion(from: data)
+        minAppVersion = min
+        if let min, UpdateChecker.versionCode(UpdateChecker.localVersionNumber()) < UpdateChecker.versionCode(min) {
+            items = []
+            errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
             return
         }
-        // 全线路失败：有缓存旧表就继续显示旧表，不清空；没缓存才报错。
-        if items.isEmpty {
-            errorMessage = "目录没拉到：\(lastError?.localizedDescription ?? "所有线路都不可用")"
-        }
+        items = Self.sortedItems(doc.items)
+        errorMessage = ""
+        needsLogin = false
+        try? data.write(to: catalogCacheURL, options: .atomic)
     }
 
     /// 下载一张壁纸：存到沙盒并记入已下载，成功返回包数据（供安装页直接用）。
@@ -707,25 +1007,96 @@ final class CatalogStore: ObservableObject {
     /// 缓存过期会 404、有的手机网络还根本到不了某条线路（断网、超时、连不上，连状态码都没有），
     /// 这几种都自动换下一条，不换源就永远下不来。
     func download(_ item: CatalogItem) async -> Data? {
+        // 没登入不下包：注册用户和管理登入都能下，不分会员等级。
+        guard CatalogAuth.isLoggedIn else {
+            needsLogin = true
+            errorMessage = "先注册或登录，再下载壁纸。"
+            return nil
+        }
+        await CatalogAuth.refreshTokenIfNeeded()
+        // package2 新包优先（BIZHIXIA2 香港直链）；没有才走 package
+        // 旧地址并换到配置线。相对路径拼配置 packageBase/package2Base。
         let packageAddress: String
-        if item.packageURL.hasPrefix("http") {
+        if let package2 = item.package2URL, !package2.isEmpty {
+            packageAddress = package2.hasPrefix("http")
+                ? package2
+                : MirrorConfig.package2Base + (package2 as NSString).lastPathComponent
+        } else if item.packageURL.hasPrefix("http") {
             packageAddress = item.packageURL
         } else {
-            let path = item.packageURL.hasPrefix("wallpapers/")
-                ? String(item.packageURL.dropFirst("wallpapers/".count))
-                : item.packageURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            packageAddress = Self.wallpapersRawBase + path
+            packageAddress = MirrorConfig.packageBase
+                + (item.packageURL as NSString).lastPathComponent
         }
         guard !downloadingIDs.contains(item.id) else { return nil }
         downloadingIDs.insert(item.id)
         defer { downloadingIDs.remove(item.id) }
-        // 多镜像：按地区排好的线路逐条试，一条通了就行。
-        for url in await MirrorRoutes.fastestFirst(MirrorRoutes.mirrorURLs(for: packageAddress)) {
-            if let data = await Self.fetchData(from: url) {
+        // 只走配置线（默认香港）；package2 直链拆不出仓库原样一条。
+        let allURLs = MirrorRoutes.mirrorURLs(for: packageAddress)
+        let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
+            URL(string: $0)?.host?.lowercased()
+        } + [MirrorConfig.hongKongHost])
+        let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
+        let urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        var authFailed = false
+        for attempt in 0..<2 {
+            for url in urls {
+                // 香港线网络失败（没状态码）同地址重试 2 次再报错；
+                // 有状态码（401/404 等）不重试。下载计数只在下好
+                // 落盘时记一次，重试不重复扣；失败也不删已下好的包。
+                var (data, status) = await Self.fetchData(from: url)
+                var retries = 0
+                while data == nil, status == 0,
+                      url.host?.lowercased() == MirrorConfig.hongKongHost,
+                      retries < 2 {
+                    retries += 1
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    (data, status) = await Self.fetchData(from: url)
+                }
+                if let data {
+                    // BIZHIXIA2 新包：钥匙缺失/旧令牌作废/旧钥匙解不开，
+                    // 都自动恢复（清旧令牌凭记住的账号密码重新登入换
+                    // 新钥匙）再试解，不靠手动重新登入。
+                    if let message = await ensureKeyCanDecrypt(data) {
+                        needsLogin = true
+                        errorMessage = message
+                        return nil
+                    }
+                    return saveDownload(data, for: item)
+                }
+                if status == 401 || status == 403 { authFailed = true }
+            }
+            if authFailed && attempt == 0 {
+                LoginKeychain.delete(service: LoginKeychain.catalogKeyService)
+                await CatalogAuth.refreshTokenIfNeeded()
+                authFailed = false
+                continue
+            }
+            break
+        }
+        // 管理号第二线：管理员用本机 GitHub 钥匙拉私有仓库旧包路径；
+        // 普通用户没这条线。package2 新包不在仓库时这条自然 404 跳过。
+        let fileName = (packageAddress as NSString).lastPathComponent
+        if let adminURL = URL(string: MirrorConfig.adminRepo.apiBase
+                + "wallpapers/" + fileName + "?ref=" + MirrorConfig.adminRepo.branch) {
+            var request = URLRequest(url: adminURL, cachePolicy: .reloadIgnoringLocalCacheData)
+            request.timeoutInterval = 60
+            if CatalogAuth.applyAdmin(to: &request),
+               let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
+                if let message = await ensureKeyCanDecrypt(data) {
+                    needsLogin = true
+                    errorMessage = message
+                    return nil
+                }
                 return saveDownload(data, for: item)
             }
         }
-        errorMessage = "下载失败：所有线路都拉不到，请检查网络后重试"
+        errorMessage = CatalogAuth.needsReloginForKey
+            ? CatalogAuth.packageKeyFailureMessage
+            : authFailed
+            ? "登录已失效，请重新登录后再下载。"
+            : "下载失败：香港线拉不到，请检查网络后重试"
+        if authFailed { needsLogin = true }
         return nil
     }
 
@@ -733,12 +1104,16 @@ final class CatalogStore: ObservableObject {
     /// 单条线路 15 秒超时，超时就换下一条，别一条卡住整趟下载。
     /// 破本地缓存：同一个地址的文件可能被替换过（比如重编的同名 IPA/包），
     /// 不破缓存会拿到旧文件。
-    private static func fetchData(from url: URL) async -> Data? {
+    private static func fetchData(from url: URL) async -> (Data?, Int) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
+        // 下载包带账号钥匙：只发自家域名，第三方镜像不带（见 CatalogAuth）。
+        CatalogAuth.apply(to: &request)
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else {
+            return (nil, 0)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        return status == 200 ? (data, status) : (nil, status)
     }
 
     /// jsDelivr 地址换成 GitHub 直链：
@@ -761,6 +1136,23 @@ final class CatalogStore: ObservableObject {
     }
 
     /// 下载成功后的落盘 + 记账（主源和换源共用）。
+    /// 新包下载后确认本机钥匙真能解开：缺钥匙先自动补拿/重新登入
+    /// 换新；钥匙在但解不开（旧钥匙失效）清掉重登换新再试解一次。
+    /// 返回 nil=能解；返回文案=失败原因（钥匙问题/包损坏分开说）。
+    private func ensureKeyCanDecrypt(_ data: Data) async -> String? {
+        guard ZyLoveCrypto.isServerEncrypted(data) else { return nil }
+        if await CatalogAuth.recoverPackageKeyAutomatically(),
+           (try? ZyLoveCrypto.decrypt(data)) != nil {
+            return nil
+        }
+        if await CatalogAuth.recoverPackageKeyAutomatically(forceRelogin: true) {
+            return (try? ZyLoveCrypto.decrypt(data)) != nil
+                ? nil
+                : "包文件损坏，请重新下载。"
+        }
+        return CatalogAuth.packageKeyFailureMessage
+    }
+
     private func saveDownload(_ data: Data, for item: CatalogItem) -> Data? {
         do {
             try FileManager.default.createDirectory(
@@ -882,6 +1274,9 @@ final class CatalogStore: ObservableObject {
             if let uuid = item.uuid { dict["uuid"] = uuid }
             // 上架时间同理：有才写，推表时不把已有的上架时间弄丢。
             if let createdAt = item.createdAt { dict["createdAt"] = createdAt }
+            if let package2 = item.package2URL { dict["package2"] = package2 }
+            if let enc2 = item.enc2 { dict["enc2"] = enc2 }
+            if let keyVersion = item.keyVersion { dict["keyVersion"] = keyVersion }
             return dict
         }
         // 最低版本跟着一起推（没有就不写，绝不因为这个字段丢了整表）。
@@ -989,17 +1384,10 @@ final class CatalogStore: ObservableObject {
         }
     }
 
-    /// 让 CDN 缓存失效（best effort）：逐条请求 purge 接口，失败静默忽略，
-    /// 不影响推目录主流程。下次用户拉取时 CDN 会回源拿最新内容。
+    /// 旧镜像线已去掉、目录仓库转私有：香港线目录表不缓存，
+    /// 推完不用再清 CDN 缓存。保留空函数，调用处不用改。
     private func purgeCDNCache(paths: [String]) async {
-        for path in paths {
-            guard let url = URL(string:
-                "https://purge.jsdelivr.net/gh/\(Self.catalogRepo)@main/\(path)")
-            else { continue }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 10
-            _ = try? await URLSession.shared.data(for: request)
-        }
+        _ = paths
     }
 
     /// GitHub contents 接口地址。
