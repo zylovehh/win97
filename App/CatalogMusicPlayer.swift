@@ -91,6 +91,64 @@ private struct LocalTrackRecord: Codable {
     var sha256: String
 }
 
+/// 音频会话协调：音乐、无声视频、有声视频、配对保活共用一个系统会话，
+/// 谁在用谁占位，类别按占用推导，不让各播放点自己乱设。
+/// 音乐暂停时点无声视频，灵动岛冒音乐就是没人仲裁闹的：
+/// 暂停的歌信息保留在系统里，视频一播激活 .playback 会话就把歌顶上岛。
+/// 现在无声视频走 ambient+混音并关音轨，音乐真播才切回 .playback。
+@MainActor
+enum AudioSessionCoordinator {
+    private static var musicPlaying = false
+    private static var silentVideoCount = 0
+    private static var audibleVideoCount = 0
+    private static var keepAlive = false
+
+    static func musicWillPlay() { musicPlaying = true; apply() }
+    static func musicDidPause() { musicPlaying = false; apply() }
+    static func beginSilentVideo() { silentVideoCount += 1; apply() }
+    static func endSilentVideo() {
+        silentVideoCount = max(0, silentVideoCount - 1); apply()
+    }
+    static func beginAudibleVideo() { audibleVideoCount += 1; apply() }
+    static func endAudibleVideo() {
+        audibleVideoCount = max(0, audibleVideoCount - 1); apply()
+    }
+    static func beginKeepAlive() { keepAlive = true; apply() }
+    static func endKeepAlive() { keepAlive = false; apply() }
+
+    private static func apply() {
+        let session = AVAudioSession.sharedInstance()
+        if musicPlaying {
+            // 纯音乐不混音（照旧顶停别家）；有声视频/保活共存时混音。
+            let options: AVAudioSession.CategoryOptions =
+                (audibleVideoCount > 0 || keepAlive) ? [.mixWithOthers] : []
+            try? session.setCategory(.playback, mode: .default, options: options)
+            try? session.setActive(true)
+        } else if audibleVideoCount > 0 || keepAlive {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+        } else if silentVideoCount > 0 {
+            // 无声视频：不抢占、不顶暂停的歌上灵动岛。
+            try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+        } else {
+            try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+        }
+    }
+
+    /// 关掉播放项的音轨（不是只静音）：音轨启用着系统就当有音频在播。
+    /// 必须等关完才 play。本地/远程地址都适用。
+    static func prepareSilentItem(_ item: AVPlayerItem) async {
+        if let tracks = try? await item.asset.load(.tracks) {
+            for track in tracks where track.mediaType == .audio {
+                for itemTrack in item.tracks where itemTrack.assetTrack == track {
+                    itemTrack.isEnabled = false
+                }
+            }
+        }
+    }
+}
+
 /// 目录页的音乐播放器：只播用户自己添加的在线歌和本地歌，播完自动下一首，循环播。
 /// 音量默认 0.1（10%），不持久化——每次进 App 都回到 10%。
 @MainActor
@@ -119,7 +177,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     }
     /// 音量表读数（0...1）：放歌时约 0.03 秒刷一次，读真实平均/峰值电平；
     /// 停了就回 0，按钮停在原位。
-    @Published private(set) var level: Double = 0
+    /// 只在内部算律动、没人读，不发布，免得每 tick 多发一次整页失效。
+    private(set) var level: Double = 0
     /// 鼓点脉冲（0...1）：电平突然冲过最近一段的平均线时按冲出多少给值，不垫底——
     /// 强拍接近满格、弱拍只有一小截，随后在拍间快速落回接近 0，跳动才有起伏；
     /// 音乐按钮的跳幅和速度主要跟它走。
@@ -145,12 +204,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
             streamPlayer.seek(to: target)
             playbackPosition = max(0, seconds)
+            updateNowPlaying()
             return
         }
         guard let player else { return }
         let clamped = min(max(seconds, 0), max(player.duration - 0.5, 0))
         player.currentTime = clamped
         playbackPosition = clamped
+        updateNowPlaying()
     }
     /// 播放模式（默认循环播放）：点歌单里的模式按钮换一种，轮着切；
     /// 不存起来，每次进 App 都回到默认的循环播放。
@@ -164,6 +225,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     private var streamStatusObservation: NSKeyValueObservation?
     /// 在线歌连着失败的次数：全歌单都失败就停，别无限轮着重试。
     private var consecutiveOnlineFailures = 0
+    /// 在线取流代次：加载中重复点播只认最后一趟，先到的流作废不双播。
+    private var onlineGeneration = 0
     /// 播放失败的三秒提示（歌单页显示），别无声假装在播。
     @Published private(set) var playbackNotice = ""
     private var playbackNoticeTask: Task<Void, Never>?
@@ -208,10 +271,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
 
     override init() {
         super.init()
-        // 播歌要走播放声道：静音键拨了也能播。init 只设类别不激活，
-        // 真正开播时 activateAudioSession 再激活（懒激活，别一进
-        // App 就抢音频会话把别的声音顶停）。
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        // 不在 init 设音频类别：没播歌也把全 App 改成 .playback，
+        // 之后任何视频播放都继承它顶停别家/冒灵动岛。类别由
+        // AudioSessionCoordinator 按谁在用推导，开播时才切。
         observeAudioInterruptions()
         clearLegacyDefaultSongCache()
         loadLocalTracks()
@@ -241,9 +303,15 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
     /// 激活播放音频会话（类别 .playback + setActive）。
     /// 只设类别不激活时会话是睡着的，切页/预览视频都可能把音乐顶停。
     private func activateAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default)
-        try? session.setActive(true)
+        AudioSessionCoordinator.musicWillPlay()
+    }
+
+    /// 音乐暂停/停下后释放会话占用：暂停的歌和断点保留，
+    /// 系统正在播放信息保留（速率 0），只是不再占着 .playback。
+    private func releaseAudioSessionAfterPause() {
+        saveResumeState()
+        updateNowPlaying()
+        AudioSessionCoordinator.musicDidPause()
     }
 
     /// 被打断前是不是正在播：打断结束系统说能续时，只续这种，
@@ -268,7 +336,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                         self.player?.pause()
                         self.streamPlayer?.pause()
                         self.isPlaying = false
-                        self.saveResumeState()
+                        self.releaseAudioSessionAfterPause()
                     }
                 case .ended:
                     let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
@@ -334,6 +402,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
                 streamPlayer.pause(); isPlaying = false
                 UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
                 resetMeter(); stopMetering()
+                releaseAudioSessionAfterPause()
+                return
             } else {
                 activateAudioSession()
                 streamPlayer.play(); isPlaying = true
@@ -347,9 +417,9 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             player.pause()
             isPlaying = false
             UserDefaults.standard.set(true, forKey: "win97-music-user-paused")
-            updateNowPlaying()
             resetMeter()
             stopMetering()
+            releaseAudioSessionAfterPause()
         } else if let player {
             activateAudioSession()
             player.play()
@@ -417,6 +487,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         currentTrack = nil
         currentArtwork = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        AudioSessionCoordinator.musicDidPause()
         resetMeter()
         UserDefaults.standard.removeObject(forKey: "win97-last-track-id")
         UserDefaults.standard.removeObject(forKey: "win97-last-position")
@@ -473,6 +545,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artwork.size) { _ in artwork }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
 
     // MARK: - 断点续播
@@ -597,7 +670,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         isPlaying = false
         resetMeter(); stopMetering()
         showPlaybackNotice("这首暂时放不了，换一首试试")
-        updateNowPlaying()
+        releaseAudioSessionAfterPause()
     }
 
     /// 在线收听：每次点播重新拿播放地址（地址会过期），边下边播不存文件。
@@ -608,11 +681,14 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
         clearStreamObservers()
         currentTrack = track
         playbackPosition = startPosition
+        onlineGeneration += 1
+        let generation = onlineGeneration
         Task { [weak self] in
             // 只播这一首：拿不到地址就提示并下一首，绝不换同名别的版顶替
             // （build68 哥哥真机：搜出来和唱的不一样，就是换歌顶替闹的）。
             let (remote, likelyMember) = await OnlineSongFinder.playbackURL(for: song)
-            guard let self, self.currentTrack?.id == track.id else { return }
+            guard let self, self.currentTrack?.id == track.id,
+                  self.onlineGeneration == generation else { return }
             guard let remote else {
                 self.isPlaying = false
                 self.showPlaybackNotice(likelyMember
@@ -652,7 +728,8 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             if startPosition > 0 {
                 await stream.seek(to: CMTime(seconds: startPosition, preferredTimescale: 600))
             }
-            guard self.currentTrack?.id == track.id, self.streamPlayer === stream else { return }
+            guard self.currentTrack?.id == track.id, self.streamPlayer === stream,
+                  self.onlineGeneration == generation else { return }
             self.activateAudioSession()
             stream.play()
             self.consecutiveOnlineFailures = 0
@@ -687,6 +764,7 @@ final class CatalogMusicPlayer: NSObject, ObservableObject, AVAudioPlayerDelegat
             }
             guard let self, self.currentTrack?.id == track.id else { return }
             self.currentArtwork = image
+            self.updateNowPlaying()
         }
     }
 

@@ -258,9 +258,7 @@ final class KeepAlive: NSObject {
     func startAudio() {
         guard !audioRunning else { return }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
+            AudioSessionCoordinator.beginKeepAlive()
 
             if player.engine == nil {
                 engine.attach(player)
@@ -293,6 +291,7 @@ final class KeepAlive: NSObject {
             audioRunning = true
         } catch {
             audioRunning = false
+            AudioSessionCoordinator.endKeepAlive()
         }
     }
 
@@ -306,7 +305,7 @@ final class KeepAlive: NSObject {
         if player.engine != nil {
             engine.detach(player)
         }
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        AudioSessionCoordinator.endKeepAlive()
     }
 
     func stopAll() {

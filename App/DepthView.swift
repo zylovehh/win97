@@ -850,19 +850,21 @@ private struct ReceiptManageView: View {
 private struct DownloadRankingView: View {
     @StateObject private var store = CatalogStore()
 
-    private var ranked: [CatalogItem] {
-        store.items.enumerated().sorted { a, b in
-            let aCount = store.effectiveDownloads(a.element)
-            let bCount = store.effectiveDownloads(b.element)
+    var body: some View {
+        // 排行和次数一帧只算一遍：以前 ranked 每次访问重排序，
+        // 主体里访问多次，213 行非懒加载全建。
+        let counts = Dictionary(
+            store.items.map { ($0.id, store.effectiveDownloads($0)) },
+            uniquingKeysWith: { first, _ in first })
+        let ranked = store.items.enumerated().sorted { a, b in
+            let aCount = counts[a.element.id] ?? 0
+            let bCount = counts[b.element.id] ?? 0
             if aCount != bCount { return aCount > bCount }
             return a.offset < b.offset
         }.map(\.element)
-    }
-
-    var body: some View {
+        let total = counts.values.reduce(0, +)
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                let total = ranked.reduce(0) { $0 + store.effectiveDownloads($1) }
+            LazyVStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("总下载").font(.headline)
                     Text("\(total)").font(.system(size: 34, weight: .bold))
@@ -898,7 +900,7 @@ private struct DownloadRankingView: View {
                         Spacer()
                         // 口径同卡片：7 天内只显红色「新」，其余有次数显次数，
                         // 旧的 0 次空白。
-                        DownloadCountCapsule(count: store.effectiveDownloads(item), isNew: item.isNewArrival, compact: true)
+                        DownloadCountCapsule(count: counts[item.id] ?? 0, isNew: item.isNewArrival, compact: true)
                             .padding(.top, item.isNewArrival ? 5 : 0)
                     }
                     .padding(.horizontal, 12)
@@ -914,6 +916,6 @@ private struct DownloadRankingView: View {
         .navigationTitle("下载排行")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.fetch() }
-        .refreshable { await store.fetch() }
+        .refreshable { await store.fetch(force: true) }
     }
 }
