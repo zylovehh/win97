@@ -7,6 +7,7 @@
 // 断点续播：切后台 / 退出时把当前那首歌 + 播到的位置存下来，进软件接着播。
 
 import AVFoundation
+import CryptoKit
 import Foundation
 import MediaPlayer
 import SwiftUI
