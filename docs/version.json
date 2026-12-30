@@ -36,20 +36,20 @@
   },
   "music": [
     {
-      "title": "Naluwan House",
-      "artist": "拷秋勤 & Sonja V（CC Asia Band）",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229b-naluwan.aac",
-      "duration": 242,
+      "title": "Already There",
+      "artist": "Josh Woodward",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261230-already-there.m4a",
+      "duration": 221,
       "artwork": "",
-      "license": "CC BY-NC-SA 2.5 TW"
+      "license": "CC BY 3.0"
     },
     {
-      "title": "Bosom",
-      "artist": "林强 Lim Giong（CC Asia Band）",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261229b-bosom.aac",
-      "duration": 288,
+      "title": "Digital Lemonade",
+      "artist": "Kevin MacLeod",
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261230-digital-lemonade.m4a",
+      "duration": 180,
       "artwork": "",
-      "license": "CC BY-NC-SA 2.5 TW"
+      "license": "CC BY 3.0"
     }
   ],
   "downloadPage": "https://www.zytendies.cc.cd",
@@ -124,7 +124,7 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798512735,
+  "configUpdatedAt": 1798593033,
   "catalog": {
     "routes": [
       "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
