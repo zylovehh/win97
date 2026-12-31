@@ -24,16 +24,16 @@
       "https://ghproxy.net/"
     ],
     "cdn": [
-      "https://cdn.zytendies.cc.cd/gh/",
-      "https://jsd.onmicrosoft.cn/gh/",
+      "https://fastly.jsdelivr.net/gh/",
       "https://cdn.jsdelivr.net/gh/",
-      "https://fastly.jsdelivr.net/gh/"
+      "https://cdn.zytendies.cc.cd/gh/",
+      "https://jsd.onmicrosoft.cn/gh/"
     ],
     "names": [
-      "腾讯加速",
-      "国内",
+      "Fastly",
       "jsDelivr",
-      "Fastly"
+      "腾讯加速",
+      "国内"
     ]
   },
   "number": 3.203,
@@ -133,16 +133,16 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798719262,
+  "configUpdatedAt": 1798719263,
   "catalog": {
     "routes": [
+      "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
+      "https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
+      "https://ghproxy.net/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
       "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
       "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/catalog.json",
       "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json",
-      "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json",
-      "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
-      "https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
-      "https://ghproxy.net/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"
+      "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json"
     ],
     "packageBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
     "package2Base": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
