@@ -36,18 +36,18 @@
   },
   "music": [
     {
-      "title": "Already There",
+      "title": "Perfect",
       "artist": "Josh Woodward",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261230-already-there.m4a",
-      "duration": 221,
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-perfect.aac",
+      "duration": 171,
       "artwork": "",
-      "license": "CC BY 3.0"
+      "license": "CC BY 4.0"
     },
     {
-      "title": "Digital Lemonade",
+      "title": "Chill Wave",
       "artist": "Kevin MacLeod",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261230-digital-lemonade.m4a",
-      "duration": 180,
+      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-chill-wave.aac",
+      "duration": 240,
       "artwork": "",
       "license": "CC BY 3.0"
     }
@@ -124,7 +124,7 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798593033,
+  "configUpdatedAt": 1798679269,
   "catalog": {
     "routes": [
       "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
