@@ -140,6 +140,7 @@
       "repo": "win97-catalog",
       "branch": "main",
       "apiBase": "https://api.github.com/repos/zylovehh/win97-catalog/contents/"
-    }
+    },
+    "assetBase": "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main"
   }
 }
