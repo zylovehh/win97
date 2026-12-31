@@ -19,12 +19,21 @@
     "tag": "V3.2.3"
   },
   "mirrors": {
-    "proxy": [],
+    "proxy": [
+      "https://gh-proxy.com/",
+      "https://ghproxy.net/"
+    ],
     "cdn": [
-      "https://hk.zytendies.cc.cd/gh/"
+      "https://cdn.zytendies.cc.cd/gh/",
+      "https://jsd.onmicrosoft.cn/gh/",
+      "https://cdn.jsdelivr.net/gh/",
+      "https://fastly.jsdelivr.net/gh/"
     ],
     "names": [
-      "香港服务器"
+      "腾讯加速",
+      "国内",
+      "jsDelivr",
+      "Fastly"
     ]
   },
   "number": 3.203,
@@ -38,7 +47,7 @@
     {
       "title": "Perfect",
       "artist": "Josh Woodward",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-perfect.aac",
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-perfect.aac",
       "duration": 171,
       "artwork": "",
       "license": "CC BY 4.0"
@@ -46,7 +55,7 @@
     {
       "title": "Chill Wave",
       "artist": "Kevin MacLeod",
-      "url": "https://hk.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-chill-wave.aac",
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-chill-wave.aac",
       "duration": 240,
       "artwork": "",
       "license": "CC BY 3.0"
@@ -124,16 +133,19 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798679269,
+  "configUpdatedAt": 1798719262,
   "catalog": {
     "routes": [
-      "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
-      "https://hk.zytendies.cc.cd/catalog.json"
+      "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/catalog.json",
+      "https://jsd.onmicrosoft.cn/gh/zylovehh/win97-catalog@main/catalog.json",
+      "https://fastly.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json",
+      "https://cdn.jsdelivr.net/gh/zylovehh/win97-catalog@main/catalog.json",
+      "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
+      "https://gh-proxy.com/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
+      "https://ghproxy.net/https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json"
     ],
-    "packageBase": "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
-    "package2Base": "https://hk.zytendies.cc.cd/wallpapers2/",
-    "enc": "BIZHIXIA2",
-    "keyVersion": 2,
+    "packageBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
+    "package2Base": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/",
     "keyEndpoint": "/decrypt-key",
     "adminRepo": {
       "owner": "zylovehh",
@@ -141,6 +153,7 @@
       "branch": "main",
       "apiBase": "https://api.github.com/repos/zylovehh/win97-catalog/contents/"
     },
-    "assetBase": "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main"
+    "assetBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main",
+    "packageCacheBase": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/wallpapers/"
   }
 }
