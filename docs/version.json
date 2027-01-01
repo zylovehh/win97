@@ -45,18 +45,18 @@
   },
   "music": [
     {
-      "title": "Perfect",
+      "title": "California Lullabye",
       "artist": "Josh Woodward",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-perfect.aac",
-      "duration": 171,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270101-california-lullabye.m4a",
+      "duration": 254,
       "artwork": "",
-      "license": "CC BY 4.0"
+      "license": "CC BY 3.0"
     },
     {
-      "title": "Chill Wave",
+      "title": "Life of Riley",
       "artist": "Kevin MacLeod",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20261231-chill-wave.aac",
-      "duration": 240,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270101-life-of-riley.m4a",
+      "duration": 235,
       "artwork": "",
       "license": "CC BY 3.0"
     }
@@ -133,7 +133,7 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798719263,
+  "configUpdatedAt": 1798765691,
   "catalog": {
     "routes": [
       "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
