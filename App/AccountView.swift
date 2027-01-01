@@ -207,11 +207,40 @@ enum CatalogAuth {
     /// 令牌没了/快过期（3 天内）就用记住的账号密码向服务器换新，
     /// 顺带拿包钥匙。换不到不报错：香港线宽限/缓存目录兜底，
     /// 过渡期不把群友锁死。管理登入同样试（服务器有同名账号才换得到）。
-    static func refreshTokenIfNeeded() async {
+    /// 正在跑的刷新任务：多处同时触发只跑一条链，后来的等同一趟，
+    /// 不再各自全量登录互相清/写钥匙串。
+    private static var refreshTask: Task<Void, Never>?
+
+    /// includePackageKey=false 只保证令牌（拉目录用，目录不需要包钥匙，
+    /// 不让拿钥匙链堵在目录前面）；下载/恢复钥匙走默认带包钥匙。
+    static func refreshTokenIfNeeded(includePackageKey: Bool = true) async {
+        guard isLoggedIn else { return }
+        // 令牌还有效且这次不需要包钥匙：直接放行，不进刷新链。
+        if !includePackageKey, let token = currentToken(),
+           let expiry = tokenExpiry(token),
+           expiry.timeIntervalSinceNow > 3 * 86_400 {
+            return
+        }
+        if let refreshTask {
+            await refreshTask.value
+            // 等的是不带包钥匙那趟、这次又真缺钥匙，再补拿一次。
+            if includePackageKey, currentPackageKey() == nil {
+                await refreshPackageKeyIfNeeded(force: true)
+            }
+            return
+        }
+        let task = Task { await refreshTokenImpl(includePackageKey: includePackageKey) }
+        refreshTask = task
+        await task.value
+        refreshTask = nil
+    }
+
+    private static func refreshTokenImpl(includePackageKey: Bool) async {
         guard isLoggedIn else { return }
         if let token = currentToken(),
            let expiry = tokenExpiry(token),
            expiry.timeIntervalSinceNow > 3 * 86_400 {
+            if !includePackageKey { return }
             // 令牌有效但包钥匙没拿到时立刻补拿，不受一小时节流挡
             // （哥哥真机 build68：登入了下载还提示包钥匙没拿到）。
             await refreshPackageKeyIfNeeded(force: currentPackageKey() == nil)
@@ -235,7 +264,7 @@ enum CatalogAuth {
             attempts.append((user, ["/login"]))
         }
         guard !attempts.isEmpty else {
-            await refreshPackageKeyIfNeeded(force: true)
+            if includePackageKey { await refreshPackageKeyIfNeeded(force: true) }
             return
         }
         for attempt in attempts {
@@ -257,7 +286,7 @@ enum CatalogAuth {
                     (obj["ok"] as? Int) == 1 else { continue }
               saveServerKey(serverKey(from: obj), account: attempt.credentials.account)
               savePackageKey(packageKeyString(from: obj), account: attempt.credentials.account)
-              await refreshPackageKeyIfNeeded(force: true)
+              if includePackageKey { await refreshPackageKeyIfNeeded(force: true) }
               return
             }
           }
@@ -328,7 +357,14 @@ enum CatalogAuth {
         let lastKey = "win97-package-key-last-try"
         let last = UserDefaults.standard.double(forKey: lastKey)
         if !force, Date().timeIntervalSince1970 - last < 3600 { return }
+        // 失败负缓存 60 秒（同一令牌）：接口连不上时别每次下载都
+        // 把三条地址×三次重试整链再等一遍；换了新令牌立刻放行。
+        let tokenMark = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+        if force,
+           UserDefaults.standard.string(forKey: "win97-package-key-last-token") == tokenMark,
+           Date().timeIntervalSince1970 - last < 60 { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
+        UserDefaults.standard.set(tokenMark, forKey: "win97-package-key-last-token")
         let account = currentAccount()
         // 服务器接口：POST 拿钥匙接口（地址读配置）带令牌。
         // 连接中途断实测常见：同一地址网络失败/5xx 重试 2 次再换线；
@@ -445,6 +481,14 @@ enum CatalogAuth {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(token, forHTTPHeaderField: "X-Win97-Key")
         }
+    }
+
+    /// 给视频播放器用的请求头（AVURLAsset 带头）：跟 apply 同一套
+    /// 域名白名单，令牌只发自家域名。封面/预览宽限关了也要能通。
+    static func httpHeaders(for url: URL) -> [String: String] {
+        var request = URLRequest(url: url)
+        apply(to: &request)
+        return request.allHTTPHeaderFields ?? [:]
     }
 }
 

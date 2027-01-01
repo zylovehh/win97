@@ -470,7 +470,32 @@ enum UpdateChecker {
     /// 第一条成功就认会拿到旧缓存判已是最新（jsDelivr 对 ?ts= 查询串
     /// 不敏感、仍回旧文件，2026-12-26 实锤）。单线 5 秒超时，死线
     /// 快速放弃不拖住；时间戳破缓存照旧带。取最高那份存服务器配置。
-    static func fetchRemoteVersion() async -> RemoteVersion? {
+    /// 查更新节流：10 分钟内拉过直接用上次结果，多处同时触发只拉一趟。
+    /// 手动检查 force 绕过节流。状态页来回切不再多线全拉。
+    private static var lastRemoteVersion: RemoteVersion?
+    private static var lastRemoteVersionAt: Date?
+    private static var remoteVersionTask: Task<RemoteVersion?, Never>?
+
+    static func fetchRemoteVersion(force: Bool = false) async -> RemoteVersion? {
+        if !force, let lastRemoteVersion, let lastRemoteVersionAt,
+           Date().timeIntervalSince(lastRemoteVersionAt) < 600 {
+            return lastRemoteVersion
+        }
+        if let remoteVersionTask {
+            return await remoteVersionTask.value
+        }
+        let task = Task { await fetchRemoteVersionImpl() }
+        remoteVersionTask = task
+        let result = await task.value
+        remoteVersionTask = nil
+        if let result {
+            lastRemoteVersion = result
+            lastRemoteVersionAt = Date()
+        }
+        return result
+    }
+
+    private static func fetchRemoteVersionImpl() async -> RemoteVersion? {
         let urls: [URL] = versionURLs.compactMap { urlString in
             guard var components = URLComponents(string: urlString) else { return nil }
             components.queryItems = [URLQueryItem(name: "ts", value: String(Int(Date().timeIntervalSince1970)))]
@@ -510,9 +535,9 @@ enum UpdateChecker {
         return best
     }
 
-    static func checkForUpdate() async -> UpdateCheckResult {
+    static func checkForUpdate(force: Bool = false) async -> UpdateCheckResult {
         let local = localVersionNumber()
-        guard let remote = await fetchRemoteVersion() else { return .failed }
+        guard let remote = await fetchRemoteVersion(force: force) else { return .failed }
         // 整数码比较：Double 直接比有浮点误差（V2.9.2 的本地
         // 2.9019999… < 远端 2.902，会误报有新版）。
         if UpdateChecker.versionCode(remote.number) > UpdateChecker.versionCode(local) {

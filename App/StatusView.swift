@@ -265,7 +265,7 @@ struct StatusView: View {
                         checkingUpdate = true
                         Task {
                             defer { checkingUpdate = false }
-                            switch await UpdateChecker.checkForUpdate() {
+                            switch await UpdateChecker.checkForUpdate(force: true) {
                             case .available(let remote):
                                 updateCheckMessage = nil
                                 updateSheetRemote = remote
@@ -891,12 +891,28 @@ struct RouteStatusPage: View {
     @State private var results: [String: String] = [:]
     @State private var delays: [String: Int] = [:]
     @State private var testing = false
+    @State private var testTask: Task<Void, Never>?
     /// 线路列表读服务器配置（version.json mirrors），新加的线重开 App 就出现，不写死；
     /// 七牛/原站是内置兜底线，配置里没有也保留。
-    var routes: [(String,String,String)] {
-        // 旧镜像线去掉：目录只走香港线，测速页也只测香港。
-        [("香港", MirrorConfig.hongKongHost,
-          MirrorConfig.hongKongCDN + "zylovehh/win97-catalog@main/catalog.json")]
+    // 每条线：名字、域名、探针地址、唯一键（名字+探针地址）。
+    // 香港线和包缓存线现在同域名，键必须带名字和地址，不然列表
+    // 会把两条当一条、名字和结果串行（build70 真机截图就是这样）。
+    var routes: [(String,String,String,String)] {
+        // 探针只打公开可达的小文件：香港线打 version.json 直接测
+        // 香港延迟（目录文件要登入、打它会误判不通）；封面缓存
+        // 保持原探针；包缓存打真实密文文件的一小段，不打目录路径。
+        var list: [(String, String, String, String)] = [
+            ("香港", MirrorConfig.hongKongHost,
+             "https://\(MirrorConfig.hongKongHost)/version.json", ""),
+            ("封面缓存", URL(string: MirrorConfig.assetBase)?.host ?? "cdn",
+             MirrorConfig.assetBase + "/catalog.json", ""),
+            ("包缓存", URL(string: MirrorConfig.packageCacheBase)?.host ?? "dl",
+             MirrorConfig.packageCacheBase + MirrorConfig.probePackage, ""),
+        ]
+        for i in list.indices { list[i].3 = list[i].0 + "|" + list[i].2 }
+        var seen = Set<String>()
+        list = list.filter { seen.insert($0.3).inserted }
+        return list
     }
     var body: some View {
         // 背景单独铺满整屏垫最下层，内容在上边滚，内容短也不缩成一小块。
@@ -904,41 +920,45 @@ struct RouteStatusPage: View {
             AppBackgroundView()
             ScrollView { VStack(spacing: 10) {
             Button {
-                test()
+                if testing {
+                    testTask?.cancel()
+                } else {
+                    test()
+                }
             } label: {
                 HStack(spacing: 8) {
                     if testing { ProgressView().tint(.white).controlSize(.small) }
-                    Text(testing ? "测速中…" : "测一下各线路")
+                    Text(testing ? "测速中…点按取消" : "测一下各线路")
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
                 .background(ThemeManager.shared.accentGradient, in: Capsule())
             }
-            .buttonStyle(PolishPressStyle()).disabled(testing)
-            ForEach(Array(routes.enumerated()), id: \.element.1) { index, r in
-                Button { preferred = r.1; PolishHaptic.tap() } label: {
+            .buttonStyle(PolishPressStyle())
+            ForEach(Array(routes.enumerated()), id: \.element.3) { index, r in
+                Button { preferred = r.3; PolishHaptic.tap() } label: {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 10) {
-                            Circle().fill(routeColor(r.1)).frame(width: 10, height: 10)
-                                .shadow(color: routeColor(r.1).opacity(0.8), radius: 4)
+                            Circle().fill(routeColor(r.3)).frame(width: 10, height: 10)
+                                .shadow(color: routeColor(r.3).opacity(0.8), radius: 4)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.0).font(.subheadline.weight(.semibold))
-                                Text(results[r.1] ?? (r.1.isEmpty ? r.2 : "未测"))
-                                    .font(.caption).foregroundStyle(routeColor(r.1))
+                                Text(results[r.3] ?? (r.2.isEmpty ? r.1 : "未测"))
+                                    .font(.caption).foregroundStyle(routeColor(r.3))
                                     .contentTransition(.numericText())
                             }
                             Spacer()
-                            if preferred == r.1 {
+                            if preferred == r.3 {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                                     .transition(.scale.combined(with: .opacity))
                             }
                         }
                         // 延时条：越短越快，3000 毫秒封顶；没测/不通不显示。
-                        if let ms = delays[r.1], ms >= 0 {
+                        if let ms = delays[r.3], ms >= 0 {
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(.white.opacity(0.08))
-                                    Capsule().fill(routeColor(r.1))
+                                    Capsule().fill(routeColor(r.3))
                                         .frame(width: geo.size.width * min(CGFloat(ms) / 3000, 1))
                                 }
                             }
@@ -949,7 +969,7 @@ struct RouteStatusPage: View {
                     .padding(12)
                     .polishCard(cornerRadius: 14)
                     .overlay {
-                        if preferred == r.1 {
+                        if preferred == r.3 {
                             RoundedRectangle(cornerRadius: 14)
                                 .stroke(Color.green.opacity(0.55), lineWidth: 1.5)
                         }
@@ -957,11 +977,12 @@ struct RouteStatusPage: View {
                 }
                 .buttonStyle(PolishPressStyle())
                 .staggerAppear(index: index)
-                .accessibilityAddTraits(preferred == r.1 ? .isSelected : [])
+                .accessibilityAddTraits(preferred == r.3 ? .isSelected : [])
             }
         }.padding() }
         }
         .navigationTitle("线路测速")
+        .onDisappear { testTask?.cancel() }
     }
     func routeColor(_ key: String) -> Color {
         guard let ms = delays[key] else { return .gray }
@@ -970,21 +991,49 @@ struct RouteStatusPage: View {
         if ms > 1500 { return .yellow }
         return .green
     }
+    /// 测速只拉 1KB 小探针（Range），连测 3 次取中位，总时限 8 秒可取消。
+    /// 以前整份目录下完计时，数字混着冷连接和整表传输，忽高忽低不像延迟。
     func test() {
         testing = true
-        Task {
+        testTask = Task {
+            defer { testing = false }
             for r in routes where !r.2.isEmpty && r.2.hasPrefix("http") {
-                let start = Date()
-                var req = URLRequest(url: URL(string: r.2 + "?ts=\(Int(Date().timeIntervalSince1970))")!, cachePolicy: .reloadIgnoringLocalCacheData); req.timeoutInterval = 10
-                CatalogAuth.apply(to: &req)
-                if let (_, resp) = try? await URLSession.shared.data(for: req),
-                   (resp as? HTTPURLResponse)?.statusCode == 200 {
-                    let ms = Int(Date().timeIntervalSince(start) * 1000)
-                    delays[r.1] = ms
-                    results[r.1] = String(format: "通 · %d 毫秒", ms)
-                } else { delays[r.1] = -1; results[r.1] = "不通" }
+                var samples: [Int] = []
+                for _ in 0..<3 {
+                    if Task.isCancelled { return }
+                    let start = Date()
+                    var req = URLRequest(url: URL(string: r.2)!,
+                                         cachePolicy: .reloadIgnoringLocalCacheData)
+                    req.timeoutInterval = 8
+                    req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+                    // 探针目标全是公开文件，不带登入令牌，免得令牌发去缓存线。
+                    // 总时限封顶：服务器慢速滴水也不能拖过 8 秒。
+                    let probe = Task { try? await URLSession.shared.data(for: req) }
+                    let deadline = Task {
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        probe.cancel()
+                    }
+                    let outcome = await withTaskCancellationHandler {
+                        await probe.value
+                    } onCancel: {
+                        probe.cancel()
+                    }
+                    deadline.cancel()
+                    if Task.isCancelled { return }
+                    if let (_, resp) = outcome,
+                       [200, 206].contains((resp as? HTTPURLResponse)?.statusCode ?? 0) {
+                        samples.append(Int(Date().timeIntervalSince(start) * 1000))
+                    }
+                }
+                if samples.isEmpty {
+                    delays[r.3] = -1
+                    results[r.3] = "不通"
+                } else {
+                    let median = samples.sorted()[samples.count / 2]
+                    delays[r.3] = median
+                    results[r.3] = String(format: "通 · %d 毫秒", median)
+                }
             }
-            testing = false
         }
     }
 }

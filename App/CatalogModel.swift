@@ -314,6 +314,40 @@ enum MirrorConfig {
         return saved.hasPrefix("https://") ? saved
             : "https://\(hongKongHost)/wallpapers2/"
     }
+    /// 封面/预览缓存线基址（配置 catalog.assetBase）：先走缓存线，
+    /// 失败回退香港线。没拉到配置时用内置腾讯加速线。
+    static var assetBase: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-asset-base") ?? ""
+        let base = saved.hasPrefix("https://") ? saved
+            : "https://cdn.zytendies.cc.cd/gh/zylovehh/win97-catalog@main"
+        return base.hasSuffix("/") ? String(base.dropLast()) : base
+    }
+    /// 密文包缓存线基址（配置 catalog.packageCacheBase）：先走缓存线，
+    /// 失败回退香港 wallpapers2。dl 线通了改配置指过去，不用编 App。
+    static var packageCacheBase: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-package-cache-base") ?? ""
+        let base = saved.hasPrefix("https://") ? saved
+            : "https://\(hongKongHost)/wallpapers2/"
+        return base.hasSuffix("/") ? base : base + "/"
+    }
+    /// 测速探针用的密文包文件名（配置 catalog.probePackage）：
+    /// 包缓存线测速打这个真实文件的一小段，不打目录路径。
+    /// 没配用内置文件名，文件在香港 wallpapers2 里公开可达。
+    static var probePackage: String {
+        let saved = UserDefaults.standard.string(forKey: "win97-probe-package") ?? ""
+        let name = (saved as NSString).lastPathComponent
+        return name.isEmpty ? "spider-man.tendies" : name
+    }
+    /// 测速页手动选线存的是「名字|探针地址」，这里取出域名给
+    /// 排序用；旧版存的纯域名也认。
+    static var preferredRouteHost: String {
+        let pref = UserDefaults.standard.string(forKey: "win97-preferred-route") ?? ""
+        if let urlPart = pref.split(separator: "|", maxSplits: 1).last,
+           let host = URL(string: String(urlPart))?.host {
+            return host
+        }
+        return pref
+    }
     static var keyEndpoint: String {
         let saved = UserDefaults.standard.string(forKey: "win97-key-endpoint") ?? ""
         return saved.hasPrefix("/") ? saved : "/decrypt-key"
@@ -349,6 +383,16 @@ enum MirrorConfig {
             }
             if let base = catalog.package2Base, base.hasPrefix("https://") {
                 UserDefaults.standard.set(base, forKey: "win97-package2-base")
+            }
+            if let base = catalog.assetBase, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-asset-base")
+            }
+            if let base = catalog.packageCacheBase, base.hasPrefix("https://") {
+                UserDefaults.standard.set(base, forKey: "win97-package-cache-base")
+            }
+            if let probe = catalog.probePackage, !probe.isEmpty {
+                UserDefaults.standard.set((probe as NSString).lastPathComponent,
+                                          forKey: "win97-probe-package")
             }
             if let endpoint = catalog.keyEndpoint, endpoint.hasPrefix("/") {
                 UserDefaults.standard.set(endpoint, forKey: "win97-key-endpoint")
@@ -454,6 +498,9 @@ struct CatalogConfig: Decodable {
     var routes: [String]?
     var packageBase: String?
     var package2Base: String?
+    var assetBase: String?
+    var packageCacheBase: String?
+    var probePackage: String?
     var enc: String?
     var keyVersion: Int?
     var keyEndpoint: String?
@@ -559,8 +606,16 @@ enum MirrorRoutes {
         // 目录仓库转私有、旧镜像线去掉：目录/包/封面/预览只走
         // 服务器配置的目录线（默认香港线，改线不用编 App）。
         if slug == "zylovehh/win97-catalog" {
-            return MirrorConfig.catalogLines.compactMap {
+            // 封面/预览先走缓存线（assetBase）、失败回退香港线；
+            // 包下载那边按配置域名过滤，缓存线不会被当包线误用。
+            var urls = [URL(string: "\(MirrorConfig.assetBase)/\(cleanPath)")]
+            urls += MirrorConfig.catalogLines.map {
                 URL(string: "\($0.base)/\(cleanPath)")
+            }
+            var seen = Set<String>()
+            return urls.compactMap { url in
+                guard let url, seen.insert(url.absoluteString).inserted else { return nil }
+                return url
             }
         }
         let raw = "https://raw.githubusercontent.com/\(slug)/\(branch)/\(cleanPath)"
@@ -574,8 +629,8 @@ enum MirrorRoutes {
         var ordered2 = ordered
         // 手动选的线排第二：香港线第一是定死的（目录/包先走香港），
         // 测速探针也不能把香港挤下去；手动线紧跟其后照样优先于其余线。
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           !pref.contains(MirrorConfig.hongKongHost),
+        let pref = MirrorConfig.preferredRouteHost
+        if !pref.isEmpty, pref != MirrorConfig.hongKongHost,
            let i = ordered2.firstIndex(where: { $0.contains(pref) }) {
             let picked = ordered2.remove(at: i)
             ordered2.insert(picked, at: ordered2.first?.contains(MirrorConfig.hongKongHost) == true ? 1 : 0)
@@ -617,17 +672,18 @@ enum MirrorRoutes {
     private static var probeCache: [String: (Date, TimeInterval)] = [:]
     private static let probeLock = NSLock()
 
-    static func fastestFirst(_ urls: [URL]) async -> [URL] {
+    static func fastestFirst(_ urls: [URL], pinHongKong: Bool = true) async -> [URL] {
         guard urls.count > 1 else { return urls }
         var rest = urls
         var head: [URL] = []
         // 香港线钉第一、不参与测速重排：下载先走香港带钥匙，
         // 香港挂了才按测速快慢试其余线（过渡期兜底）。
-        if let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
+        if pinHongKong, let i = rest.firstIndex(where: { $0.host == MirrorConfig.hongKongHost }) {
             head = [rest.remove(at: i)]
         }
-        if let pref = UserDefaults.standard.string(forKey: "win97-preferred-route"), !pref.isEmpty,
-           let i = rest.firstIndex(where: { $0.absoluteString.contains(pref) }) {
+        let pref = MirrorConfig.preferredRouteHost
+        if !pref.isEmpty,
+           let i = rest.firstIndex(where: { $0.host == pref }) {
             head.append(rest.remove(at: i))
         }
         let scored = await withTaskGroup(of: (URL, TimeInterval).self) { group in
@@ -731,7 +787,11 @@ final class CatalogStore: ObservableObject {
     /// 新条目地址前缀读服务器配置 packageBase（改线不用编 App）。
     static var wallpapersRawBase: String { MirrorConfig.packageBase }
 
-    @Published private(set) var items: [CatalogItem] = []
+    @Published private(set) var items: [CatalogItem] = [] {
+        didSet { itemsVersion += 1 }
+    }
+    /// 目录表版本号：表一换就加一，界面筛选缓存靠它判失效，不用整表比对。
+    private(set) var itemsVersion = 0
     @Published private(set) var downloaded: [DownloadedItem] = []
     /// 本机下载计数（id → 次数）：下载成功就加一，存 UserDefaults，
     /// 卡片左上显示和目录排序都按 effectiveDownloads 算。
@@ -833,10 +893,14 @@ final class CatalogStore: ObservableObject {
     /// 正在拉汇总的标记：进 App、回目录页、下拉刷新可能同时触发，
     /// 同一时刻只拉一次，拉完下一次刷新照常拉最新总数。
     private var fetchingRemoteCounts = false
+    private var lastRemoteCountsAt: Date?
 
     /// 拉后台汇总下载数：GET /download-counts，认 {"counts": {"id": 次数}}。
     /// 后台还没接口时回的不是这个格式，静默跳过，显示照旧。
-    func fetchRemoteDownloadCounts() async {
+    func fetchRemoteDownloadCounts(force: Bool = false) async {
+        // 60 秒内拉过就不再拉：回目录页、切页回来不重复打接口。
+        if !force, let lastRemoteCountsAt,
+           Date().timeIntervalSince(lastRemoteCountsAt) < 60 { return }
         guard !fetchingRemoteCounts else { return }
         fetchingRemoteCounts = true
         defer { fetchingRemoteCounts = false }
@@ -855,7 +919,8 @@ final class CatalogStore: ObservableObject {
             }
             // 后台回了合法格式就认（空表也认，清掉旧汇总），
             // 回的不是这个格式（还没接口时的兜底页）才换下一条地址。
-            remoteDownloadCounts = parsed
+            if remoteDownloadCounts != parsed { remoteDownloadCounts = parsed }
+            lastRemoteCountsAt = Date()
             return
         }
     }
@@ -878,6 +943,10 @@ final class CatalogStore: ObservableObject {
             .appendingPathComponent("downloaded-wallpapers")
     }
 
+    /// 已下载 id 集合：网格一次算好传卡片，不再每卡线性找记录+查文件。
+    /// 文件被外部删掉的情况由回目录页 refreshDownloadedState 同步。
+    var downloadedIDSet: Set<String> { Set(downloaded.map(\.id)) }
+
     /// 某张壁纸是否已下载（记录在且文件还在）。
     func isDownloaded(_ item: CatalogItem) -> Bool {
         guard downloaded.contains(where: { $0.id == item.id }) else { return false }
@@ -897,32 +966,66 @@ final class CatalogStore: ObservableObject {
     /// 拉目录表：没登入不拉、目录空着提示注册；登入了只走香港线
     /// 带令牌拉（旧线关）。401 先换新令牌重试一次，还不行提示
     /// 重新登录；香港连不上但有缓存目录就先看缓存，过渡不锁死群友。
-    func fetch() async {
+    /// 正在拉目录的任务：多处同时触发只拉一次，后来的等同一趟。
+    private var fetchTask: Task<Void, Never>?
+    private var lastCatalogFetchAt: Date?
+
+    func fetch(force: Bool = false) async {
+        if let fetchTask {
+            await fetchTask.value
+            return
+        }
+        // 60 秒内拉过且有目录就不再拉（下拉刷新 force 绕过）：
+        // iPad 切页回来不再全量重拉，目录先显缓存的。
+        if !force, !items.isEmpty, let lastCatalogFetchAt,
+           Date().timeIntervalSince(lastCatalogFetchAt) < 60 {
+            return
+        }
+        let task = Task { await fetchImpl(force: force) }
+        fetchTask = task
+        await task.value
+        fetchTask = nil
+    }
+
+    private func fetchImpl(force: Bool) async {
         guard CatalogAuth.isLoggedIn else {
-            items = []
+            if !items.isEmpty { items = [] }
             needsLogin = true
             loading = false
             errorMessage = ""
             return
         }
         needsLogin = false
-        await CatalogAuth.refreshTokenIfNeeded()
-        Task { await fetchRemoteDownloadCounts() }
+        // 目录只需要令牌，不等包钥匙：包钥匙拿不到时以前每次拉目录
+        // 先堵在拿钥匙链上最坏两分多钟，目录根本用不上包钥匙。
+        await CatalogAuth.refreshTokenIfNeeded(includePackageKey: false)
+        Task { await fetchRemoteDownloadCounts(force: force) }
         loading = items.isEmpty
         defer { loading = false }
-        let ts = String(Int(Date().timeIntervalSince1970))
         // 目录地址读服务器配置 routes（完整地址，改线不用编 App）。
-        let urls: [URL] = MirrorConfig.catalogRoutes.compactMap { route in
-            guard var components = URLComponents(string: route) else { return nil }
-            components.queryItems = [URLQueryItem(name: "ts", value: ts)]
-            return components.url
-        }
+        // 不再带时间戳绕缓存：带上次的 ETag 条件请求，没变服务器回 304，
+        // 整表不用重传；变了才下新表。
+        let urls: [URL] = MirrorConfig.catalogRoutes.compactMap { URL(string: $0) }
+        let etag = items.isEmpty ? nil
+            : UserDefaults.standard.string(forKey: "win97-catalog-etag")
         var authFailed = false
         var lastError: Error?
         for attempt in 0..<2 {
             for url in urls {
-                let (doc, data, status, error) = await Self.fetchCatalog(from: url)
+                let (doc, data, status, error, newETag) =
+                    await Self.fetchCatalog(from: url, etag: etag)
+                if status == 304 {
+                    // 目录没变：手里这份就是最新的，不用换表不用重排。
+                    lastCatalogFetchAt = Date()
+                    errorMessage = ""
+                    needsLogin = false
+                    return
+                }
                 if let doc, let data {
+                    if let newETag {
+                        UserDefaults.standard.set(newETag, forKey: "win97-catalog-etag")
+                    }
+                    lastCatalogFetchAt = Date()
                     applyCatalog(doc, data: data)
                     return
                 }
@@ -948,6 +1051,7 @@ final class CatalogStore: ObservableObject {
                let (data, response) = try? await URLSession.shared.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200,
                let doc = try? JSONDecoder().decode(CatalogDocument.self, from: data) {
+                lastCatalogFetchAt = Date()
                 applyCatalog(doc, data: data)
                 return
             }
@@ -967,17 +1071,25 @@ final class CatalogStore: ObservableObject {
 
     /// 拉一次目录表：带账号钥匙（自家域名才带，见 CatalogAuth）。
     /// 返回（表， 原始数据， 状态码， 错误），失败时表为空。
-    private static func fetchCatalog(from url: URL) async -> (CatalogDocument?, Data?, Int, Error?) {
+    private static func fetchCatalog(from url: URL, etag: String?)
+        async -> (CatalogDocument?, Data?, Int, Error?, String?) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 15
         CatalogAuth.apply(to: &request)
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200 else { return (nil, nil, status, CatalogError.notFound) }
-            return (try JSONDecoder().decode(CatalogDocument.self, from: data), data, status, nil)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            guard status == 200 else { return (nil, nil, status, CatalogError.notFound, nil) }
+            let newETag = http?.value(forHTTPHeaderField: "ETag")
+            // 解码挪后台：整表解码在主线程会卡切页那一下。
+            let doc = try await Task.detached(priority: .userInitiated) {
+                try JSONDecoder().decode(CatalogDocument.self, from: data)
+            }.value
+            return (doc, data, status, nil, newETag)
         } catch {
-            return (nil, nil, 0, error)
+            return (nil, nil, 0, error, nil)
         }
     }
 
@@ -990,10 +1102,14 @@ final class CatalogStore: ObservableObject {
             errorMessage = "目录只给最新版：请先把 App 更新到 V\(UpdateChecker.versionString(min)) 再看目录。"
             return
         }
-        items = Self.sortedItems(doc.items)
+        let sorted = Self.sortedItems(doc.items)
+        // 表没变就不赋值、不写盘：赋值会牵整页重算，写盘是白写。
+        if sorted != items {
+            items = sorted
+            try? data.write(to: catalogCacheURL, options: .atomic)
+        }
         errorMessage = ""
         needsLogin = false
-        try? data.write(to: catalogCacheURL, options: .atomic)
     }
 
     /// 下载一张壁纸：存到沙盒并记入已下载，成功返回包数据（供安装页直接用）。
@@ -1030,13 +1146,33 @@ final class CatalogStore: ObservableObject {
         guard !downloadingIDs.contains(item.id) else { return nil }
         downloadingIDs.insert(item.id)
         defer { downloadingIDs.remove(item.id) }
-        // 只走配置线（默认香港）；package2 直链拆不出仓库原样一条。
-        let allURLs = MirrorRoutes.mirrorURLs(for: packageAddress)
-        let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
-            URL(string: $0)?.host?.lowercased()
-        } + [MirrorConfig.hongKongHost])
-        let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
-        let urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        // package2 密文包先走缓存线（packageCacheBase）、失败回退香港
+        // wallpapers2；计数仍走账号接口、钥匙仍只从账号接口拿。
+        // 旧包只走配置线（默认香港）。
+        var urls: [URL]
+        if let package2 = item.package2URL, !package2.isEmpty {
+            let fileName = (package2 as NSString).lastPathComponent
+            var candidates = [MirrorConfig.packageCacheBase + fileName,
+                              MirrorConfig.package2Base + fileName]
+            if package2.hasPrefix("http") { candidates.append(package2) }
+            var seen = Set<String>()
+            urls = candidates.compactMap { str in
+                guard seen.insert(str).inserted else { return nil }
+                return URL(string: str)
+            }
+        } else {
+            let allURLs = MirrorRoutes.mirrorURLs(for: packageAddress)
+            let configHosts = Set(MirrorConfig.catalogRoutes.compactMap {
+                URL(string: $0)?.host?.lowercased()
+            } + [MirrorConfig.hongKongHost])
+            let lineURLs = allURLs.filter { configHosts.contains($0.host?.lowercased() ?? "") }
+            urls = lineURLs.isEmpty ? Array(allURLs.prefix(1)) : lineURLs
+        }
+        // 哪里快用哪里：包线先小探针测速选最快，失败自动切下一条；
+        // 目录和钥匙仍走香港验登入，不在这儿竞速。
+        if urls.count > 1 {
+            urls = await MirrorRoutes.fastestFirst(urls, pinHongKong: false)
+        }
         var authFailed = false
         for attempt in 0..<2 {
             for url in urls {
@@ -1188,6 +1324,8 @@ final class CatalogStore: ObservableObject {
         let kept = downloaded.filter {
             FileManager.default.fileExists(atPath: localURL(for: $0).path)
         }
+        // 没变化不赋值不存盘：回目录页每次都赋值会牵整页重算。
+        guard kept.count != downloaded.count else { return }
         downloaded = kept
         saveDownloaded()
     }
@@ -1215,23 +1353,24 @@ final class CatalogStore: ObservableObject {
     /// downloads 传有效次数（目录表+后台+本机）时显示层用同一口径。
     static func sortedItems(_ input: [CatalogItem],
                             downloads: (CatalogItem) -> Int) -> [CatalogItem] {
-        func group(_ item: CatalogItem) -> Int {
-            if item.pinned { return 0 }
-            if item.isNewArrival { return 1 }
-            return 2
+        // 分组/次数/时间先各算一遍：比较器里反复算会把取时间和查字典
+        // 放大到每次比较都做，213 条排序白耗一大截。口径不变。
+        let now = Date().timeIntervalSince1970
+        let keyed = input.enumerated().map { offset, item -> (Int, Int, Double, Int, CatalogItem) in
+            let age = now - (item.createdAt ?? 0)
+            let isNew = (item.createdAt ?? 0) > 0 && age >= -86_400 && age <= 7 * 86_400
+            let group = item.pinned ? 0 : (isNew ? 1 : 2)
+            return (group, downloads(item), item.createdAt ?? 0, offset, item)
         }
-        return input.enumerated().sorted { a, b in
-            let ga = group(a.element), gb = group(b.element)
-            if ga != gb { return ga < gb }
-            if ga == 1 {
-                let ta = a.element.createdAt ?? 0, tb = b.element.createdAt ?? 0
-                if ta != tb { return ta > tb }
-            } else {
-                let ca = downloads(a.element), cb = downloads(b.element)
-                if ca != cb { return ca > cb }
+        return keyed.sorted { a, b in
+            if a.0 != b.0 { return a.0 < b.0 }
+            if a.0 == 1 {
+                if a.2 != b.2 { return a.2 > b.2 }
+            } else if a.1 != b.1 {
+                return a.1 > b.1
             }
-            return a.offset < b.offset
-        }.map { $0.element }
+            return a.3 < b.3
+        }.map { $0.4 }
     }
 
     static func sortedItems(_ input: [CatalogItem]) -> [CatalogItem] {

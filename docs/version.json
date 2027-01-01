@@ -14,9 +14,9 @@
     "tag": "令牌助手 V1.0.3"
   },
   "installer": {
-    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.3-unsigned.ipa",
-    "number": 3.203,
-    "tag": "V3.2.3"
+    "ipa": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/docs/Win97-V3.2.4-unsigned.ipa",
+    "number": 3.204,
+    "tag": "V3.2.4"
   },
   "mirrors": {
     "proxy": [
@@ -36,8 +36,8 @@
       "国内"
     ]
   },
-  "number": 3.203,
-  "tag": "V3.2.3",
+  "number": 3.204,
+  "tag": "V3.2.4",
   "url": "https://www.zytendies.cc.cd",
   "viewer": {
     "number": 1.4,
@@ -133,7 +133,7 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798765691,
+  "configUpdatedAt": 1798771335,
   "catalog": {
     "routes": [
       "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",

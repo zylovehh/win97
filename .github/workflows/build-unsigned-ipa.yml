@@ -6,7 +6,7 @@ name: 编译未签名 IPA
 
 on:
   push:
-    branches: [main, build69]
+    branches: [main]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
@@ -59,9 +59,11 @@ jobs:
           name: Win97-unsigned-ipa
           path: Win97-unsigned.ipa
 
-      - name: Publish test IPA
+      - name: Publish release IPA
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v3.2.3-build69-test >/dev/null 2>&1 || gh release create v3.2.3-build69-test --title "壁纸匣 V3.2.3 build 69 测试包" --notes "落雪音源测试包：搜歌在线听、删咯哒声、播放器单例，未正式发布。"
-          gh release upload v3.2.3-build69-test Win97-unsigned.ipa --clobber
+          gh release view v3.2.4-build71 >/dev/null 2>&1 || gh release create v3.2.4-build71 --latest --title "壁纸匣 V3.2.4 build 71" --notes "优化流畅度，线路测速更准，修复音乐和教学播放"
+          gh release edit v3.2.4-build71 --latest --title "壁纸匣 V3.2.4 build 71" --notes "优化流畅度，线路测速更准，修复音乐和教学播放"
+          cp Win97-unsigned.ipa Win97-V3.2.4-build71-unsigned.ipa
+          gh release upload v3.2.4-build71 Win97-V3.2.4-build71-unsigned.ipa --clobber

@@ -28,6 +28,17 @@ private func formatMB(_ bytes: Int) -> String {
     String(format: "%.1f MB", Double(bytes) / 1_000_000.0)
 }
 
+/// 远程视频资产带自家令牌头（宽限关后封面/预览不带头会全 401）；
+/// 本地文件不带头。令牌只发白名单域名，见 CatalogAuth。
+func catalogVideoAsset(_ url: URL) -> AVURLAsset {
+    guard url.scheme == "http" || url.scheme == "https" else {
+        return AVURLAsset(url: url)
+    }
+    return AVURLAsset(url: url, options: [
+        "AVURLAssetHTTPHeaderFieldsKey": CatalogAuth.httpHeaders(for: url),
+    ])
+}
+
 /// 预览地址是不是图片（.jpg/.png 等）：详情页大封面和预览播放器都用它；
 /// 是图片就当预览图显示，不当视频播（目录里那 42 张锁屏预览图就是 JPG）。
 private func isImagePath(_ path: String) -> Bool {
@@ -204,8 +215,8 @@ final class ThumbnailMemoryCache {
     static let shared = ThumbnailMemoryCache()
     private let cache = NSCache<NSString, UIImage>()
     private init() {
-        // 内存里最多留 100MB 的解好图，超了最久没用的先出局。
-        cache.totalCostLimit = 100 * 1024 * 1024
+        // 内存里最多留 64MB 的解好图（M1 内存紧，100MB 加堆叠卡容易被系统清缓存反复重解）。
+        cache.totalCostLimit = 64 * 1024 * 1024
     }
     func image(for urlString: String) -> UIImage? {
         cache.object(forKey: urlString as NSString)
@@ -220,7 +231,7 @@ final class ThumbnailMemoryCache {
 final class ThumbnailDiskCache {
     static let shared = ThumbnailDiskCache()
     private let dir: URL
-    private let queue = DispatchQueue(label: "thumbnail-disk-cache")
+    private let queue = DispatchQueue(label: "thumbnail-disk-cache", attributes: .concurrent)
     private let maxBytes: Int64 = 50 * 1024 * 1024
 
     private init() {
@@ -235,19 +246,17 @@ final class ThumbnailDiskCache {
         return dir.appendingPathComponent(name + ".jpg")
     }
 
-    /// 读缓存：命中返回数据（并刷新修改时间，最近用过的最后删），没命中返回 nil。
+    /// 读缓存：命中返回数据，没命中返回 nil。并发读，不再串行排队；
+    /// 不再每次命中改修改时间（那是每张卡一次写盘操作），淘汰按写入时间近似。
     func data(for urlString: String) -> Data? {
         queue.sync {
-            let url = fileURL(for: urlString)
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
-            return data
+            try? Data(contentsOf: fileURL(for: urlString))
         }
     }
 
     /// 当前占了多少字节（清理页量“封面图”那项用）。
     func totalBytes() -> UInt64 {
-        queue.sync {
+        queue.sync(flags: .barrier) {
             guard let files = try? FileManager.default.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
             var total: UInt64 = 0
@@ -263,7 +272,7 @@ final class ThumbnailDiskCache {
     /// 清掉全部封面缩略图（清理页清“封面图”那项用；目录本身不动）。
     /// 同步清：清理完立刻重量的数才准（目录最多 50MB，清起来很快）。
     func clear() {
-        queue.sync {
+        queue.sync(flags: .barrier) {
             guard let files = try? FileManager.default.contentsOfDirectory(at: self.dir, includingPropertiesForKeys: nil) else { return }
             for url in files {
                 try? FileManager.default.removeItem(at: url)
@@ -271,12 +280,19 @@ final class ThumbnailDiskCache {
         }
     }
 
-    /// 写缓存并清超量：写完后按修改时间从旧到新删，直到 50MB 以内。
+    private var storesSinceEnforce = 0
+
+    /// 写缓存：限额扫描节流（每写 30 张才全扫一次），
+    /// 以前每写一张全目录扫描，串行队列里堵住后面的封面读取。
     func store(_ data: Data, for urlString: String) {
-        queue.async {
+        queue.async(flags: .barrier) {
             let url = self.fileURL(for: urlString)
             try? data.write(to: url, options: .atomic)
-            self.enforceLimit()
+            self.storesSinceEnforce += 1
+            if self.storesSinceEnforce >= 30 {
+                self.storesSinceEnforce = 0
+                self.enforceLimit()
+            }
         }
     }
 
@@ -385,6 +401,42 @@ final class CoverLoadGate: @unchecked Sendable {
     }
 }
 
+/// 封面在飞合并 + 失败负缓存：同一张封面多处同时要（网格/详情/排行）
+/// 只下一次；拉失败 60 秒内不再重试，滑回来不反复撞死线占名额。
+final class CoverLoadCoordinator: @unchecked Sendable {
+    static let shared = CoverLoadCoordinator()
+    private let lock = NSLock()
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    private var failedUntil: [String: Date] = [:]
+    private init() {}
+
+    func load(_ urlString: String,
+              work: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
+        lock.lock()
+        if let until = failedUntil[urlString], until > Date() {
+            lock.unlock()
+            return nil
+        }
+        if let task = inFlight[urlString] {
+            lock.unlock()
+            return await task.value
+        }
+        let task = Task<UIImage?, Never> { await work() }
+        inFlight[urlString] = task
+        lock.unlock()
+        let result = await task.value
+        lock.lock()
+        inFlight[urlString] = nil
+        if result == nil {
+            failedUntil[urlString] = Date().addingTimeInterval(60)
+        } else {
+            failedUntil[urlString] = nil
+        }
+        lock.unlock()
+        return result
+    }
+}
+
 /// 封面图：先读本地磁盘缓存，命中直接显示；没命中下载后存缓存再显示。
 /// 只给 JPG 静态封面用，视频封面不走这里。
 /// 目录封面只走香港线（旧镜像线去掉、目录仓库转私有）。
@@ -401,13 +453,16 @@ struct CachedCoverImage: View {
     private static func candidateURLStrings(for urlString: String) -> [String] {
         // 旧镜像线去掉、目录仓库转私有：封面只走香港线。
         // 目录表里写的旧镜像地址拆出尾巴换香港前缀；拆不出的原样一条。
-        if let range = urlString.range(of: "zylovehh/win97-catalog@main/") {
-            let tail = String(urlString[range.upperBound...])
-            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
-        }
-        if let range = urlString.range(of: "zylovehh/win97-catalog/main/") {
-            let tail = String(urlString[range.upperBound...])
-            return ["https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
+        // 封面先走缓存线（assetBase）、失败回退香港线，两条竞速谁先到用谁。
+        for marker in ["zylovehh/win97-catalog@main/", "zylovehh/win97-catalog/main/"] {
+            if let range = urlString.range(of: marker) {
+                let tail = String(urlString[range.upperBound...])
+                var urls = [MirrorConfig.assetBase + "/" + tail,
+                            "https://hk.zytendies.cc.cd/gh/zylovehh/win97-catalog@main/" + tail]
+                var seen = Set<String>()
+                urls = urls.filter { seen.insert($0).inserted }
+                return urls
+            }
         }
         return [urlString]
     }
@@ -464,6 +519,12 @@ struct CachedCoverImage: View {
     }
 
     private nonisolated static func loadCover(_ urlString: String) async -> UIImage? {
+        await CoverLoadCoordinator.shared.load(urlString) {
+            await loadCoverImpl(urlString)
+        }
+    }
+
+    private nonisolated static func loadCoverImpl(_ urlString: String) async -> UIImage? {
         if let data = ThumbnailDiskCache.shared.data(for: urlString),
            let raw = downsampled(data) {
             let decoded = raw.preparingForDisplay() ?? raw
@@ -472,6 +533,10 @@ struct CachedCoverImage: View {
         }
         for attempt in 0..<2 {
             if attempt > 0 {
+                // 线刚被记死就不再撞第二轮，负缓存 60 秒后滑回来再试。
+                if let host = candidateURLStrings(for: urlString).first
+                    .flatMap({ URL(string: $0)?.host }),
+                   CoverLineHealth.shared.isDead(host) { return nil }
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             }
             if Task.isCancelled { return nil }
@@ -517,12 +582,18 @@ struct CachedCoverImage: View {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
+        // 封面带令牌（只发自家域名）：宽限关了封面也不能全灭；
+        // 优先级放低，目录/包请求先走。
+        CatalogAuth.apply(to: &request)
+        request.networkServiceType = .background
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let img = downsampled(data) else { return nil }
             if let host = url.host { CoverLineHealth.shared.markAlive(host) }
-            ThumbnailDiskCache.shared.store(data, for: cacheKey)
+            // 磁盘只存缩好的图，不存原图：读盘解码都快，50MB 能装更多张。
+            ThumbnailDiskCache.shared.store(img.jpegData(compressionQuality: 0.82) ?? data,
+                                            for: cacheKey)
             return img
         } catch {
             // 超时/连不上/域名解析不了才记死线；自己取消的、404 的不记。
@@ -543,23 +614,39 @@ enum AppBuild {
     static let tag = BuildInfo.tag
 }
 
+/// 目录筛选结果缓存盒（引用类型，body 里改它不触发界面刷新）。
+final class CatalogFilterCache {
+    var key = ""
+    var categories: [String] = ["全部"]
+    var iphone: [CatalogItem] = []
+    var ipad: [CatalogItem] = []
+}
+
 struct CatalogView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var accountStore: AccountStore
     @Environment(\.colorScheme) private var scheme
     @StateObject private var store = CatalogStore()
     @StateObject private var favorites = FavoritesStore()
+    /// 筛选/排序/分类结果缓存：目录、搜索、分类、下载计数没变就不重算。
+    /// 以前 body 每重算一次就过滤+排序好几遍，放歌时一秒几十遍。
+    @State private var filterCache = CatalogFilterCache()
     @State private var segment = 0 // 0 iPhone，1 iPad
     /// 音乐播放器全 App 共用一个（顶行右边的音乐按钮和歌单用它）。
     /// 不能用 @StateObject 挂本页：iPad 切到导入/管理页目录页被拆掉，
     /// 播放器跟着销毁音乐就停；手机页面重建时自动播放标记清零，
     /// 点目录按钮回页会自己开播。共用单例两处一起治。
-    @ObservedObject private var musicPlayer = CatalogMusicPlayer.shared
+    /// 只透传引用、不观察：电平每 0.03 秒变一次，观察了整页跟着每秒重算约 33 次。
+    /// 真需要律动的音乐按钮和歌单页自己观察（MusicBounceButton / CatalogPlaylistView）。
+    private let musicPlayer = CatalogMusicPlayer.shared
     /// 网格/列表切换：false 网格（原来的卡片网格），true 列表（多列堆叠轮播）。
     /// 存在 AppState 里（state.listMode），底下目录按钮的图标也要跟着它换，
     /// 所以不能只放本页的 @State。
     /// 歌单 sheet（点顶行右边的音乐按钮弹出）。
     @State private var showingPlaylist = false
+    /// 网格滚动中：分类栏星光先停，滚动帧率优先；停稳自动恢复。
+    @State private var catalogScrolling = false
+    @State private var scrollIdleTask: Task<Void, Never>?
     /// 分类栏右边导航栏胶囊快捷：展开面板、当前打开的快捷页、自定义勾选。
     @State private var showShortcutPanel = false
     @State private var shortcutSheet: ShortcutDestination?
@@ -620,33 +707,51 @@ struct CatalogView: View {
         Array(repeating: GridItem(.fixed(catalogCardWidth), spacing: 12), count: catalogColumnCount)
     }
 
-    /// 全部分类：全部 + 目录里出现过的标签。
-    private var categories: [String] {
+    /// 筛选缓存键：目录版本、搜索词、分类、下载计数汇总任一变了才重算。
+    private var filterCacheKey: String {
+        let remoteSum = store.remoteDownloadCounts.values.reduce(0, +)
+        let localSum = store.localDownloadCounts.values.reduce(0, +)
+        return "\(store.itemsVersion)|\(query)|\(selectedCategory)|\(remoteSum)|\(localSum)|\(store.remoteDownloadCounts.count)"
+    }
+
+    private func refreshFilterCacheIfNeeded() {
+        let key = filterCacheKey
+        guard filterCache.key != key else { return }
+        filterCache.key = key
         var seen = Set<String>()
-        var result = ["全部"]
+        var cats = ["全部"]
         for item in store.items {
             for tag in item.tags where !seen.contains(tag) {
                 seen.insert(tag)
-                result.append(tag)
+                cats.append(tag)
             }
         }
-        return result
+        filterCache.categories = cats
+        filterCache.iphone = sortedByDownloads(store.items.filter { matches($0, device: "iphone") })
+        filterCache.ipad = sortedByDownloads(store.items.filter { matches($0, device: "ipad") })
+    }
+
+    private func matches(_ item: CatalogItem, device: String) -> Bool {
+        guard item.device == device else { return false }
+        let categoryOK = selectedCategory == "全部"
+            || item.tags.contains(selectedCategory)
+        let queryOK = query.isEmpty
+            || item.title.localizedCaseInsensitiveContains(query)
+            || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+        return categoryOK && queryOK
+    }
+
+    /// 全部分类：全部 + 目录里出现过的标签（缓存，见 filterCache）。
+    private var categories: [String] {
+        refreshFilterCacheIfNeeded()
+        return filterCache.categories
     }
 
     /// 搜标题或标签 + 分类筛选后的卡片：置顶最前，其余按下载次数从多到少
-    /// （只影响本机显示顺序，目录表不动）。
+    /// （只影响本机显示顺序，目录表不动）。结果缓存，输入没变不重算。
     private var filteredItems: [CatalogItem] {
-        let filtered = store.items.filter { item in
-            // iPhone 页只显示 iPhone 壁纸（没 device 字段的老条目默认就是 iPhone）。
-            guard item.device == "iphone" else { return false }
-            let categoryOK = selectedCategory == "全部"
-                || item.tags.contains(selectedCategory)
-            let queryOK = query.isEmpty
-                || item.title.localizedCaseInsensitiveContains(query)
-                || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
-            return categoryOK && queryOK
-        }
-        return sortedByDownloads(filtered)
+        refreshFilterCacheIfNeeded()
+        return filterCache.iphone
     }
 
     /// 目录排序：置顶最前，新上架（7 天内）在置顶后按上架时间新→旧，
@@ -657,16 +762,8 @@ struct CatalogView: View {
 
     /// iPad 页的壁纸：目录里 device 是 ipad 的条目，同样按分类/搜索过滤、下载次数排序。
     private var ipadItems: [CatalogItem] {
-        let filtered = store.items.filter { item in
-            guard item.device == "ipad" else { return false }
-            let categoryOK = selectedCategory == "全部"
-                || item.tags.contains(selectedCategory)
-            let queryOK = query.isEmpty
-                || item.title.localizedCaseInsensitiveContains(query)
-                || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
-            return categoryOK && queryOK
-        }
-        return sortedByDownloads(filtered)
+        refreshFilterCacheIfNeeded()
+        return filterCache.ipad
     }
 
     var body: some View {
@@ -1006,7 +1103,7 @@ struct CatalogView: View {
                     favorites: favorites,
                     isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
-                    isDownloaded: { store.isDownloaded($0) },
+                    isDownloaded: { [downloadedIDs = store.downloadedIDSet] item in downloadedIDs.contains(item.id) },
                     downloadCount: { store.effectiveDownloads($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
@@ -1168,7 +1265,7 @@ struct CatalogView: View {
                         .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
                 }
                 .overlay {
-                    StarTrailOverlay(active: !reduceMotion)
+                    StarTrailOverlay(active: !reduceMotion && !catalogScrolling)
                         .allowsHitTesting(false)
                 }
                 // 形变时名字不许溢出按钮外边跟 × 叠在一起。
@@ -1569,6 +1666,7 @@ struct CatalogView: View {
     /// iPhone 页网格模式带筛选头：搜索+管理员提示在内容流里上滑滑走，
     /// 分类栏是吸顶头贴药丸下边，封面从分类下边穿过去。底边通到最底下。
     private func catalogGrid(for items: [CatalogItem], showFilterHeader: Bool = false) -> some View {
+        let downloadedIDs = store.downloadedIDSet
         return ScrollView {
             VStack(spacing: 0) {
                 if showFilterHeader {
@@ -1578,7 +1676,7 @@ struct CatalogView: View {
                 LazyVGrid(columns: columns, spacing: 12,
                           pinnedViews: showFilterHeader ? [.sectionHeaders] : []) {
                     Section {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                ForEach(items) { item in
                     // 点卡片原位展开详情（所有人都能看详情下载；
                     // 管理员在详情里多编辑/分享/删除）。卡内爱心/播放/下载
                     // 是独立按钮，点它们不展开。
@@ -1589,7 +1687,7 @@ struct CatalogView: View {
                         CatalogCard(
                             item: item,
                             downloadCount: store.effectiveDownloads(item),
-                            downloaded: store.isDownloaded(item),
+                            downloaded: downloadedIDs.contains(item.id),
                             downloading: store.downloadingIDs.contains(item.id),
                             favorites: favorites,
                             isAdmin: isOwnerNow,
@@ -1621,12 +1719,26 @@ struct CatalogView: View {
                 }
                 // 顺序变化不带动画：下载总数一刷新就按次数重排，
                 // 带同位匹配的卡片若跟着动画飞位置，滚动时就是重影重复。
-                .animation(nil, value: items.map(\.id))
+                .animation(nil, value: items.count)
             }
         }
         // 拖着网格滑的时候顺手收键盘：搜索栏都滑走了，键盘别还占着屏。
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await store.fetch() }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { _ in
+                    if !catalogScrolling { catalogScrolling = true }
+                    scrollIdleTask?.cancel()
+                }
+                .onEnded { _ in
+                    scrollIdleTask?.cancel()
+                    scrollIdleTask = Task {
+                        try? await Task.sleep(nanoseconds: 800_000_000)
+                        if !Task.isCancelled { catalogScrolling = false }
+                    }
+                }
+        )
+        .refreshable { await store.fetch(force: true) }
         // 底下留出 dock 的高度：最后一行能滑到 dock 上边，
         // 下载按钮不被 dock 盖住、字不透进 dock 里。
         .contentMargins(.bottom, 96, for: .scrollContent)
@@ -1764,7 +1876,7 @@ struct CatalogView: View {
                     favorites: favorites,
                     isAdmin: isOwnerNow,
                     adminBusy: adminBusy,
-                    isDownloaded: { store.isDownloaded($0) },
+                    isDownloaded: { [downloadedIDs = store.downloadedIDSet] item in downloadedIDs.contains(item.id) },
                     downloadCount: { store.effectiveDownloads($0) },
                     isDownloading: { store.downloadingIDs.contains($0.id) },
                     onDownload: { await downloadAndInstall($0) },
@@ -1797,6 +1909,7 @@ private struct TutorialVideoView: View {
     var onClose: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var player: AVPlayer?
+    @State private var audibleHeld = false
 
     private var config: TutorialVideoConfig? { MirrorConfig.tutorial }
     private var isDirectVideo: Bool {
@@ -1814,8 +1927,20 @@ private struct TutorialVideoView: View {
                             .frame(maxWidth: .infinity)
                             .aspectRatio(9 / 16, contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .onAppear { player.play() }
-                            .onDisappear { player.pause() }
+                            .onAppear {
+                                if !audibleHeld {
+                                    audibleHeld = true
+                                    AudioSessionCoordinator.beginAudibleVideo()
+                                }
+                                player.play()
+                            }
+                            .onDisappear {
+                                player.pause()
+                                if audibleHeld {
+                                    audibleHeld = false
+                                    AudioSessionCoordinator.endAudibleVideo()
+                                }
+                            }
                     } else if let config, let url = URL(string: config.url) {
                         Image(systemName: "play.rectangle.fill")
                             .font(.system(size: 56))
@@ -1854,6 +1979,8 @@ private struct TutorialVideoView: View {
                 }
             }
             .onAppear {
+                // 看教学先停音乐，看完关页再接着播（本来暂停的不擅自开播）。
+                CatalogMusicPlayer.shared.pauseForTutorial()
                 guard isDirectVideo, let config, let url = URL(string: config.url) else { return }
                 if player == nil { player = AVPlayer(url: url) }
             }
@@ -1862,6 +1989,11 @@ private struct TutorialVideoView: View {
                 player?.pause()
                 player?.replaceCurrentItem(with: nil)
                 player = nil
+                if audibleHeld {
+                    audibleHeld = false
+                    AudioSessionCoordinator.endAudibleVideo()
+                }
+                CatalogMusicPlayer.shared.resumeAfterTutorial()
             }
         }
     }
@@ -1919,7 +2051,8 @@ private struct CatalogCard: View {
     var downloadCount: Int = 0
     let downloaded: Bool
     let downloading: Bool
-    @ObservedObject var favorites: FavoritesStore
+    /// 收藏仓库只透传不观察：卡片本身不用收藏状态，观察了收藏一变全屏卡重算。
+    let favorites: FavoritesStore
     let isAdmin: Bool
     let adminBusy: Bool
     let onDownload: () async -> Void
@@ -1933,8 +2066,6 @@ private struct CatalogCard: View {
     var heroHidden: Bool = false
     /// 卡片里点播状态：默认只显示静态封面，点了播放键才播视频。
     @State private var playingVideo = false
-    /// 主题（V2.9）：彩色卡片开时，卡片描边用主题色。
-    @ObservedObject private var theme = ThemeManager.shared
 
     /// 封面视频：封面地址本身是视频就用它；否则预览是视频的也直接拿预览当封面播。
     private var coverVideoURL: URL? {
@@ -2110,27 +2241,24 @@ struct InlineVideoCover: UIViewRepresentable {
         let player = AVPlayer()
         player.isMuted = true
         player.actionAtItemEnd = .pause
-        let item = AVPlayerItem(url: url)
+        let item = AVPlayerItem(asset: catalogVideoAsset(url))
         player.replaceCurrentItem(with: item)
         context.coordinator.player = player
+        context.coordinator.currentURL = url
         context.coordinator.autoPlay = autoPlay
         context.coordinator.onFinished = onFinished
-        // 主链播不起来就换同一文件的 raw 直链：有的手机网络到不了主链，
-        // 封面视频会一直黑着。备用链由 Coordinator 在 status 变 failed 时换上。
         context.coordinator.fallbackURL = CatalogStore.rawGitHubURL(from: url.absoluteString)
         context.coordinator.observeItem(item, player: player)
-        // App 切到后台（锁屏也算）就停播，回来只续播手动点开的那遍：
-        // 封面视频不能在后台还占着播放器，不然锁屏上会冒出一个“未在播放”的播放器。
         context.coordinator.observeBackground(player)
         if autoPlay {
-            player.play()
+            context.coordinator.playSilently(player)
         } else {
             player.pause()
             player.seek(to: .zero)
         }
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = .resizeAspectFill
-        layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1) // layoutSubviews 会铺满
+        layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
         view.layer.addSublayer(layer)
         view.playerLayer = layer
         return view
@@ -2138,29 +2266,98 @@ struct InlineVideoCover: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onFinished = onFinished
-        guard context.coordinator.autoPlay != autoPlay,
-              let player = context.coordinator.player else { return }
+        guard let player = context.coordinator.player else { return }
+        if context.coordinator.currentURL != url {
+            context.coordinator.currentURL = url
+            context.coordinator.resetForNewItem()
+            context.coordinator.fallbackURL = CatalogStore.rawGitHubURL(from: url.absoluteString)
+            let item = AVPlayerItem(asset: catalogVideoAsset(url))
+            player.replaceCurrentItem(with: item)
+            context.coordinator.observeItem(item, player: player)
+            context.coordinator.autoPlay = autoPlay
+            if autoPlay {
+                context.coordinator.playSilently(player)
+            } else {
+                context.coordinator.stopSilently(player)
+            }
+            return
+        }
+        guard context.coordinator.autoPlay != autoPlay else { return }
         context.coordinator.autoPlay = autoPlay
         if autoPlay {
             player.seek(to: .zero)
-            player.play()
+            context.coordinator.playSilently(player)
         } else {
-            player.pause()
-            player.seek(to: .zero)
+            context.coordinator.stopSilently(player)
         }
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
-        coordinator.player?.pause()
-        coordinator.player?.replaceCurrentItem(with: nil)
-        coordinator.player = nil
+        coordinator.teardown()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         var player: AVPlayer?
+        var currentURL: URL?
         var autoPlay = false
+        private var silentHeld = false
+        private var playGeneration = 0
+
+        /// 真正 play 前先关音轨并占无声会话：只静音不关轨，
+        /// 系统仍当有音频在播，会把暂停的歌顶上灵动岛。
+        func playSilently(_ player: AVPlayer) {
+            guard let item = player.currentItem else { return }
+            playGeneration += 1
+            let generation = playGeneration
+            Task { @MainActor [weak self] in
+                await AudioSessionCoordinator.prepareSilentItem(item)
+                guard let self, self.playGeneration == generation,
+                      self.autoPlay, self.player === player else { return }
+                if !self.silentHeld {
+                    self.silentHeld = true
+                    AudioSessionCoordinator.beginSilentVideo()
+                }
+                player.play()
+            }
+        }
+
+        func stopSilently(_ player: AVPlayer) {
+            playGeneration += 1
+            player.pause()
+            player.seek(to: .zero)
+            releaseSilent()
+        }
+
+        func releaseSilent() {
+            if silentHeld {
+                silentHeld = false
+                MainActor.assumeIsolated { AudioSessionCoordinator.endSilentVideo() }
+            }
+        }
+
+        func resetForNewItem() {
+            playGeneration += 1
+            triedFallback = false
+            statusObservation?.invalidate()
+            statusObservation = nil
+            for o in observers { NotificationCenter.default.removeObserver(o) }
+            observers.removeAll()
+            backgroundObserved = false
+            if let player { observeBackground(player) }
+        }
+
+        func teardown() {
+            playGeneration += 1
+            releaseSilent()
+            player?.pause()
+            player?.replaceCurrentItem(with: nil)
+            player = nil
+            statusObservation?.invalidate()
+            for o in observers { NotificationCenter.default.removeObserver(o) }
+            observers.removeAll()
+        }
         var onFinished: (() -> Void)?
         var fallbackURL: URL?
         private var triedFallback = false
@@ -2178,11 +2375,11 @@ struct InlineVideoCover: UIViewRepresentable {
                     guard let self, !self.triedFallback,
                           let fallback = self.fallbackURL else { return }
                     self.triedFallback = true
-                    let fallbackItem = AVPlayerItem(url: fallback)
+                    let fallbackItem = AVPlayerItem(asset: catalogVideoAsset(fallback))
                     player.replaceCurrentItem(with: fallbackItem)
                     self.observeItem(fallbackItem, player: player)
                     if self.autoPlay {
-                        player.play()
+                        self.playSilently(player)
                     } else {
                         player.pause()
                         player.seek(to: .zero)
@@ -2196,6 +2393,7 @@ struct InlineVideoCover: UIViewRepresentable {
                 self.player?.pause()
                 self.player?.seek(to: .zero)
                 self.autoPlay = false
+                self.releaseSilent()
                 self.onFinished?()
             })
         }
@@ -2206,11 +2404,14 @@ struct InlineVideoCover: UIViewRepresentable {
             backgroundObserved = true
             observers.append(NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-            ) { _ in player.pause() })
+            ) { [weak self] _ in
+                player.pause()
+                self?.releaseSilent()
+            })
             observers.append(NotificationCenter.default.addObserver(
                 forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                if self?.autoPlay == true { player.play() }
+                if self?.autoPlay == true { self?.playSilently(player) }
             })
         }
 
@@ -2314,6 +2515,15 @@ private struct PanelMorphModifier: ViewModifier, Animatable {
 private struct StarTrailOverlay: View {
     var active: Bool
     var body: some View {
+        // 星光自画动画只给 26+；26 以下走 18 原生主题，整层不画。
+        if #available(iOS 26.0, *) {
+            starTrail
+        } else {
+            Color.clear
+        }
+    }
+
+    private var starTrail: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
@@ -3040,6 +3250,7 @@ private struct PreviewPlayerView: View {
     let item: CatalogItem
     @State private var player: AVPlayer?
     @State private var statusObservation: NSKeyValueObservation?
+    @State private var silentHeld = false
 
     var body: some View {
         VStack {
@@ -3049,8 +3260,26 @@ private struct PreviewPlayerView: View {
                     .background(Color.black)
             } else if let player {
                 VideoPlayer(player: player)
-                    .onAppear { player.play() }
-                    .onDisappear { player.pause() }
+                    .onAppear {
+                        Task { @MainActor in
+                            if let current = player.currentItem {
+                                await AudioSessionCoordinator.prepareSilentItem(current)
+                            }
+                            guard self.player === player else { return }
+                            if !silentHeld {
+                                silentHeld = true
+                                AudioSessionCoordinator.beginSilentVideo()
+                            }
+                            player.play()
+                        }
+                    }
+                    .onDisappear {
+                        player.pause()
+                        if silentHeld {
+                            silentHeld = false
+                            AudioSessionCoordinator.endSilentVideo()
+                        }
+                    }
             } else {
                 Text("预览暂不可用").foregroundStyle(.secondary)
             }
@@ -3061,16 +3290,23 @@ private struct PreviewPlayerView: View {
             player?.replaceCurrentItem(with: nil)
             statusObservation = nil
             player = nil
+            if silentHeld {
+                silentHeld = false
+                AudioSessionCoordinator.endSilentVideo()
+            }
         }
         .onAppear {
-            // 预览是图片就不建播放器（JPG 建播放器播不出来），只给视频建。
             guard !isImagePath(item.previewURL) else { return }
-            guard let url = URL(string: item.previewURL) else { return }
-            let p = AVPlayer(url: url)
+            // 预览先走缓存线（assetBase）、失败回退香港线。
+            let candidates = MirrorRoutes.mirrorURLs(for: item.previewURL)
+            guard let url = candidates.first else { return }
+            let p = AVPlayer(playerItem: AVPlayerItem(asset: catalogVideoAsset(url)))
+            p.isMuted = true
             player = p
             // 主链（jsDelivr）播不起来就换同一文件的 raw 直链，只换一次。
             // 回调可能不在主线程，换播放器那步回到主线程做。
-            if let fallbackURL = CatalogStore.rawGitHubURL(from: item.previewURL),
+            if let fallbackURL = candidates.dropFirst().first
+                ?? CatalogStore.rawGitHubURL(from: item.previewURL),
                let currentItem = p.currentItem {
                 var didFallback = false
                 statusObservation = currentItem.observe(\.status, options: [.new]) { [weak p] observed, _ in
@@ -3078,8 +3314,12 @@ private struct PreviewPlayerView: View {
                     DispatchQueue.main.async { [weak p] in
                         guard let p, !didFallback else { return }
                         didFallback = true
-                        p.replaceCurrentItem(with: AVPlayerItem(url: fallbackURL))
-                        p.play()
+                        let fallbackItem = AVPlayerItem(asset: catalogVideoAsset(fallbackURL))
+                        p.replaceCurrentItem(with: fallbackItem)
+                        Task { @MainActor in
+                            await AudioSessionCoordinator.prepareSilentItem(fallbackItem)
+                            p.play()
+                        }
                     }
                 }
             }
@@ -3672,6 +3912,8 @@ private struct CoverTapPlayView: View {
     @State private var playing = false
     @State private var toast = ""
     @State private var saving = false
+    @State private var silentHeld = false
+    @State private var endObserver: NSObjectProtocol?
 
     var body: some View {
         ZStack {
@@ -3730,6 +3972,23 @@ private struct CoverTapPlayView: View {
             player?.replaceCurrentItem(with: nil)
             player = nil
             playing = false
+            if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            endObserver = nil
+            if silentHeld {
+                silentHeld = false
+                AudioSessionCoordinator.endSilentVideo()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.willResignActiveNotification)) { _ in
+            if playing {
+                player?.pause()
+                playing = false
+                if silentHeld {
+                    silentHeld = false
+                    AudioSessionCoordinator.endSilentVideo()
+                }
+            }
         }
         .accessibilityLabel(playing ? "暂停预览" : "播放预览")
     }
@@ -3739,10 +3998,17 @@ private struct CoverTapPlayView: View {
         if playing {
             player.pause()
             playing = false
+            if silentHeld {
+                silentHeld = false
+                AudioSessionCoordinator.endSilentVideo()
+            }
         } else {
-            // 播到尾了就回头再播。
             if duration > 0, player.currentTime().seconds >= duration - 0.1 {
                 player.seek(to: .zero)
+            }
+            if !silentHeld {
+                silentHeld = true
+                AudioSessionCoordinator.beginSilentVideo()
             }
             player.play()
             playing = true
@@ -3756,27 +4022,41 @@ private struct CoverTapPlayView: View {
             urls.append(fallback)
         }
         for url in urls {
+            if Task.isCancelled { return }
             let local = await Self.cachedVideoFile(for: url)
-            let asset = AVURLAsset(url: local ?? url)
+            if Task.isCancelled { return }
+            let asset = catalogVideoAsset(local ?? url)
             let loaded = try? await asset.load(.duration)
             let seconds = loaded?.seconds ?? 0
             guard seconds.isFinite, seconds > 0.3 else { continue }
-            let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            let playItem = AVPlayerItem(asset: asset)
+            await AudioSessionCoordinator.prepareSilentItem(playItem)
+            if Task.isCancelled { return }
+            let p = AVPlayer(playerItem: playItem)
             p.isMuted = true
             p.actionAtItemEnd = .pause
             player = p
             duration = seconds
             ready = true
-            NotificationCenter.default.addObserver(
+            endObserver = NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime,
                 object: p.currentItem, queue: .main) { _ in
-                Task { @MainActor in playing = false }
+                Task { @MainActor in
+                    playing = false
+                    if silentHeld {
+                        silentHeld = false
+                        AudioSessionCoordinator.endSilentVideo()
+                    }
+                }
             }
             return
         }
     }
 
     /// 预览视频先下到本地缓存，点播放不卡在远程加载。
+    /// 缓存名用地址 SHA256（hashValue 每次启动都变、永远不命中）；
+    /// 下载直落文件不进内存，查状态码防错误页毒缓存，带令牌头，
+    /// 总量封顶 200MB 按修改时间删旧。
     private static func cachedVideoFile(for url: URL) async -> URL? {
         let dir = FileManager.default.urls(for: .cachesDirectory,
                                            in: .userDomainMask).first?
@@ -3784,16 +4064,40 @@ private struct CoverTapPlayView: View {
         guard let dir else { return nil }
         try? FileManager.default.createDirectory(at: dir,
                                                  withIntermediateDirectories: true)
-        let name = String(abs(url.absoluteString.hashValue)) + "-"
-            + url.lastPathComponent
-        let file = dir.appendingPathComponent(name)
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let file = dir.appendingPathComponent(digest + "-" + url.lastPathComponent)
         if FileManager.default.fileExists(atPath: file.path) { return file }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              data.count > 10_000 else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        CatalogAuth.apply(to: &request)
+        guard let (tmp, response) = try? await URLSession.shared.download(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let size = (try? FileManager.default.attributesOfItem(atPath: tmp.path))?[.size] as? NSNumber,
+              size.intValue > 10_000 else { return nil }
         do {
-            try data.write(to: file, options: .atomic)
-            return file
+            try FileManager.default.moveItem(at: tmp, to: file)
         } catch { return nil }
+        enforcePreviewCacheLimit(dir: dir)
+        return file
+    }
+
+    private static func enforcePreviewCacheLimit(dir: URL) {
+        let limit = 200 * 1024 * 1024
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])
+        else { return }
+        var entries: [(URL, Int, Date)] = files.compactMap { f in
+            guard let values = try? f.resourceValues(
+                forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+            return (f, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+        }
+        var total = entries.reduce(0) { $0 + $1.1 }
+        entries.sort { $0.2 < $1.2 }
+        for entry in entries where total > limit {
+            try? FileManager.default.removeItem(at: entry.0)
+            total -= entry.1
+        }
     }
 
     private func saveScreenshot() async {
@@ -3826,11 +4130,12 @@ private struct CoverTapPlayView: View {
     }
 
     private func currentFrameImage(url: URL, seconds: Double) async -> UIImage? {
-        let asset = AVURLAsset(url: url)
+        let asset = catalogVideoAsset(url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
+        generator.maximumSize = CGSize(width: 1320, height: 2868)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.25, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.25, preferredTimescale: 600)
         let time = CMTime(seconds: max(seconds, 0), preferredTimescale: 600)
         guard let cg = try? await generator.image(at: time).image else { return nil }
         return UIImage(cgImage: cg)

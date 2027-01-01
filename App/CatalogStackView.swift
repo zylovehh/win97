@@ -16,7 +16,7 @@ import SwiftUI
 
 struct CatalogStackView: View {
     let items: [CatalogItem]
-    @ObservedObject var favorites: FavoritesStore
+    let favorites: FavoritesStore
     let isAdmin: Bool
     let adminBusy: Bool
     let isDownloaded: (CatalogItem) -> Bool
@@ -420,7 +420,7 @@ private struct StackCard: View {
     let downloaded: Bool
     var downloadCount: Int = 0
     let downloading: Bool
-    @ObservedObject var favorites: FavoritesStore
+    let favorites: FavoritesStore
     let isAdmin: Bool
     let adminBusy: Bool
     let onDownload: () async -> Void
