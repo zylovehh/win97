@@ -45,18 +45,18 @@
   },
   "music": [
     {
-      "title": "California Lullabye",
+      "title": "Effortless",
       "artist": "Josh Woodward",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270101-california-lullabye.m4a",
-      "duration": 254,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270102-effortless.aac",
+      "duration": 218,
       "artwork": "",
       "license": "CC BY 3.0"
     },
     {
-      "title": "Life of Riley",
+      "title": "Montauk Point",
       "artist": "Kevin MacLeod",
-      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270101-life-of-riley.m4a",
-      "duration": 235,
+      "url": "https://cdn.zytendies.cc.cd/gh/zylovehh/win97@main/App/song-20270102-montauk-point.aac",
+      "duration": 208,
       "artwork": "",
       "license": "CC BY 3.0"
     }
@@ -133,7 +133,7 @@
     ],
     "note": "音源脚本直链放 scriptUrls，App 拉配置自动加载，换源只改这里不用编包。"
   },
-  "configUpdatedAt": 1798771335,
+  "configUpdatedAt": 1798852008,
   "catalog": {
     "routes": [
       "https://raw.githubusercontent.com/zylovehh/win97-catalog/main/catalog.json",
